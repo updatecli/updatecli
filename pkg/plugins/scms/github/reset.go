@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ type refIDQuery struct {
 			}
 		} `graphql:"ref(qualifiedName: $qualifiedName)"`
 	} `graphql:"repository(owner: $owner, name: $name)"`
+	RateLimit RateLimit
 }
 
 // createRefMutation creates a branch and returns its node ID.
@@ -67,7 +69,7 @@ func commitOnBranchInput(repositoryName, branch, headOid, commitMessage string, 
 
 // queryRef returns the repository node ID, and the node ID and head commit of
 // branch. The branch values are empty if the branch does not exist.
-func (g *Github) queryRef(ctx context.Context, branch string) (repositoryID, refID, headOid string, err error) {
+func (g *Github) queryRef(ctx context.Context, branch string, retry int) (repositoryID, refID, headOid string, err error) {
 	var q refIDQuery
 	variables := map[string]interface{}{
 		keyOwner:        githubv4.String(g.Spec.Owner),
@@ -75,6 +77,14 @@ func (g *Github) queryRef(ctx context.Context, branch string) (repositoryID, ref
 		"qualifiedName": githubv4.String(fmt.Sprintf("refs/heads/%s", branch)),
 	}
 	if err := g.client.Query(ctx, &q, variables); err != nil {
+		if client.IsRateLimitError(err) {
+			if retry < client.MaxRetry {
+				log.Warningf("GitHub API rate limit exceeded. Retrying... (%d/%d)", retry+1, client.MaxRetry)
+				q.RateLimit.Pause(ctx)
+				return g.queryRef(ctx, branch, retry+1)
+			}
+			return "", "", "", errors.New(ErrAPIRateLimitExceededFinalAttempt)
+		}
 		return "", "", "", fmt.Errorf("retrieving branch %q: %w", branch, err)
 	}
 	if q.Repository.Ref == nil {
@@ -125,7 +135,7 @@ func (g *Github) commitOnSourceBranch(ctx context.Context, repositoryID, sourceO
 	}
 	oid := m.CreateCommitOnBranch.Commit.OID
 
-	_, workingRefID, _, err := g.queryRef(ctx, workingBranch)
+	_, workingRefID, _, err := g.queryRef(ctx, workingBranch, 0)
 	if err != nil {
 		return "", err
 	}

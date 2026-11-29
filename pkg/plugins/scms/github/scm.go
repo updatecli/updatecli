@@ -290,7 +290,7 @@ func (g *Github) CreateCommit(ctx context.Context, workingDir string, commitMess
 		if err != nil {
 			return "", err
 		}
-		repositoryID, _, sourceOid, err := g.queryRef(ctx, sourceBranch)
+		repositoryID, _, sourceOid, err := g.queryRef(ctx, sourceBranch, 0)
 		if err != nil {
 			return "", err
 		}
@@ -414,6 +414,10 @@ func (g *Github) GetLatestCommitHash(ctx context.Context, workingBranch string) 
 // Checkout create and then uses a temporary git branch.
 func (g *Github) Checkout() error {
 	sourceBranch, workingBranch, _ := g.GetBranches()
+
+	// Checkout decides again whether the working branch must be reset, so a
+	// reset handled by an earlier commit no longer applies.
+	g.resetCommitted = false
 
 	accessToken, err := token.GetAccessToken(g.token)
 	if err != nil {
