@@ -271,14 +271,27 @@ func (g *Github) CreateCommit(ctx context.Context, workingDir string, commitMess
 		return "", err
 	}
 
-	if g.nativeGitHandler.IsForceReset() {
-		// Ensure that locally reset branch is pushed to remote branch
-		// before continuing with commit creation as that will otherwise
-		// be lost.
-		log.Debugf("local branch %q was reset, pushing to remote to ensure correct state", workingBranch)
-		if _, err = g.Push(); err != nil {
-			return "", fmt.Errorf("failed to push branch %q before creating commit: %w", workingBranch, err)
+	repositoryName := fmt.Sprintf("%s/%s", g.Spec.Owner, g.Spec.Repository)
+
+	fileChanges := &githubv4.FileChanges{Additions: &additions}
+	if len(deletions) > 0 {
+		fileChanges.Deletions = &deletions
+	}
+
+	if g.nativeGitHandler.IsForceReset() && !g.resetCommitted {
+		// The local branch was reset to the source branch. Pushing that reset
+		// before the commit would leave the remote working branch with no
+		// commits ahead of the source branch for a moment, and GitHub closes
+		// an open pull request in that state. So the commit is created on top
+		// of the source branch first, and the working branch is then moved to
+		// it in a single ref update.
+		log.Debugf("local branch %q was reset, creating the commit on top of %q", workingBranch, sourceBranch)
+		oid, err := g.commitOnSourceBranch(ctx, sourceBranch, workingBranch, repositoryName, commitMessage, fileChanges)
+		if err != nil {
+			return "", err
 		}
+		g.resetCommitted = true
+		return oid, nil
 	}
 
 	repoRef, err := g.GetLatestCommitHash(ctx, workingBranch)
@@ -300,26 +313,9 @@ func (g *Github) CreateCommit(ctx context.Context, workingDir string, commitMess
 		}
 	}
 
-	repositoryName := fmt.Sprintf("%s/%s", g.Spec.Owner, g.Spec.Repository)
-
-	fileChanges := &githubv4.FileChanges{Additions: &additions}
-	if len(deletions) > 0 {
-		fileChanges.Deletions = &deletions
-	}
-
 	log.Debugf("creating commit with %d addition(s) and %d deletion(s)", len(additions), len(deletions))
 
-	input := githubv4.CreateCommitOnBranchInput{
-		Branch: githubv4.CommittableBranch{
-			RepositoryNameWithOwner: githubv4.NewString(githubv4.String(repositoryName)),
-			BranchName:              githubv4.NewString(githubv4.String(fmt.Sprintf("refs/heads/%s", workingBranch))),
-		},
-		ExpectedHeadOid: githubv4.GitObjectID(headOid),
-		Message: githubv4.CommitMessage{
-			Headline: githubv4.String(commitMessage),
-		},
-		FileChanges: fileChanges,
-	}
+	input := commitOnBranchInput(repositoryName, workingBranch, headOid, commitMessage, fileChanges)
 
 	rateLimit, err := queryRateLimit(g.client, ctx)
 	log.Debugln(rateLimit)

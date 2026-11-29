@@ -222,6 +222,9 @@ type Github struct {
 	token                  oauth2.TokenSource
 	username               string
 	URL                    string
+	// resetCommitted is set once the first API commit after a branch reset
+	// has moved the remote working branch, so later commits build on it.
+	resetCommitted bool
 }
 
 // Repository contains GitHub repository data
