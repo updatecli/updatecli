@@ -282,21 +282,27 @@ func (g *Github) CreateCommit(ctx context.Context, workingDir string, commitMess
 		// The local branch was reset to the source branch. Pushing that reset
 		// before the commit would leave the remote working branch with no
 		// commits ahead of the source branch for a moment, and GitHub closes
-		// an open pull request in that state. So when the local branch is
-		// still exactly the remote source head, the commit is created on top
-		// of it first and the working branch is then moved to it in a single
-		// ref update.
-		localHead, err := g.nativeGitHandler.GetLatestCommitHash(workingDir)
+		// an open pull request in that state. So while the local branch is
+		// still the commit it was reset to, the commit is created on top of
+		// it first and the working branch is then moved to it in a single ref
+		// update. That commit came from the remote source branch, so it is on
+		// GitHub even if the source branch moved on since, and it is the
+		// snapshot the changed files were computed against.
+		resetOnly, err := g.nativeGitHandler.IsSimilarBranch(sourceBranch, workingBranch, workingDir)
 		if err != nil {
 			return "", err
 		}
-		repositoryID, _, sourceOid, err := g.queryRef(ctx, sourceBranch, 0)
-		if err != nil {
-			return "", err
-		}
-		if sourceOid != "" && sourceOid == localHead {
-			log.Debugf("local branch %q was reset, creating the commit on top of %q", workingBranch, sourceBranch)
-			oid, err := g.commitOnSourceBranch(ctx, repositoryID, sourceOid, workingBranch, repositoryName, commitMessage, fileChanges)
+		if resetOnly {
+			localHead, err := g.nativeGitHandler.GetLatestCommitHash(workingDir)
+			if err != nil {
+				return "", err
+			}
+			repositoryID, _, _, err := g.queryRef(ctx, sourceBranch, 0)
+			if err != nil {
+				return "", err
+			}
+			log.Debugf("local branch %q was reset, creating the commit on top of %q", workingBranch, localHead)
+			oid, err := g.commitOnSourceBranch(ctx, repositoryID, localHead, workingBranch, repositoryName, commitMessage, fileChanges)
 			if err != nil {
 				return "", err
 			}
@@ -304,8 +310,8 @@ func (g *Github) CreateCommit(ctx context.Context, workingDir string, commitMess
 			return oid, nil
 		}
 
-		// The local branch has its own commits, or the source branch moved
-		// since the reset. Push the local branch so none of it is lost.
+		// A target committed on top of the reset. Push the local branch so
+		// those commits aren't lost.
 		log.Debugf("local branch %q was reset, pushing to remote to ensure correct state", workingBranch)
 		if _, err = g.Push(); err != nil {
 			return "", fmt.Errorf("failed to push branch %q before creating commit: %w", workingBranch, err)

@@ -94,7 +94,8 @@ func (g *Github) queryRef(ctx context.Context, branch string, retry int) (reposi
 }
 
 // commitOnSourceBranch creates a commit with fileChanges whose parent is
-// sourceOid, the head of the source branch, then points workingBranch at it.
+// sourceOid, the source branch commit the working branch was reset to, then
+// points workingBranch at it.
 //
 // createCommitOnBranch can only add a commit to the current head of a branch,
 // so the commit is created on a temporary branch cut from sourceOid. The
