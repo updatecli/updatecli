@@ -282,16 +282,34 @@ func (g *Github) CreateCommit(ctx context.Context, workingDir string, commitMess
 		// The local branch was reset to the source branch. Pushing that reset
 		// before the commit would leave the remote working branch with no
 		// commits ahead of the source branch for a moment, and GitHub closes
-		// an open pull request in that state. So the commit is created on top
-		// of the source branch first, and the working branch is then moved to
-		// it in a single ref update.
-		log.Debugf("local branch %q was reset, creating the commit on top of %q", workingBranch, sourceBranch)
-		oid, err := g.commitOnSourceBranch(ctx, sourceBranch, workingBranch, repositoryName, commitMessage, fileChanges)
+		// an open pull request in that state. So when the local branch is
+		// still exactly the remote source head, the commit is created on top
+		// of it first and the working branch is then moved to it in a single
+		// ref update.
+		localHead, err := g.nativeGitHandler.GetLatestCommitHash(workingDir)
 		if err != nil {
 			return "", err
 		}
-		g.resetCommitted = true
-		return oid, nil
+		repositoryID, _, sourceOid, err := g.queryRef(ctx, sourceBranch)
+		if err != nil {
+			return "", err
+		}
+		if sourceOid != "" && sourceOid == localHead {
+			log.Debugf("local branch %q was reset, creating the commit on top of %q", workingBranch, sourceBranch)
+			oid, err := g.commitOnSourceBranch(ctx, repositoryID, sourceOid, workingBranch, repositoryName, commitMessage, fileChanges)
+			if err != nil {
+				return "", err
+			}
+			g.resetCommitted = true
+			return oid, nil
+		}
+
+		// The local branch has its own commits, or the source branch moved
+		// since the reset. Push the local branch so none of it is lost.
+		log.Debugf("local branch %q was reset, pushing to remote to ensure correct state", workingBranch)
+		if _, err = g.Push(); err != nil {
+			return "", fmt.Errorf("failed to push branch %q before creating commit: %w", workingBranch, err)
+		}
 	}
 
 	repoRef, err := g.GetLatestCommitHash(ctx, workingBranch)

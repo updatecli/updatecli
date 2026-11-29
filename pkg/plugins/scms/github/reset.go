@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/shurcooL/githubv4"
 	"github.com/updatecli/updatecli/pkg/core/log"
@@ -82,30 +83,24 @@ func (g *Github) queryRef(ctx context.Context, branch string) (repositoryID, ref
 	return q.Repository.ID, q.Repository.Ref.ID, q.Repository.Ref.Target.Oid, nil
 }
 
-// commitOnSourceBranch creates a commit with fileChanges whose parent is the
-// head of sourceBranch, then points workingBranch at it.
+// commitOnSourceBranch creates a commit with fileChanges whose parent is
+// sourceOid, the head of the source branch, then points workingBranch at it.
 //
 // createCommitOnBranch can only add a commit to the current head of a branch,
-// so the commit is created on a temporary branch cut from sourceBranch. The
+// so the commit is created on a temporary branch cut from sourceOid. The
 // working branch then moves straight from its old head to the new commit, and
-// is never left without commits ahead of sourceBranch.
-func (g *Github) commitOnSourceBranch(ctx context.Context, sourceBranch, workingBranch, repositoryName, commitMessage string, fileChanges *githubv4.FileChanges) (string, error) {
-	repositoryID, _, sourceOid, err := g.queryRef(ctx, sourceBranch)
-	if err != nil {
-		return "", err
-	}
-	if sourceOid == "" {
-		return "", fmt.Errorf("source branch %q not found", sourceBranch)
-	}
-
-	tmpBranch := workingBranch + "-updatecli-reset"
+// is never left without commits ahead of the source branch.
+func (g *Github) commitOnSourceBranch(ctx context.Context, repositoryID, sourceOid, workingBranch, repositoryName, commitMessage string, fileChanges *githubv4.FileChanges) (string, error) {
+	// A unique name, so a temporary branch left behind by a failed cleanup
+	// doesn't block later runs.
+	tmpBranch := fmt.Sprintf("%s-updatecli-reset-%d", workingBranch, time.Now().UnixNano())
 	var created createRefMutation
 	if err := g.client.Mutate(ctx, &created, githubv4.CreateRefInput{
 		RepositoryID: repositoryID,
 		Name:         githubv4.String(fmt.Sprintf("refs/heads/%s", tmpBranch)),
 		Oid:          githubv4.GitObjectID(sourceOid),
 	}, nil); err != nil {
-		return "", fmt.Errorf("creating temporary branch %q from %q: %w", tmpBranch, sourceBranch, err)
+		return "", fmt.Errorf("creating temporary branch %q from commit %q: %w", tmpBranch, sourceOid, err)
 	}
 	defer func() {
 		var deleted deleteRefMutation
@@ -115,6 +110,7 @@ func (g *Github) commitOnSourceBranch(ctx context.Context, sourceBranch, working
 	}()
 
 	var m commitQuery
+	var err error
 	input := commitOnBranchInput(repositoryName, tmpBranch, sourceOid, commitMessage, fileChanges)
 	for retry := 0; ; retry++ {
 		err = g.client.Mutate(ctx, &m, input, nil)
@@ -125,7 +121,7 @@ func (g *Github) commitOnSourceBranch(ctx context.Context, sourceBranch, working
 		}
 	}
 	if err != nil {
-		return "", fmt.Errorf("creating commit on top of %q: %w", sourceBranch, err)
+		return "", fmt.Errorf("creating commit on top of %q: %w", sourceOid, err)
 	}
 	oid := m.CreateCommitOnBranch.Commit.OID
 
