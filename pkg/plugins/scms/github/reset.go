@@ -114,8 +114,11 @@ func (g *Github) commitOnSourceBranch(ctx context.Context, repositoryID, sourceO
 		return "", fmt.Errorf("creating temporary branch %q from commit %q: %w", tmpBranch, sourceOid, err)
 	}
 	defer func() {
+		// ctx may already be cancelled, so clean up with our own bounded context
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
 		var deleted deleteRefMutation
-		if err := g.client.Mutate(ctx, &deleted, githubv4.DeleteRefInput{RefID: created.CreateRef.Ref.ID}, nil); err != nil {
+		if err := g.client.Mutate(cleanupCtx, &deleted, githubv4.DeleteRefInput{RefID: created.CreateRef.Ref.ID}, nil); err != nil {
 			log.Warningf("failed to delete temporary branch %q: %s", tmpBranch, err)
 		}
 	}()
