@@ -72,9 +72,9 @@ func commitOnBranchInput(repositoryName, branch, headOid, commitMessage string, 
 func (g *Github) queryRef(ctx context.Context, branch string, retry int) (repositoryID, refID, headOid string, err error) {
 	var q refIDQuery
 	variables := map[string]interface{}{
-		keyOwner:        githubv4.String(g.Spec.Owner),
-		keyName:         githubv4.String(g.Spec.Repository),
-		"qualifiedName": githubv4.String(fmt.Sprintf("refs/heads/%s", branch)),
+		keyOwner:         githubv4.String(g.Spec.Owner),
+		keyName:          githubv4.String(g.Spec.Repository),
+		keyQualifiedName: githubv4.String(fmt.Sprintf("refs/heads/%s", branch)),
 	}
 	if err := g.client.Query(ctx, &q, variables); err != nil {
 		if client.IsRateLimitError(err) {
