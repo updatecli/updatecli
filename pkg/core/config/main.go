@@ -21,9 +21,11 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/source"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/target"
+	"github.com/updatecli/updatecli/pkg/core/registry"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/core/text"
 	"github.com/updatecli/updatecli/pkg/core/version"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 
 	"github.com/hexops/gotextdiff"
 	"github.com/hexops/gotextdiff/myers"
@@ -287,6 +289,61 @@ func (config *Config) BaseDir() string {
 	}
 
 	return filepath.Dir(config.filename)
+}
+
+// ManifestAssets returns where the "manifest://" paths of this manifest resolve: the
+// directory holding the manifest file, contained within the root of the policy pulled
+// from a registry, else the git repository holding the manifest, else that directory.
+//
+// It is empty for a manifest Updatecli generated in memory.
+func (config *Config) ManifestAssets() pathresolver.ManifestAssets {
+	if config.filename == "" {
+		return pathresolver.ManifestAssets{}
+	}
+
+	manifestFile, err := filepath.Abs(config.filename)
+	if err != nil {
+		manifestFile = config.filename
+	}
+
+	dir := filepath.Dir(manifestFile)
+
+	if root, ok := registry.PolicyRootDir(manifestFile); ok {
+		return pathresolver.ManifestAssets{Dir: dir, Root: root}
+	}
+
+	if root, ok := gitRepositoryRoot(dir); ok {
+		return pathresolver.ManifestAssets{Dir: dir, Root: root}
+	}
+
+	return pathresolver.ManifestAssets{Dir: dir, Root: dir}
+}
+
+// gitRepositoryRoot returns the top directory of the git repository holding dir: the first
+// directory, from dir upward, holding a ".git" entry. A worktree or submodule has a ".git"
+// file rather than a directory, so the type of the entry is not checked.
+//
+// The search stops below the user's home directory and the filesystem root. A git
+// repository there, such as one tracking dotfiles, would hold nearly everything, so a
+// manifest above no other repository keeps its own directory as its root.
+func gitRepositoryRoot(dir string) (string, bool) {
+	homeDir, err := os.UserHomeDir()
+	if err == nil {
+		homeDir = filepath.Clean(homeDir)
+	}
+
+	for {
+		parent := filepath.Dir(dir)
+		if parent == dir || (homeDir != "" && dir == homeDir) {
+			return "", false
+		}
+
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return dir, true
+		}
+
+		dir = parent
+	}
 }
 
 // SetBaseDir pins the directory relative paths resolve against, for the manifests that
@@ -947,6 +1004,10 @@ func (config *Config) Update(data interface{}) (err error) {
 		return err
 	}
 
+	if err := checkInjectedManifestPaths(content, b.Bytes()); err != nil {
+		return err
+	}
+
 	err = yaml.Unmarshal(b.Bytes(), &config.Spec)
 	if err != nil {
 		return err
@@ -958,4 +1019,23 @@ func (config *Config) Update(data interface{}) (err error) {
 	}
 
 	return err
+}
+
+// checkInjectedManifestPaths returns an error when rendering the runtime templates, such as
+// {{ source "id" }}, added a "manifest://" prefix that the manifest did not contain.
+//
+// A "manifest://" path reaches past the SCM checkout into the repository or policy holding
+// the manifest, so only the manifest author may write one. A value coming from a source can
+// be controlled by whoever publishes what the source reads. Counting the prefix is enough
+// to tell them apart: rendering never adds one unless a runtime value carries it.
+func checkInjectedManifestPaths(before, after []byte) error {
+	prefix := []byte(pathresolver.ManifestPrefix)
+
+	if bytes.Count(after, prefix) > bytes.Count(before, prefix) {
+		return fmt.Errorf(
+			"a %q path must be written in the manifest, not produced by a template at runtime",
+			pathresolver.ManifestPrefix)
+	}
+
+	return nil
 }
