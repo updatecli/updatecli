@@ -1,7 +1,6 @@
 package dockerimage
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
@@ -17,7 +16,7 @@ func ValidateAutodiscoveryAge(ageFilter age.AutodiscoverySpec, filter version.Fi
 
 	// The generated sources would all fail, see checkAgeFilter
 	if !ageFilter.Spec.IsZero() && filter.Kind == version.LATESTVERSIONKIND {
-		return errors.New(`age can't be combined with the versionfilter kind "latest", as the registry lists tags alphabetically, not by date`)
+		return errAgeNeedsOrderedFilter
 	}
 
 	return nil
