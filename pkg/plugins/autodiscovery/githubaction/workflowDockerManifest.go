@@ -8,6 +8,8 @@ import (
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
 // dockerGHAManifestSpec contains the parameters to generate the Updatecli manifest specifically for Docker images.
@@ -96,27 +98,35 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 	// doesn't change: the autodiscovery spec has no tag filter to override it.
 	if !g.spec.VersionFilter.IsZero() {
 		versionFilterKind = g.versionFilter.Kind
-		versionFilterPattern, err = g.versionFilter.GreaterThanPattern(imageTag)
+		versionFilterPattern, err = g.spec.Age.GreaterThanPattern(&g.versionFilter, imageTag)
 		versionFilterRegex = g.versionFilter.Regex
 		if err != nil {
 			log.Debugf("building version filter pattern: %s", err)
 			versionFilterPattern = "*"
 		}
+	} else if g.spec.Age.MayDowngrade() {
+		versionFilterPattern = version.UnboundedPattern(imageTag)
+	}
+
+	// The dockerimage source refuses an age filter with the kind "latest", which actions accept
+	sourceAge := g.spec.Age.Spec
+	if versionFilterKind == version.LATESTVERSIONKIND {
+		sourceAge = age.Spec{}
 	}
 
 	var tmpl *template.Template
 	if g.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(manifestTemplateDockerDigestAndLatest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDockerDigestAndLatest)
 		if err != nil {
 			return nil, err
 		}
 	} else if g.digest && sourceSpec == nil {
-		tmpl, err = template.New("manifest").Parse(manifestTemplateDockerDigest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDockerDigest)
 		if err != nil {
 			return nil, err
 		}
 	} else if !g.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(manifestTemplateDockerLatest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDockerLatest)
 		if err != nil {
 			return nil, err
 		}
@@ -153,6 +163,7 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 		TagFilter               string
 		VersionFilterKind       string
 		VersionFilterPattern    string
+		SourceAge               age.Spec
 		VersionFilterRegex      string
 		ScmID                   string
 		MirrorCondition         bool
@@ -174,6 +185,7 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 		TagFilter:               tagFilter,
 		VersionFilterKind:       versionFilterKind,
 		VersionFilterPattern:    versionFilterPattern,
+		SourceAge:               sourceAge,
 		VersionFilterRegex:      versionFilterRegex,
 		ScmID:                   g.scmID,
 		MirrorCondition:         sourceImageName != imageName,
