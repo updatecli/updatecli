@@ -40,19 +40,25 @@ var getComposeSchema = sync.OnceValues(func() (*validator.Schema, error) {
 // when the schema disagrees.
 func validateSchema(filename string, content []byte) {
 
-	schema, err := getComposeSchema()
-	if err != nil {
-		log.Debugf("building the compose schema: %s", err)
-		return
-	}
-
 	var document interface{}
 	if err := yaml.Unmarshal(content, &document); err != nil {
 		// The caller fails on it already.
 		return
 	}
 
-	for _, problem := range jsonschema.Validate(schema, document) {
+	for _, problem := range schemaProblems(document) {
 		log.Warningf("%s %s", filename, problem.String())
 	}
+}
+
+// schemaProblems returns where a decoded compose file does not match the Updatecli schema.
+func schemaProblems(document interface{}) []jsonschema.Problem {
+
+	schema, err := getComposeSchema()
+	if err != nil {
+		log.Debugf("building the compose schema: %s", err)
+		return nil
+	}
+
+	return jsonschema.Validate(schema, document)
 }
