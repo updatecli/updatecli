@@ -241,6 +241,7 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 					params.SourceVersionFilterRegex = sourceVersionFilterRegex
 					params.SourceURL = n.url
 					params.SourceRegistryToken = n.registryToken
+					params.SourceAllowDeprecatedVersion = n.spec.AllowDeprecatedVersion
 					params.SourceAge = n.ageFilter.Spec
 				}
 
