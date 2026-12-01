@@ -82,6 +82,14 @@ type Spec struct {
 	//   * it cannot be combined with "vulnerability".
 	//
 	IgnoreVersionConstraints *bool `yaml:",omitempty"`
+	// "allowdeprecatedversion" includes deprecated versions when selecting routine npm updates.
+	// The package version constraint and release age still apply according to their settings.
+	// If every release is deprecated, all releases remain candidates with either setting.
+	//
+	// default:
+	//   false
+	//
+	AllowDeprecatedVersion bool `yaml:",omitempty"`
 	// "npmrcpath" defines the path of the .npmrc file used by every discovered package.
 	//
 	// remark:
