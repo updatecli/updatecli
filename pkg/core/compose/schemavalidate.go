@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 
@@ -46,19 +47,24 @@ func validateSchema(filename string, content []byte) {
 		return
 	}
 
-	for _, problem := range schemaProblems(document) {
+	problems, err := schemaProblems(document)
+	if err != nil {
+		log.Debugf("%s", err)
+		return
+	}
+
+	for _, problem := range problems {
 		log.Warningf("%s %s", filename, problem.String())
 	}
 }
 
 // schemaProblems returns where a decoded compose file does not match the Updatecli schema.
-func schemaProblems(document interface{}) []jsonschema.Problem {
+func schemaProblems(document interface{}) ([]jsonschema.Problem, error) {
 
 	schema, err := getComposeSchema()
 	if err != nil {
-		log.Debugf("building the compose schema: %s", err)
-		return nil
+		return nil, fmt.Errorf("building the compose schema: %w", err)
 	}
 
-	return jsonschema.Validate(schema, document)
+	return jsonschema.Validate(schema, document), nil
 }
