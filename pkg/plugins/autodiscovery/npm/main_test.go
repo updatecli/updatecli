@@ -232,6 +232,7 @@ targets:
 			rootDir: "testdata/npmlockfile",
 			spec: Spec{
 				IgnoreVersionConstraints: boolPtr(false),
+				AllowDeprecatedVersion:   true,
 			},
 			expectedPipelines: []string{`name: 'Bump "axios" package version'
 sources:
@@ -240,6 +241,7 @@ sources:
     kind: 'npm'
     spec:
       name: 'axios'
+      allowdeprecatedversion: true
       age:
         minimum: '3d'
       versionfilter:
