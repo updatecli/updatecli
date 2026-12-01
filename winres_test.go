@@ -39,7 +39,7 @@ func TestWindowsManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "winres", "manifest.xml"), manifest, 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "winres", "manifest.xml"), manifest, 0o600); err != nil { //nolint:gosec // G703: path built from t.TempDir and constant names
 		t.Fatal(err)
 	}
 	generator, err := filepath.Abs("winres/gen.go")
@@ -91,20 +91,35 @@ func TestWindowsManifest(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// read returns the little-endian uint32 at offset, failing the
+			// test rather than panicking when the section is too short.
+			read := func(offset uint32) uint32 {
+				t.Helper()
+				if uint64(offset)+4 > uint64(len(data)) {
+					t.Fatalf("resource offset %d outside .rsrc (%d bytes)", offset, len(data))
+				}
+				return binary.LittleEndian.Uint32(data[offset:])
+			}
 			offset := uint32(0)
 			for i, id := range []uint32{24, 1, 1033} {
-				entry := data[offset+16:]
-				if binary.LittleEndian.Uint32(entry) != id {
+				if read(offset+16) != id {
 					t.Fatalf("missing resource ID %d", id)
 				}
-				target := binary.LittleEndian.Uint32(entry[4:])
+				target := read(offset + 20)
 				if (target>>31 != 0) != (i < 2) {
 					t.Fatal("invalid resource directory entry")
 				}
 				offset = target &^ (1 << 31)
 			}
-			start := binary.LittleEndian.Uint32(data[offset:]) - section.VirtualAddress
-			size := binary.LittleEndian.Uint32(data[offset+4:])
+			rva := read(offset)
+			size := read(offset + 4)
+			if rva < section.VirtualAddress {
+				t.Fatalf("manifest RVA %#x before .rsrc at %#x", rva, section.VirtualAddress)
+			}
+			start := rva - section.VirtualAddress
+			if uint64(start)+uint64(size) > uint64(len(data)) {
+				t.Fatalf("manifest [%d, %d) outside .rsrc (%d bytes)", start, uint64(start)+uint64(size), len(data))
+			}
 			var assembly struct {
 				Execution struct {
 					Level    string `xml:"level,attr"`
