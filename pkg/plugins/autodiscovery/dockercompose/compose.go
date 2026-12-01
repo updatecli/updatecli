@@ -10,6 +10,8 @@ import (
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
 // DefaultFileMatch specifies the default file shell pattern to identify Docker Compose files
@@ -163,12 +165,14 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 			// doesn't change: the autodiscovery spec has no tag filter to override it.
 			if !d.spec.VersionFilter.IsZero() {
 				versionFilterKind = d.versionFilter.Kind
-				versionFilterPattern, err = d.versionFilter.GreaterThanPattern(imageTag)
+				versionFilterPattern, err = d.spec.Age.GreaterThanPattern(&d.versionFilter, imageTag)
 				versionFilterRegex = d.versionFilter.Regex
 				if err != nil {
 					log.Debugf("building version filter pattern: %s", err)
 					versionFilterPattern = "*"
 				}
+			} else if d.spec.Age.MayDowngrade() {
+				versionFilterPattern = version.UnboundedPattern(imageTag)
 			}
 
 			if arch != "" {
@@ -186,17 +190,17 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 
 			var tmpl *template.Template
 			if d.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateDigestAndLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDigestAndLatest)
 				if err != nil {
 					return nil, err
 				}
 			} else if d.digest && sourceSpec == nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateDigest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDigest)
 				if err != nil {
 					return nil, err
 				}
 			} else if !d.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateLatest)
 				if err != nil {
 					return nil, err
 				}
@@ -222,6 +226,7 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 				TagFilter               string
 				VersionFilterKind       string
 				VersionFilterPattern    string
+				SourceAge               age.Spec
 				VersionFilterRegex      string
 				ScmID                   string
 				MirrorCondition         bool
@@ -246,6 +251,7 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 				TagFilter:               tagFilter,
 				VersionFilterKind:       versionFilterKind,
 				VersionFilterPattern:    versionFilterPattern,
+				SourceAge:               d.spec.Age.Spec,
 				VersionFilterRegex:      versionFilterRegex,
 				ScmID:                   d.scmID,
 				MirrorCondition:         mirrorCondition,
