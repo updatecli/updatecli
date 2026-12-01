@@ -36,6 +36,7 @@ sources:
     kind: 'dockerimage'
     spec:
       image: '{{ .SourceImageName }}'
+{{- template "age" .SourceAge }}
       tagfilter: '{{ .TagFilter }}'
       versionfilter:
         kind: '{{ .VersionFilterKind }}'
@@ -78,6 +79,7 @@ sources:
     kind: 'dockerimage'
     spec:
       image: '{{ .SourceImageName }}'
+{{- template "age" .SourceAge }}
       tagfilter: '{{ .TagFilter }}'
       versionfilter:
         kind: '{{ .VersionFilterKind }}'

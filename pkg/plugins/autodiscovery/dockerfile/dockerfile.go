@@ -12,6 +12,8 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerfile/simpletextparser/keywords"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
 var (
@@ -166,12 +168,14 @@ func (d Dockerfile) generateManifest(
 	// doesn't change: the autodiscovery spec has no tag filter to override it.
 	if !d.spec.VersionFilter.IsZero() {
 		versionFilterKind = d.versionFilter.Kind
-		versionFilterPattern, err = d.versionFilter.GreaterThanPattern(tag)
+		versionFilterPattern, err = d.spec.Age.GreaterThanPattern(&d.versionFilter, tag)
 		versionFilterRegex = d.versionFilter.Regex
 		if err != nil {
 			log.Debugf("building version filter pattern: %s", err)
 			versionFilterPattern = "*"
 		}
+	} else if d.spec.Age.MayDowngrade() {
+		versionFilterPattern = version.UnboundedPattern(tag)
 	}
 
 	// When the instruction updates a FROM line directly (no ARG redirection),
@@ -199,17 +203,17 @@ func (d Dockerfile) generateManifest(
 
 	var tmpl *template.Template
 	if d.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(manifestTemplateDigestAndLatest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDigestAndLatest)
 		if err != nil {
 			return nil, err
 		}
 	} else if d.digest && sourceSpec == nil {
-		tmpl, err = template.New("manifest").Parse(manifestTemplateDigest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDigest)
 		if err != nil {
 			return nil, err
 		}
 	} else if !d.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(manifestTemplateLatest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateLatest)
 		if err != nil {
 			return nil, err
 		}
@@ -235,6 +239,7 @@ func (d Dockerfile) generateManifest(
 		TagFilter               string
 		VersionFilterKind       string
 		VersionFilterPattern    string
+		SourceAge               age.Spec
 		VersionFilterRegex      string
 		MirrorCondition         bool
 		MirrorConditionSourceID string
@@ -258,6 +263,7 @@ func (d Dockerfile) generateManifest(
 		TagFilter:               tagFilter,
 		VersionFilterKind:       versionFilterKind,
 		VersionFilterPattern:    versionFilterPattern,
+		SourceAge:               d.spec.Age.Spec,
 		VersionFilterRegex:      versionFilterRegex,
 		MirrorCondition:         sourceImage != image,
 		MirrorConditionSourceID: mirrorConditionSourceID,
