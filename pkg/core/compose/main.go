@@ -80,7 +80,8 @@ func New(filename string, visitedComposeFiles map[string]bool) ([]Compose, error
 	return composeFiles, nil
 }
 
-// GetPolicies returns a list of policies defined in the compose file
+// GetPolicies returns a list of policies defined in the compose file. When some policies
+// cannot be loaded, it returns the others along with an error.
 func (c *Compose) GetPolicies(disableTLS bool, onlyPolicyIDs, ignoredPolicyIDs []string) ([]manifest.Manifest, error) {
 
 	manifests := []manifest.Manifest{}
@@ -210,7 +211,7 @@ func (c *Compose) GetPolicies(disableTLS bool, onlyPolicyIDs, ignoredPolicyIDs [
 	}
 
 	if len(errs) > 0 {
-		return nil, fmt.Errorf("policies errors: %s", errors.Join(errs...))
+		return manifests, fmt.Errorf("policies errors: %s", errors.Join(errs...))
 	}
 
 	return manifests, nil

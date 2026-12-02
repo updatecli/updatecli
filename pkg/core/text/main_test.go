@@ -84,3 +84,11 @@ func TestFile_ReadFromUrl(t *testing.T) {
 		})
 	}
 }
+
+// TestIsURL_ManifestPath checks that a "manifest://" path is never fetched over the
+// network, even when its first element contains a dot and parses as a host.
+func TestIsURL_ManifestPath(t *testing.T) {
+	assert.False(t, IsURL("manifest://../assets/workflow.yaml"))
+	assert.False(t, IsURL("manifest://assets/workflow.yaml"))
+	assert.True(t, IsURL("https://example.com/workflow.yaml"))
+}

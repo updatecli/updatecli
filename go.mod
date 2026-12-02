@@ -23,7 +23,7 @@ require (
 	github.com/beevik/etree v1.8.1
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/coreos/go-systemd/v22 v22.7.0
-	github.com/drone/go-scm v1.42.22
+	github.com/drone/go-scm v1.42.23
 	github.com/extism/go-sdk v1.7.1
 	github.com/fluxcd/helm-controller/api v1.7.1
 	github.com/fluxcd/source-controller/api v1.10.1
@@ -48,7 +48,7 @@ require (
 	github.com/minamijoyo/hcledit v0.2.19
 	github.com/minamijoyo/tfupdate v0.10.3
 	github.com/mitchellh/hashstructure v1.1.0
-	github.com/moby/buildkit v0.35.0
+	github.com/moby/buildkit v0.35.1
 	github.com/muesli/mango-cobra v1.3.0
 	github.com/muesli/roff v0.1.0
 	github.com/muesli/termenv v0.16.0

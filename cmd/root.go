@@ -252,6 +252,13 @@ func run(command string) error {
 			return err
 		}
 
+	case "compose/validate":
+		err := e.ValidateCompose(composeValidateOptions())
+		if err != nil {
+			log.Errorf("%s %s", result.FAILURE, err)
+			return err
+		}
+
 	case "manifest/pull":
 		err := e.PullFromRegistry(manifestPullPolicyReference, disableTLS)
 		if err != nil {
