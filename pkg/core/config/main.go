@@ -21,9 +21,11 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/source"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/target"
+	"github.com/updatecli/updatecli/pkg/core/registry"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/core/text"
 	"github.com/updatecli/updatecli/pkg/core/version"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 
 	"github.com/hexops/gotextdiff"
 	"github.com/hexops/gotextdiff/myers"
@@ -287,6 +289,71 @@ func (config *Config) BaseDir() string {
 	}
 
 	return filepath.Dir(config.filename)
+}
+
+// ManifestAssets returns where the "manifest://" paths of this manifest resolve: the
+// directory holding the manifest file, contained within the root of the policy pulled
+// from a registry, else the git repository holding the manifest, else that directory.
+//
+// It is empty for a manifest Updatecli generated in memory.
+func (config *Config) ManifestAssets() pathresolver.ManifestAssets {
+	if config.filename == "" {
+		return pathresolver.ManifestAssets{}
+	}
+
+	manifestFile, err := filepath.Abs(config.filename)
+	if err != nil {
+		manifestFile = config.filename
+	}
+
+	dir := filepath.Dir(manifestFile)
+
+	if root, ok := registry.PolicyRootDir(manifestFile); ok {
+		return pathresolver.ManifestAssets{Dir: dir, Root: root}
+	}
+
+	if root, ok := gitRepositoryRoot(dir); ok {
+		return pathresolver.ManifestAssets{Dir: dir, Root: root}
+	}
+
+	return pathresolver.ManifestAssets{Dir: dir, Root: dir}
+}
+
+// gitRepositoryRoot returns the top directory of the git repository holding dir: the first
+// directory, from dir upward, holding a ".git" entry. A worktree or submodule has a ".git"
+// file rather than a directory, so the type of the entry is not checked.
+//
+// The search stops below the user's home directory and the filesystem root. A git
+// repository there, such as one tracking dotfiles, would hold nearly everything, so a
+// manifest above no other repository keeps its own directory as its root.
+//
+// The home directory is compared by file identity rather than by path, so that it is
+// recognized when reached through a symlink, while the returned root keeps the spelling of
+// dir, consistent with the manifest directory.
+func gitRepositoryRoot(dir string) (string, bool) {
+	var homeInfo os.FileInfo
+	if homeDir, err := os.UserHomeDir(); err == nil {
+		homeInfo, _ = os.Stat(homeDir)
+	}
+
+	for {
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", false
+		}
+
+		if homeInfo != nil {
+			if dirInfo, err := os.Stat(dir); err == nil && os.SameFile(dirInfo, homeInfo) {
+				return "", false
+			}
+		}
+
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return dir, true
+		}
+
+		dir = parent
+	}
 }
 
 // SetBaseDir pins the directory relative paths resolve against, for the manifests that
@@ -947,6 +1014,10 @@ func (config *Config) Update(data interface{}) (err error) {
 		return err
 	}
 
+	if err := checkInjectedManifestPaths(content, b.Bytes()); err != nil {
+		return err
+	}
+
 	err = yaml.Unmarshal(b.Bytes(), &config.Spec)
 	if err != nil {
 		return err
@@ -958,4 +1029,87 @@ func (config *Config) Update(data interface{}) (err error) {
 	}
 
 	return err
+}
+
+// checkInjectedManifestPaths returns an error when rendering the runtime templates, such as
+// {{ source "id" }}, made a value start with "manifest://" when the manifest did not.
+//
+// A "manifest://" path reaches past the SCM checkout into the repository or policy holding
+// the manifest, so only the manifest author may write one. A value coming from a source can
+// be controlled by whoever publishes what the source reads. Both documents are compared
+// once decoded, value by value, so that neither YAML escapes nor a template dropping a
+// literal prefix can hide an injected one.
+func checkInjectedManifestPaths(before, after []byte) error {
+	var beforeValues, afterValues any
+
+	if err := yaml.Unmarshal(before, &beforeValues); err != nil {
+		return err
+	}
+
+	if err := yaml.Unmarshal(after, &afterValues); err != nil {
+		return err
+	}
+
+	if path, ok := injectedManifestPath(beforeValues, afterValues, ""); ok {
+		return fmt.Errorf(
+			"%s: a %q path must be written in the manifest, not produced by a template at runtime",
+			strings.TrimPrefix(path, "."), pathresolver.ManifestPrefix)
+	}
+
+	return nil
+}
+
+// injectedManifestPath returns the location of the first value of after that starts with
+// "manifest://" while the value at the same location in before does not.
+func injectedManifestPath(before, after any, path string) (string, bool) {
+	switch afterValue := after.(type) {
+	case string:
+		beforeValue, _ := before.(string)
+		return path, pathresolver.IsManifestPath(afterValue) && !pathresolver.IsManifestPath(beforeValue)
+
+	case map[string]any:
+		for key, value := range afterValue {
+			if location, ok := injectedManifestPath(mapValue(before, key), value, path+"."+key); ok {
+				return location, true
+			}
+		}
+
+	// A mapping holding a key that is not a string, such as 1 or true, decodes as
+	// map[any]any. It must be walked too, or a runtime value could hide a path in one.
+	case map[any]any:
+		for key, value := range afterValue {
+			if location, ok := injectedManifestPath(mapValue(before, key), value, fmt.Sprintf("%s.%v", path, key)); ok {
+				return location, true
+			}
+		}
+
+	case []any:
+		beforeList, _ := before.([]any)
+		for i, value := range afterValue {
+			var beforeItem any
+			if i < len(beforeList) {
+				beforeItem = beforeList[i]
+			}
+
+			if location, ok := injectedManifestPath(beforeItem, value, fmt.Sprintf("%s[%d]", path, i)); ok {
+				return location, true
+			}
+		}
+	}
+
+	return "", false
+}
+
+// mapValue returns the value held under key by m, whichever map type YAML decoded it as.
+func mapValue(m any, key any) any {
+	switch typed := m.(type) {
+	case map[string]any:
+		if k, ok := key.(string); ok {
+			return typed[k]
+		}
+	case map[any]any:
+		return typed[key]
+	}
+
+	return nil
 }

@@ -183,9 +183,12 @@ type Spec struct {
 	//   * every sprig template function is available.
 	//   * the template file is read and rendered at execution time.
 	//   * "template" is mutually exclusive with "content", "line", "matchpattern" and "replacepattern".
+	//   * a path starting with "manifest://" resolves from the directory holding the manifest,
+	//     even with an "scmid", which lets a policy ship its templates as assets.
 	//
 	// example:
 	//   * template: path/to/template.tmpl
+	//   * template: manifest://../assets/template.tmpl
 	//
 	Template string `yaml:",omitempty"`
 	// "templatedata" defines additional data passed to the template.
