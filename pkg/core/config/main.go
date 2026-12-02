@@ -326,16 +326,26 @@ func (config *Config) ManifestAssets() pathresolver.ManifestAssets {
 // The search stops below the user's home directory and the filesystem root. A git
 // repository there, such as one tracking dotfiles, would hold nearly everything, so a
 // manifest above no other repository keeps its own directory as its root.
+//
+// The home directory is compared by file identity rather than by path, so that it is
+// recognized when reached through a symlink, while the returned root keeps the spelling of
+// dir, consistent with the manifest directory.
 func gitRepositoryRoot(dir string) (string, bool) {
-	homeDir, err := os.UserHomeDir()
-	if err == nil {
-		homeDir = filepath.Clean(homeDir)
+	var homeInfo os.FileInfo
+	if homeDir, err := os.UserHomeDir(); err == nil {
+		homeInfo, _ = os.Stat(homeDir)
 	}
 
 	for {
 		parent := filepath.Dir(dir)
-		if parent == dir || (homeDir != "" && dir == homeDir) {
+		if parent == dir {
 			return "", false
+		}
+
+		if homeInfo != nil {
+			if dirInfo, err := os.Stat(dir); err == nil && os.SameFile(dirInfo, homeInfo) {
+				return "", false
+			}
 		}
 
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
@@ -1058,9 +1068,17 @@ func injectedManifestPath(before, after any, path string) (string, bool) {
 		return path, pathresolver.IsManifestPath(afterValue) && !pathresolver.IsManifestPath(beforeValue)
 
 	case map[string]any:
-		beforeMap, _ := before.(map[string]any)
 		for key, value := range afterValue {
-			if location, ok := injectedManifestPath(beforeMap[key], value, path+"."+key); ok {
+			if location, ok := injectedManifestPath(mapValue(before, key), value, path+"."+key); ok {
+				return location, true
+			}
+		}
+
+	// A mapping holding a key that is not a string, such as 1 or true, decodes as
+	// map[any]any. It must be walked too, or a runtime value could hide a path in one.
+	case map[any]any:
+		for key, value := range afterValue {
+			if location, ok := injectedManifestPath(mapValue(before, key), value, fmt.Sprintf("%s.%v", path, key)); ok {
 				return location, true
 			}
 		}
@@ -1080,4 +1098,18 @@ func injectedManifestPath(before, after any, path string) (string, bool) {
 	}
 
 	return "", false
+}
+
+// mapValue returns the value held under key by m, whichever map type YAML decoded it as.
+func mapValue(m any, key any) any {
+	switch typed := m.(type) {
+	case map[string]any:
+		if k, ok := key.(string); ok {
+			return typed[k]
+		}
+	case map[any]any:
+		return typed[key]
+	}
+
+	return nil
 }
