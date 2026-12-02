@@ -54,22 +54,37 @@ func TestUpdate_ManifestPathInjected(t *testing.T) {
 		require.NoError(t, config.Update(sourceOutput("VERSION")))
 	})
 
-	t.Run("prefix anywhere in a runtime value", func(t *testing.T) {
+	t.Run("prefix dropped by a template", func(t *testing.T) {
+		config := newManifestPathConfig(`{{ if false }}manifest://{{ end }}{{ pipeline "Sources.default.Output" }}`)
+
+		err := config.Update(sourceOutput("manifest://../.git/config"))
+		require.ErrorContains(t, err, "sources.version.spec.file: a \"manifest://\" path must be written in the manifest")
+	})
+
+	t.Run("prefix within a runtime value", func(t *testing.T) {
 		config := newManifestPathConfig(`assets/{{ pipeline "Sources.default.Output" }}`)
 
-		require.ErrorContains(t, config.Update(sourceOutput("see manifest://x")), "must be written in the manifest")
+		require.NoError(t, config.Update(sourceOutput("see manifest://x")))
 	})
 }
 
-// TestCheckInjectedManifestPaths checks that only an added prefix is refused.
+// TestCheckInjectedManifestPaths checks that only a value newly starting with the prefix
+// is refused, wherever it sits and however YAML spells it.
 func TestCheckInjectedManifestPaths(t *testing.T) {
 	before := []byte("files:\n  - x\n  - manifest://y\n")
 
 	require.NoError(t, checkInjectedManifestPaths(before, []byte("files:\n  - x\n  - manifest://z\n")))
 	require.NoError(t, checkInjectedManifestPaths(before, []byte("files:\n  - x\n")))
 
-	err := checkInjectedManifestPaths(before, []byte("files:\n  - manifest://x\n  - manifest://y\n"))
-	require.ErrorContains(t, err, "must be written in the manifest")
+	for _, after := range []string{
+		"files:\n  - manifest://x\n  - manifest://y\n",
+		"files:\n  - x\n  - manifest://y\n  - manifest://z\n",
+		"files:\n  - x\n  - manifest://y\nfile: manifest://z\n",
+		"files:\n  - \"\\u006danifest://x\"\n  - manifest://y\n",
+	} {
+		err := checkInjectedManifestPaths(before, []byte(after))
+		require.ErrorContains(t, err, "must be written in the manifest", after)
+	}
 }
 
 // TestConfig_ManifestAssetsStopsAtHome checks that a git repository holding the home

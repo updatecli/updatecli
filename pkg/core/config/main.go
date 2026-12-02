@@ -1022,20 +1022,62 @@ func (config *Config) Update(data interface{}) (err error) {
 }
 
 // checkInjectedManifestPaths returns an error when rendering the runtime templates, such as
-// {{ source "id" }}, added a "manifest://" prefix that the manifest did not contain.
+// {{ source "id" }}, made a value start with "manifest://" when the manifest did not.
 //
 // A "manifest://" path reaches past the SCM checkout into the repository or policy holding
 // the manifest, so only the manifest author may write one. A value coming from a source can
-// be controlled by whoever publishes what the source reads. Counting the prefix is enough
-// to tell them apart: rendering never adds one unless a runtime value carries it.
+// be controlled by whoever publishes what the source reads. Both documents are compared
+// once decoded, value by value, so that neither YAML escapes nor a template dropping a
+// literal prefix can hide an injected one.
 func checkInjectedManifestPaths(before, after []byte) error {
-	prefix := []byte(pathresolver.ManifestPrefix)
+	var beforeValues, afterValues any
 
-	if bytes.Count(after, prefix) > bytes.Count(before, prefix) {
+	if err := yaml.Unmarshal(before, &beforeValues); err != nil {
+		return err
+	}
+
+	if err := yaml.Unmarshal(after, &afterValues); err != nil {
+		return err
+	}
+
+	if path, ok := injectedManifestPath(beforeValues, afterValues, ""); ok {
 		return fmt.Errorf(
-			"a %q path must be written in the manifest, not produced by a template at runtime",
-			pathresolver.ManifestPrefix)
+			"%s: a %q path must be written in the manifest, not produced by a template at runtime",
+			strings.TrimPrefix(path, "."), pathresolver.ManifestPrefix)
 	}
 
 	return nil
+}
+
+// injectedManifestPath returns the location of the first value of after that starts with
+// "manifest://" while the value at the same location in before does not.
+func injectedManifestPath(before, after any, path string) (string, bool) {
+	switch afterValue := after.(type) {
+	case string:
+		beforeValue, _ := before.(string)
+		return path, pathresolver.IsManifestPath(afterValue) && !pathresolver.IsManifestPath(beforeValue)
+
+	case map[string]any:
+		beforeMap, _ := before.(map[string]any)
+		for key, value := range afterValue {
+			if location, ok := injectedManifestPath(beforeMap[key], value, path+"."+key); ok {
+				return location, true
+			}
+		}
+
+	case []any:
+		beforeList, _ := before.([]any)
+		for i, value := range afterValue {
+			var beforeItem any
+			if i < len(beforeList) {
+				beforeItem = beforeList[i]
+			}
+
+			if location, ok := injectedManifestPath(beforeItem, value, fmt.Sprintf("%s[%d]", path, i)); ok {
+				return location, true
+			}
+		}
+	}
+
+	return "", false
 }

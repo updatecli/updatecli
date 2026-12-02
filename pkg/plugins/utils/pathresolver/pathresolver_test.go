@@ -336,3 +336,35 @@ func TestIsManifestPath(t *testing.T) {
 	assert.False(t, IsManifestPath("assets/x"))
 	assert.False(t, IsManifestPath("https://example.com/manifest://x"))
 }
+
+// TestResolver_ManifestPrefixSymlink checks that a symlink within the manifest root
+// cannot reach a file outside it, nor git metadata.
+func TestResolver_ManifestPrefixSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating a symlink needs extra privileges on Windows")
+	}
+
+	root := t.TempDir()
+	outside := t.TempDir()
+
+	require.NoError(t, os.WriteFile(filepath.Join(outside, "secret"), []byte("secret"), 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(root, ".git"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".git", "config"), []byte("token"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "asset"), []byte("asset"), 0o600))
+
+	require.NoError(t, os.Symlink(filepath.Join(outside, "secret"), filepath.Join(root, "outside")))
+	require.NoError(t, os.Symlink(filepath.Join(".git", "config"), filepath.Join(root, "gitconfig")))
+	require.NoError(t, os.Symlink("asset", filepath.Join(root, "inside")))
+
+	resolver := Resolver{Assets: ManifestAssets{Dir: root, Root: root}}
+
+	_, err := resolver.Resolve("manifest://outside")
+	require.ErrorContains(t, err, "escapes the manifest root")
+
+	_, err = resolver.Resolve("manifest://gitconfig")
+	require.ErrorContains(t, err, "reads git metadata")
+
+	got, err := resolver.Resolve("manifest://inside")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(root, "inside"), got)
+}

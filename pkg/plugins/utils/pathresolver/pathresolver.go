@@ -1,7 +1,9 @@
 package pathresolver
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -196,28 +198,56 @@ func (r Resolver) resolveManifestPath(path, rest string) (string, error) {
 
 	resolvedPath := filepath.Join(r.Assets.Dir, rest)
 
-	root := r.Assets.Root
+	if err := checkManifestRoot(path, resolvedPath, r.Assets.Root); err != nil {
+		return "", err
+	}
 
+	// A symlink within the root can point outside it, or into ".git", so the check is
+	// repeated on the real path. A path that does not exist cannot be read: it is returned
+	// as is, and reading it fails.
+	realPath, err := filepath.EvalSymlinks(resolvedPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return resolvedPath, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("unable to resolve the symlinks of path %q: %w", path, err)
+	}
+
+	realRoot, err := filepath.EvalSymlinks(r.Assets.Root)
+	if err != nil {
+		return "", fmt.Errorf("unable to resolve the symlinks of the manifest root %q: %w", r.Assets.Root, err)
+	}
+
+	if err := checkManifestRoot(path, realPath, realRoot); err != nil {
+		return "", err
+	}
+
+	return resolvedPath, nil
+}
+
+// checkManifestRoot checks that resolvedPath, the location of the "manifest://" path
+// path, stays within root and outside any ".git" directory.
+func checkManifestRoot(path, resolvedPath, root string) error {
 	relPath, err := filepath.Rel(root, resolvedPath)
 	if err != nil {
-		return "", fmt.Errorf(
+		return fmt.Errorf(
 			"unable to verify that path %q stays within the manifest root %q: %w",
 			path, root, err)
 	}
 
 	if relPath == ".." || strings.HasPrefix(relPath, ".."+string(os.PathSeparator)) {
-		return "", fmt.Errorf("path %q escapes the manifest root %q", path, root)
+		return fmt.Errorf("path %q escapes the manifest root %q", path, root)
 	}
 
 	// The git metadata of the repository holding the manifest can hold credentials, such
 	// as a token in a remote URL. It is never a file a manifest ships.
 	for _, element := range strings.Split(relPath, string(os.PathSeparator)) {
 		if strings.EqualFold(element, ".git") {
-			return "", fmt.Errorf("path %q is not allowed: it reads git metadata", path)
+			return fmt.Errorf("path %q is not allowed: it reads git metadata", path)
 		}
 	}
 
-	return resolvedPath, nil
+	return nil
 }
 
 // Join resolves a path against the base directory without enforcing the boundary.
