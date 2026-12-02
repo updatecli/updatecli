@@ -798,7 +798,7 @@ name: github
 
 			assert.NoError(t, err)
 
-			gotResult, _, gotErr := y.Condition(context.Background(), tt.inputSourceValue, scmHandler, pathresolver.New(scmHandler, ""))
+			gotResult, _, gotErr := y.Condition(context.Background(), tt.inputSourceValue, scmHandler, pathresolver.New(scmHandler, "", pathresolver.ManifestAssets{}))
 			if tt.isErrorWanted {
 				assert.Error(t, gotErr)
 				return

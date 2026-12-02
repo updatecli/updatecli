@@ -196,14 +196,14 @@ func TestResolver_JoinManifest(t *testing.T) {
 	parentRepo := filepath.Join("..", "other-repo")
 
 	// Default mode: no manifest directory, so the path is used as written.
-	assert.Equal(t, parentRepo, New(fakeScm{directory: checkout}, "").JoinManifest(parentRepo))
-	assert.Equal(t, parentRepo, New(nil, "").JoinManifest(parentRepo))
+	assert.Equal(t, parentRepo, New(fakeScm{directory: checkout}, "", ManifestAssets{}).JoinManifest(parentRepo))
+	assert.Equal(t, parentRepo, New(nil, "", ManifestAssets{}).JoinManifest(parentRepo))
 
 	// Manifest mode: the path resolves from the manifest directory, with or without an scm.
-	assert.Equal(t, "other-repo", New(fakeScm{directory: checkout}, "updatecli.d").JoinManifest(parentRepo))
-	assert.Equal(t, "other-repo", New(nil, "updatecli.d").JoinManifest(parentRepo))
+	assert.Equal(t, "other-repo", New(fakeScm{directory: checkout}, "updatecli.d", ManifestAssets{}).JoinManifest(parentRepo))
+	assert.Equal(t, "other-repo", New(nil, "updatecli.d", ManifestAssets{}).JoinManifest(parentRepo))
 
-	assert.Equal(t, absolutePath, New(fakeScm{directory: checkout}, "updatecli.d").JoinManifest(absolutePath))
+	assert.Equal(t, absolutePath, New(fakeScm{directory: checkout}, "updatecli.d", ManifestAssets{}).JoinManifest(absolutePath))
 }
 
 // TestResolver_JoinRooted checks that an absolute path stays under the SCM checkout, and
@@ -211,7 +211,7 @@ func TestResolver_JoinManifest(t *testing.T) {
 func TestResolver_JoinRooted(t *testing.T) {
 	absolutePath := absoluteTestPath()
 	checkout := filepath.Join("tmp", "updatecli", "checkout")
-	withScm := New(fakeScm{directory: checkout}, "")
+	withScm := New(fakeScm{directory: checkout}, "", ManifestAssets{})
 
 	assert.Equal(t, filepath.Join(checkout, absolutePath), withScm.JoinRooted(absolutePath))
 	assert.Equal(t, filepath.Join(checkout, "Dockerfile"), withScm.JoinRooted("Dockerfile"))
@@ -219,8 +219,8 @@ func TestResolver_JoinRooted(t *testing.T) {
 	assert.Equal(t, "https://example.com/x", withScm.JoinRooted("https://example.com/x"))
 
 	// Without an scm there is no checkout to root the path at.
-	assert.Equal(t, absolutePath, New(nil, "updatecli.d").JoinRooted(absolutePath))
-	assert.Equal(t, filepath.Join("updatecli.d", "Dockerfile"), New(nil, "updatecli.d").JoinRooted("Dockerfile"))
+	assert.Equal(t, absolutePath, New(nil, "updatecli.d", ManifestAssets{}).JoinRooted(absolutePath))
+	assert.Equal(t, filepath.Join("updatecli.d", "Dockerfile"), New(nil, "updatecli.d", ManifestAssets{}).JoinRooted("Dockerfile"))
 }
 
 // TestResolver_RepositoryDir checks that the implicit git repository is the SCM checkout or
@@ -231,7 +231,140 @@ func TestResolver_RepositoryDir(t *testing.T) {
 
 	checkout := filepath.Join("tmp", "updatecli", "checkout")
 
-	assert.Equal(t, checkout, New(fakeScm{directory: checkout}, "updatecli.d").RepositoryDir())
-	assert.Equal(t, workingDirectory, New(nil, "updatecli.d").RepositoryDir())
-	assert.Equal(t, workingDirectory, New(nil, "").RepositoryDir())
+	assert.Equal(t, checkout, New(fakeScm{directory: checkout}, "updatecli.d", ManifestAssets{}).RepositoryDir())
+	assert.Equal(t, workingDirectory, New(nil, "updatecli.d", ManifestAssets{}).RepositoryDir())
+	assert.Equal(t, workingDirectory, New(nil, "", ManifestAssets{}).RepositoryDir())
+}
+
+// TestResolver_ManifestPrefix checks that a "manifest://" path resolves from the manifest
+// directory whatever the base directory or the SCM checkout, and stays within the manifest
+// root.
+func TestResolver_ManifestPrefix(t *testing.T) {
+	absolutePath := absoluteTestPath()
+	checkout := filepath.Join("tmp", "updatecli", "checkout")
+	policy := filepath.Join("tmp", "updatecli", "store", "abc123")
+	manifest := ManifestAssets{
+		Dir:  filepath.Join(policy, "updatecli.d"),
+		Root: policy,
+	}
+	asset := filepath.Join(policy, "assets", "workflow.yaml")
+
+	resolvers := map[string]Resolver{
+		"without scm":           New(nil, "", manifest),
+		"with scm":              New(fakeScm{directory: checkout}, "", manifest),
+		"with relativepaths":    New(nil, filepath.Join("repo", "updatecli.d"), manifest),
+		"with scm and manifest": New(fakeScm{directory: checkout}, filepath.Join("repo", "updatecli.d"), manifest),
+	}
+
+	for name, pathResolver := range resolvers {
+		t.Run(name, func(t *testing.T) {
+			got, err := pathResolver.Resolve("manifest://../assets/workflow.yaml")
+			require.NoError(t, err)
+			assert.Equal(t, asset, got)
+
+			// A target only reads a "manifest://" path through ResolveReadOnly.
+			_, err = pathResolver.ForTarget().Resolve("manifest://../assets/workflow.yaml")
+			require.ErrorContains(t, err, "a target cannot write")
+
+			_, err = pathResolver.ForTarget().ResolveAll([]string{"manifest://../assets/workflow.yaml"})
+			require.ErrorContains(t, err, "a target cannot write")
+
+			got, err = pathResolver.ForTarget().ResolveReadOnly("manifest://../assets/workflow.yaml")
+			require.NoError(t, err)
+			assert.Equal(t, asset, got)
+
+			// The join helpers check nothing, so they give the prefix no meaning.
+			assert.NotEqual(t, asset, pathResolver.Join("manifest://../assets/workflow.yaml"))
+			assert.NotEqual(t, asset, pathResolver.JoinRooted("manifest://../assets/workflow.yaml"))
+			assert.NotEqual(t, asset, pathResolver.JoinManifest("manifest://../assets/workflow.yaml"))
+
+			// Git metadata is never read, whatever its case.
+			for _, gitPath := range []string{"manifest://../.git/config", "manifest://.git", "manifest://../sub/.GIT/config"} {
+				_, err = pathResolver.Resolve(gitPath)
+				require.ErrorContains(t, err, "git metadata", gitPath)
+			}
+
+			got, err = pathResolver.Resolve("manifest://template.tmpl")
+			require.NoError(t, err)
+			assert.Equal(t, filepath.Join(manifest.Dir, "template.tmpl"), got)
+
+			resolved, err := pathResolver.ResolveAll([]string{"manifest://a.yaml", "manifest://../b.yaml"})
+			require.NoError(t, err)
+			assert.Equal(t, []string{
+				filepath.Join(manifest.Dir, "a.yaml"),
+				filepath.Join(policy, "b.yaml"),
+			}, resolved)
+
+			// Leaving the manifest root is rejected, with or without an scm.
+			_, err = pathResolver.Resolve("manifest://../../escaped.yaml")
+			require.ErrorContains(t, err, "escapes the manifest root")
+
+			_, err = pathResolver.Resolve("manifest://" + absolutePath)
+			require.ErrorContains(t, err, "must be relative to the manifest directory")
+
+			_, err = pathResolver.Resolve("manifest://")
+			require.Error(t, err)
+		})
+	}
+}
+
+// TestResolver_ManifestPrefixRootIsDir checks that a manifest whose root is its own
+// directory keeps its "manifest://" paths there.
+func TestResolver_ManifestPrefixRootIsDir(t *testing.T) {
+	pathResolver := New(nil, "", ManifestAssets{Dir: "updatecli.d", Root: "updatecli.d"})
+
+	got, err := pathResolver.Resolve("manifest://sub/template.tmpl")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join("updatecli.d", "sub", "template.tmpl"), got)
+
+	_, err = pathResolver.Resolve("manifest://../template.tmpl")
+	require.ErrorContains(t, err, "escapes the manifest root")
+}
+
+// TestResolver_ManifestPrefixWithoutManifestFile checks that a manifest generated in memory
+// cannot use "manifest://" paths.
+func TestResolver_ManifestPrefixWithoutManifestFile(t *testing.T) {
+	_, err := New(nil, "", ManifestAssets{}).Resolve("manifest://template.tmpl")
+	require.ErrorContains(t, err, "not read from a file")
+
+	_, err = New(nil, "", ManifestAssets{Dir: "updatecli.d"}).Resolve("manifest://template.tmpl")
+	require.ErrorContains(t, err, "not read from a file", "a location without a root accepts nothing")
+}
+
+func TestIsManifestPath(t *testing.T) {
+	assert.True(t, IsManifestPath("manifest://assets/x"))
+	assert.False(t, IsManifestPath("assets/x"))
+	assert.False(t, IsManifestPath("https://example.com/manifest://x"))
+}
+
+// TestResolver_ManifestPrefixSymlink checks that a symlink within the manifest root
+// cannot reach a file outside it, nor git metadata.
+func TestResolver_ManifestPrefixSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating a symlink needs extra privileges on Windows")
+	}
+
+	root := t.TempDir()
+	outside := t.TempDir()
+
+	require.NoError(t, os.WriteFile(filepath.Join(outside, "secret"), []byte("secret"), 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(root, ".git"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".git", "config"), []byte("token"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "asset"), []byte("asset"), 0o600))
+
+	require.NoError(t, os.Symlink(filepath.Join(outside, "secret"), filepath.Join(root, "outside")))
+	require.NoError(t, os.Symlink(filepath.Join(".git", "config"), filepath.Join(root, "gitconfig")))
+	require.NoError(t, os.Symlink("asset", filepath.Join(root, "inside")))
+
+	resolver := Resolver{Assets: ManifestAssets{Dir: root, Root: root}}
+
+	_, err := resolver.Resolve("manifest://outside")
+	require.ErrorContains(t, err, "escapes the manifest root")
+
+	_, err = resolver.Resolve("manifest://gitconfig")
+	require.ErrorContains(t, err, "reads git metadata")
+
+	got, err := resolver.Resolve("manifest://inside")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(root, "inside"), got)
 }
