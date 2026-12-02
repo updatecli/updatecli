@@ -37,6 +37,7 @@ sources:
     name: 'get latest image tag for "{{ .SourceImageName }}"'
     kind: 'dockerimage'
     spec:
+{{- template "age" .SourceAge }}
 {{- if .ImageArchitecture }}
       architecture: '{{ .ImageArchitecture }}'
 {{- end }}
@@ -82,6 +83,7 @@ sources:
     name: 'get latest image tag for "{{ .SourceImageName }}"'
     kind: 'dockerimage'
     spec:
+{{- template "age" .SourceAge }}
 {{- if .ImageArchitecture }}
       architecture: '{{ .ImageArchitecture }}'
 {{- end }}

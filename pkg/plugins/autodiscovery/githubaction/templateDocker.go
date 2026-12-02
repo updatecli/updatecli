@@ -35,6 +35,7 @@ sources:
     name: 'get latest image tag for "{{ .SourceImageName }}"'
     kind: 'dockerimage'
     spec:
+{{- template "age" .SourceAge }}
       image: '{{ .SourceImageName }}'
       tagfilter: '{{ .TagFilter }}'
       versionfilter:
@@ -66,6 +67,7 @@ sources:
     name: 'get latest image tag for "{{ .SourceImageName }}"'
     kind: 'dockerimage'
     spec:
+{{- template "age" .SourceAge }}
       image: '{{ .SourceImageName }}'
       tagfilter: '{{ .TagFilter }}'
       versionfilter:

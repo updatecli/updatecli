@@ -38,6 +38,7 @@ sources:
     name: 'Get latest "{{ .SourceOCIName }}" OCI artifact tag'
     kind: 'dockerimage'
     spec:
+{{- template "age" .SourceAge }}
       image: '{{ .SourceOCIName }}'
       tagfilter: '{{ .TagFilter }}'
       versionfilter:
@@ -80,6 +81,7 @@ sources:
     name: 'Get latest "{{ .SourceOCIName }}" OCI artifact tag'
     kind: 'dockerimage'
     spec:
+{{- template "age" .SourceAge }}
       image: '{{ .SourceOCIName }}'
       tagfilter: '{{ .TagFilter }}'
       versionfilter:

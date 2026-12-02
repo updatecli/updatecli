@@ -9,6 +9,8 @@ import (
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
 var (
@@ -155,12 +157,14 @@ func (k Ko) generateContainerManifest(targetKey, image, relativeFoundKoFile stri
 	// If a versionfilter is specified in the manifest then we want to be sure that it takes precedence
 	if !k.spec.VersionFilter.IsZero() {
 		versionFilterKind = k.versionFilter.Kind
-		versionFilterPattern, err = k.versionFilter.GreaterThanPattern(imageTag)
+		versionFilterPattern, err = k.spec.Age.GreaterThanPattern(&k.versionFilter, imageTag)
 		versionFilterRegex = k.versionFilter.Regex
 		if err != nil {
 			log.Debugf("building version filter pattern: %s", err)
 			versionFilterPattern = "*"
 		}
+	} else if k.spec.Age.MayDowngrade() {
+		versionFilterPattern = version.UnboundedPattern(imageTag)
 	}
 
 	// A mirror may not serve a version found upstream yet, or may serve it under
@@ -175,17 +179,17 @@ func (k Ko) generateContainerManifest(targetKey, image, relativeFoundKoFile stri
 
 	var tmpl *template.Template
 	if k.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(manifestTemplateDigestAndLatest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDigestAndLatest)
 		if err != nil {
 			return nil, err
 		}
 	} else if k.digest && sourceSpec == nil {
-		tmpl, err = template.New("manifest").Parse(manifestTemplateDigest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDigest)
 		if err != nil {
 			return nil, err
 		}
 	} else if !k.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(manifestTemplateLatest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateLatest)
 		if err != nil {
 			return nil, err
 		}
@@ -206,6 +210,7 @@ func (k Ko) generateContainerManifest(targetKey, image, relativeFoundKoFile stri
 		SourceTagFilter         string
 		VersionFilterKind       string
 		VersionFilterPattern    string
+		SourceAge               age.Spec
 		VersionFilterRegex      string
 		RegistryUsername        string
 		RegistryPassword        string
@@ -242,6 +247,7 @@ func (k Ko) generateContainerManifest(targetKey, image, relativeFoundKoFile stri
 
 		VersionFilterKind:    versionFilterKind,
 		VersionFilterPattern: versionFilterPattern,
+		SourceAge:            k.spec.Age.Spec,
 		VersionFilterRegex:   versionFilterRegex,
 		ScmID:                k.scmID,
 
