@@ -77,6 +77,25 @@ func (e *Engine) ValidateManifests(strict bool) error {
 		return ErrNoManifestDetected
 	}
 
+	errorCount := reportProblems(problems, strict)
+
+	switch {
+	case errorCount > 0:
+		return fmt.Errorf("%d manifest problem(s) detected in %d manifest(s)", errorCount, manifestCount)
+	case len(problems) > 0:
+		log.Infof("\n%s %d warning(s) detected in %d manifest(s)",
+			result.ATTENTION, len(problems), manifestCount)
+	default:
+		log.Infof("\n%s %d manifest(s) successfully validated", result.SUCCESS, manifestCount)
+	}
+
+	return nil
+}
+
+// reportProblems logs problems sorted by file and location, and returns how many count as
+// errors: all of them when strict is set.
+func reportProblems(problems []config.SchemaProblem, strict bool) int {
+
 	sort.SliceStable(problems, func(i, j int) bool {
 		if problems[i].File != problems[j].File {
 			return problems[i].File < problems[j].File
@@ -96,15 +115,5 @@ func (e *Engine) ValidateManifests(strict bool) error {
 		log.Warningf("%s", problem.String())
 	}
 
-	switch {
-	case errorCount > 0:
-		return fmt.Errorf("%d manifest problem(s) detected in %d manifest(s)", errorCount, manifestCount)
-	case len(problems) > 0:
-		log.Infof("\n%s %d warning(s) detected in %d manifest(s)",
-			result.ATTENTION, len(problems), manifestCount)
-	default:
-		log.Infof("\n%s %d manifest(s) successfully validated", result.SUCCESS, manifestCount)
-	}
-
-	return nil
+	return errorCount
 }
