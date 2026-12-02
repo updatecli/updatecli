@@ -17,6 +17,57 @@ import (
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
+func TestSourceAllowDeprecatedVersion(t *testing.T) {
+	const registry = "https://registry.example.test/"
+	const packageData = `{
+		"versions": {
+			"8.57.1": {"version": "8.57.1", "deprecated": "No longer supported"},
+			"9.0.0": {"version": "9.0.0"}
+		},
+		"time": {
+			"8.57.1": "2024-09-16T00:00:00Z",
+			"9.0.0": "2024-04-05T00:00:00Z"
+		}
+	}`
+	for _, tt := range []struct {
+		name            string
+		allowDeprecated bool
+		minimumAge      string
+		wantError       bool
+		wantSkipped     bool
+	}{
+		{name: "default excludes the only matching release", minimumAge: "3d", wantError: true},
+		{name: "opt-in respects the major version constraint", allowDeprecated: true, minimumAge: "3d"},
+		{name: "opt-in respects the release age", allowDeprecated: true, minimumAge: "100y", wantSkipped: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			n, err := New(Spec{
+				Name:                   "eslint",
+				URL:                    registry,
+				RegistryToken:          "test-token",
+				VersionFilter:          version.Filter{Kind: "semver", Pattern: "^8.57.1"},
+				Age:                    age.Spec{Minimum: tt.minimumAge},
+				AllowDeprecatedVersion: tt.allowDeprecated,
+			})
+			require.NoError(t, err)
+			n.webClient = GetMockClient(registry, "test-token", packageData, 200)
+
+			var source result.Source
+			err = n.Source(t.Context(), pathresolver.Resolver{}, &source)
+			if tt.wantError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			if tt.wantSkipped {
+				assert.Equal(t, result.SKIPPED, source.Result)
+				return
+			}
+			assert.Equal(t, "8.57.1", source.Information)
+		})
+	}
+}
+
 func TestSource(t *testing.T) {
 	dir, err := CreateDummyRc()
 	if err != nil {
@@ -33,6 +84,9 @@ func TestSource(t *testing.T) {
 	// partiallyDatedPackageData is a registry response reporting no release date for "0.2.0"
 	partiallyDatedPackageData := strings.Replace(existingPackageData, `,"0.2.0":"2014-09-12T20:06:33.167Z"`, "", 1)
 	require.NotEqual(t, existingPackageData, partiallyDatedPackageData)
+	// onlyLatestDeprecatedPackageData keeps "0.2.0" deprecated, but not "0.1.0"
+	onlyLatestDeprecatedPackageData := strings.Replace(existingPackageData, `"deprecated":"Critical`, `"deprecated":false,"x":"`, 1)
+	require.NotEqual(t, existingPackageData, onlyLatestDeprecatedPackageData)
 
 	tests := []struct {
 		name                 string
@@ -77,6 +131,24 @@ func TestSource(t *testing.T) {
 			mockedToken:          "mytoken",
 			mockedUrl:            "https://mycustomregistry.updatecli.io",
 			expectedResult:       "0.2.0",
+		},
+		{
+			name: "Deprecated version is never suggested",
+			spec: Spec{
+				Name: "axios",
+				VersionFilter: version.Filter{
+					Kind:    "semver",
+					Pattern: ">=0.1.0",
+				},
+				URL:           "https://mycustomregistry.updatecli.io",
+				RegistryToken: "mytoken",
+			},
+			mockedResponse:       true,
+			mockedBody:           onlyLatestDeprecatedPackageData,
+			mockedHTTPStatusCode: 200,
+			mockedToken:          "mytoken",
+			mockedUrl:            "https://mycustomregistry.updatecli.io",
+			expectedResult:       "0.1.0",
 		},
 		{
 			name: "Failing case of retrieving latest axios version using private registry but bad token",
