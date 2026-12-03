@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 
 	"github.com/Masterminds/semver/v3"
 )
@@ -38,20 +39,14 @@ func searchPackageJsonFiles(rootDir string) ([]string, error) {
 
 	log.Debugf("Looking for package.json files in %q", rootDir)
 
-	// To do switch to WalkDir which is more efficient, introduced in 1.16
-	err := filepath.Walk(rootDir, func(path string, info fs.FileInfo, err error) error {
-		if err != nil {
-			log.Warningf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
-			return err
-		}
-
+	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
 		// Updatecli should ignore all package.json from the directory named "node_modules"
 		// as they are automatically installed by npm
-		if info.IsDir() && info.Name() == "node_modules" {
+		if d.IsDir() && d.Name() == "node_modules" {
 			return filepath.SkipDir
 		}
 
-		if info.Name() == PackageJsonFile {
+		if d.Name() == PackageJsonFile {
 			foundFiles = append(foundFiles, path)
 		}
 

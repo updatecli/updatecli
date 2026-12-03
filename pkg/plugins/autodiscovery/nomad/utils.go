@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 
 	terraformUtils "github.com/updatecli/updatecli/pkg/plugins/resources/terraform"
 )
@@ -23,12 +24,7 @@ func searchNomadFiles(rootDir string, filePatterns []string) ([]string, error) {
 
 	log.Debugf("Looking for Nomad file(s) in %q", rootDir)
 
-	err := filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			log.Warningf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
-			return err
-		}
-
+	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
 		if !d.IsDir() {
 			for _, f := range filePatterns {
 				match, err := filepath.Match(f, d.Name())
