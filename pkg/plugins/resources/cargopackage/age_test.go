@@ -1,0 +1,237 @@
+package cargopackage
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/updatecli/updatecli/pkg/core/result"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/cargo"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
+)
+
+const mockedRegistryURL = "https://crates.io/api/v1/crates"
+
+// packageDataWithDates returns a crates.io API response listing 1.0.0, released 30 days ago,
+// 1.1.0, released 10 days ago, 1.2.0, released 2 days ago, and 1.3.0 released 2 days ago but yanked.
+func packageDataWithDates() string {
+	daysAgo := func(days int) string {
+		return time.Now().Add(-time.Duration(days) * 24 * time.Hour).UTC().Format(time.RFC3339Nano)
+	}
+
+	return fmt.Sprintf(`{
+  "crate": {"name": "crate-test"},
+  "versions": [
+    {"num": "1.3.0", "yanked": true, "created_at": %q},
+    {"num": "1.2.0", "yanked": false, "created_at": %q},
+    {"num": "1.1.0", "yanked": false, "created_at": %q},
+    {"num": "1.0.0", "yanked": false, "created_at": %q}
+  ]
+}`, daysAgo(2), daysAgo(2), daysAgo(10), daysAgo(30))
+}
+
+const packageDataWithoutDates = `{
+  "crate": {"name": "crate-test"},
+  "versions": [
+    {"num": "1.1.0", "yanked": false},
+    {"num": "1.0.0", "yanked": false}
+  ]
+}`
+
+func newMockedCargoPackage(t *testing.T, spec Spec, body string) *CargoPackage {
+	t.Helper()
+
+	spec.Registry = cargo.Registry{
+		URL: mockedRegistryURL,
+		Auth: cargo.InlineKeyChain{
+			Token:        "mytoken",
+			HeaderFormat: "Bearer %s",
+		},
+	}
+
+	cp, err := New(spec, false)
+	require.NoError(t, err)
+	cp.webClient = GetMockClient(mockedRegistryURL, "mytoken", body, 200, "Bearer %s")
+
+	return cp
+}
+
+func TestSourceAge(t *testing.T) {
+	tests := []struct {
+		name           string
+		spec           Spec
+		body           string
+		expectedResult string
+		expectedStatus string
+		expectedError  bool
+	}{
+		{
+			name: "without age filter, the latest version is returned",
+			spec: Spec{
+				Package:       "crate-test",
+				VersionFilter: version.Filter{Kind: "semver", Pattern: "*"},
+			},
+			body:           packageDataWithDates(),
+			expectedResult: "1.2.0",
+			expectedStatus: result.SUCCESS,
+		},
+		{
+			name: "a minimum age skips the versions still cooling down",
+			spec: Spec{
+				Package:       "crate-test",
+				VersionFilter: version.Filter{Kind: "semver", Pattern: "*"},
+				Age:           age.Spec{Minimum: "7d"},
+			},
+			body:           packageDataWithDates(),
+			expectedResult: "1.1.0",
+			expectedStatus: result.SUCCESS,
+		},
+		{
+			name: "a minimum age also applies to the latest kind",
+			spec: Spec{
+				Package:       "crate-test",
+				VersionFilter: version.Filter{Kind: "latest"},
+				Age:           age.Spec{Minimum: "7d"},
+			},
+			body:           packageDataWithDates(),
+			expectedResult: "1.1.0",
+			expectedStatus: result.SUCCESS,
+		},
+		{
+			name: "a maximum age discards the versions too old",
+			spec: Spec{
+				Package:       "crate-test",
+				VersionFilter: version.Filter{Kind: "semver", Pattern: "<1.2.0"},
+				Age:           age.Spec{Maximum: "20d"},
+			},
+			body:           packageDataWithDates(),
+			expectedResult: "1.1.0",
+			expectedStatus: result.SUCCESS,
+		},
+		{
+			name: "the source is skipped while every matching version is cooling down",
+			spec: Spec{
+				Package:       "crate-test",
+				VersionFilter: version.Filter{Kind: "semver", Pattern: ">=1.2.0"},
+				Age:           age.Spec{Minimum: "7d"},
+			},
+			body:           packageDataWithDates(),
+			expectedStatus: result.SKIPPED,
+		},
+		{
+			name: "the source is skipped when every version is cooling down",
+			spec: Spec{
+				Package:       "crate-test",
+				VersionFilter: version.Filter{Kind: "semver", Pattern: "*"},
+				Age:           age.Spec{Minimum: "60d"},
+			},
+			body:           packageDataWithDates(),
+			expectedStatus: result.SKIPPED,
+		},
+		{
+			name: "the source is skipped when the registry reports no release date",
+			spec: Spec{
+				Package:       "crate-test",
+				VersionFilter: version.Filter{Kind: "semver", Pattern: "*"},
+				Age:           age.Spec{Minimum: "7d"},
+			},
+			body:           packageDataWithoutDates,
+			expectedStatus: result.SKIPPED,
+		},
+		{
+			name: "a version filter matching no version still fails",
+			spec: Spec{
+				Package:       "crate-test",
+				VersionFilter: version.Filter{Kind: "semver", Pattern: ">=2.0.0"},
+				Age:           age.Spec{Minimum: "7d"},
+			},
+			body:          packageDataWithDates(),
+			expectedError: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cp := newMockedCargoPackage(t, tt.spec, tt.body)
+
+			gotResult := result.Source{}
+			err := cp.Source(context.Background(), pathresolver.Resolver{}, &gotResult)
+			if tt.expectedError {
+				assert.Error(t, err)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedStatus, gotResult.Result)
+			assert.Equal(t, tt.expectedResult, gotResult.Information)
+		})
+	}
+}
+
+func TestSourceAgeWithRegistryIndex(t *testing.T) {
+	dir, err := CreateDummyIndex()
+	require.NoError(t, err)
+	defer os.RemoveAll(dir)
+
+	cp, err := New(Spec{
+		Registry: cargo.Registry{RootDir: dir},
+		Package:  "crate-test",
+		Age:      age.Spec{Minimum: "7d"},
+	}, false)
+	require.NoError(t, err)
+
+	gotResult := result.Source{}
+	require.NoError(t, cp.Source(context.Background(), pathresolver.Resolver{}, &gotResult))
+	assert.Equal(t, result.SKIPPED, gotResult.Result)
+}
+
+func TestConditionAge(t *testing.T) {
+	tests := []struct {
+		name     string
+		version  string
+		body     string
+		expected bool
+	}{
+		{
+			name:     "a version old enough passes",
+			version:  "1.1.0",
+			body:     packageDataWithDates(),
+			expected: true,
+		},
+		{
+			name:    "a version still cooling down fails",
+			version: "1.2.0",
+			body:    packageDataWithDates(),
+		},
+		{
+			name:    "a registry reporting no release date fails without error",
+			version: "1.1.0",
+			body:    packageDataWithoutDates,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cp := newMockedCargoPackage(t, Spec{
+				Package: "crate-test",
+				Version: tt.version,
+				Age:     age.Spec{Minimum: "7d"},
+			}, tt.body)
+
+			pass, _, err := cp.Condition(context.Background(), "", nil, pathresolver.Resolver{})
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, pass)
+		})
+	}
+}
+
+func TestNewInvalidAge(t *testing.T) {
+	_, err := New(Spec{Package: "crate-test", Age: age.Spec{Minimum: "seven days"}}, false)
+	assert.Error(t, err)
+}

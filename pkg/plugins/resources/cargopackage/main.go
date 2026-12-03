@@ -19,6 +19,7 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
@@ -43,6 +44,8 @@ type PackageVersion struct {
 	Num     string `json:"num,omitempty"`
 	Version string `json:"vers,omitempty"`
 	Yanked  bool   `json:"yanked"`
+	// CreatedAt is the publication date returned by the crates.io API, registry indexes have none.
+	CreatedAt string `json:"created_at,omitempty"`
 }
 
 type PackageCrate struct {
@@ -82,6 +85,10 @@ func New(spec interface{}, isSCM bool) (*CargoPackage, error) {
 		return nil, fmt.Errorf("invalid registry configuration")
 	}
 
+	if err := newSpec.Age.Validate(); err != nil {
+		return nil, fmt.Errorf("wrong age spec: %w", err)
+	}
+
 	newFilter, err := newSpec.VersionFilter.Init()
 	if err != nil {
 		return nil, err
@@ -109,6 +116,7 @@ func (cp *CargoPackage) Changelog(from, to string) *result.Changelogs {
 }
 
 // GetVersions fetch all versions of the Cargo package
+// With an age filter, the versions returned are the ones matching it.
 func (cp *CargoPackage) getVersions(ctx context.Context) (v string, versions []string, err error) {
 	cp.packageData, err = cp.getPackageData(ctx)
 
@@ -116,8 +124,10 @@ func (cp *CargoPackage) getVersions(ctx context.Context) (v string, versions []s
 		return "", nil, err
 	}
 
+	var published []PackageVersion
 	for _, value := range cp.packageData.Versions {
 		if !value.Yanked {
+			published = append(published, value)
 			versions = append(versions, value.Num)
 		}
 	}
@@ -126,6 +136,11 @@ func (cp *CargoPackage) getVersions(ctx context.Context) (v string, versions []s
 		// No versions found
 		return "", versions, nil
 	}
+
+	if !cp.spec.Age.IsZero() {
+		return cp.versionMatchingAge(published, versions)
+	}
+
 	sort.Strings(versions)
 	cp.foundVersion, err = cp.versionFilter.Search(versions)
 	if err != nil {
@@ -133,6 +148,43 @@ func (cp *CargoPackage) getVersions(ctx context.Context) (v string, versions []s
 	}
 
 	return cp.foundVersion.GetVersion(), versions, nil
+}
+
+// versionMatchingAge returns the version selected by the version filter among the published
+// versions matching the age filter, and those versions.
+//
+// Every version matching the version filter still cooling down is an age hold rather than a
+// lookup failure, so it returns age.ErrNoVersionMatchingAge for callers to skip rather than fail.
+// So does a registry reporting no release date, such as a registry index, as the age filter
+// can't be applied.
+func (cp *CargoPackage) versionMatchingAge(published []PackageVersion, versions []string) (string, []string, error) {
+	kept, dated := filterVersionsByAge(published, cp.spec.Age)
+
+	if len(dated) == 0 {
+		return "", kept, fmt.Errorf("%w for the cargo package %q: the registry reports no release date", age.ErrNoVersionMatchingAge, cp.spec.Package)
+	}
+
+	sort.Strings(kept)
+	sort.Strings(dated)
+
+	found, err := age.Search(&cp.versionFilter, dated, kept)
+	if err != nil {
+		if errors.Is(err, age.ErrNoVersionMatchingAge) {
+			return "", kept, fmt.Errorf("%w for the cargo package %q", err, cp.spec.Package)
+		}
+
+		// While no version passes the age filter, a version the filter matches may only lack a
+		// release date, which the age filter can't check
+		if len(kept) == 0 && age.MatchesUndated(&cp.versionFilter, versions, dated) {
+			return "", kept, fmt.Errorf("%w for the cargo package %q: the registry reports no release date for the versions matching %q",
+				age.ErrNoVersionMatchingAge, cp.spec.Package, cp.versionFilter.Pattern)
+		}
+
+		return "", nil, err
+	}
+
+	cp.foundVersion = found
+	return found.GetVersion(), kept, nil
 }
 
 func getPackageFileDir(packageName string) (string, error) {
@@ -239,5 +291,6 @@ func (cp *CargoPackage) ReportConfig() interface{} {
 		Registry: cp.spec.Registry,
 		Package:  cp.spec.Package,
 		Version:  cp.spec.Version,
+		Age:      cp.spec.Age,
 	}
 }

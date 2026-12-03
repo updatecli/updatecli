@@ -7,6 +7,7 @@ import (
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 )
 
@@ -41,7 +42,11 @@ func (cp *CargoPackage) Condition(ctx context.Context, source string, scm scm.Sc
 	}
 
 	_, versions, err := cp.getVersions(ctx)
-	if err != nil {
+	/*
+		A cooldown still running means no version is usable yet, which the loop below
+		already reports as an unmet condition, so it isn't surfaced as an error.
+	*/
+	if err != nil && !errors.Is(err, age.ErrNoVersionMatchingAge) {
 		return false, "", fmt.Errorf("getting cargo package version: %w", err)
 	}
 
