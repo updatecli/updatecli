@@ -99,15 +99,8 @@ func (p *Pipeline) Init(config *config.Config, options Options) error {
 	p.Report.PipelineID = config.Spec.PipelineID
 	p.Report.Labels = config.Spec.Labels
 
-	// Init scm
-	for id, scmConfig := range config.Spec.SCMs {
-		// Init Sources[id]
-		var err error
-
-		p.SCMs[id], err = newScm(scmConfig, baseDir, config.Spec.PipelineID)
-		if err != nil {
-			return err
-		}
+	if err := p.initScms(baseDir); err != nil {
+		return err
 	}
 
 	// Init actions
@@ -731,7 +724,7 @@ func (p *Pipeline) Update() error {
 	for id, scmConfig := range p.Config.Spec.SCMs {
 		var err error
 
-		p.SCMs[id], err = newScm(scmConfig, p.Config.BaseDir(), p.Config.Spec.PipelineID)
+		p.SCMs[id], err = newScm(scmConfig, p.Config.BaseDir(), p.Config.Spec.PipelineID, p.Options.LocalCheckout)
 		if err != nil {
 			return err
 		}
