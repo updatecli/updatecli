@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/BurntSushi/toml"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 
@@ -181,4 +182,55 @@ func isStrictSemver(version string) bool {
 		return false
 	}
 	return true
+}
+
+// lockedVersions returns the versions a Cargo.lock file resolves, see getLockedVersions.
+// A lock file is only read once, as it's shared by the crates of a workspace.
+func (c Cargo) lockedVersions(lockPath string) map[string]string {
+	if locked, found := c.lockFiles[lockPath]; found {
+		return locked
+	}
+
+	locked := getLockedVersions(lockPath)
+	if c.lockFiles != nil {
+		c.lockFiles[lockPath] = locked
+	}
+
+	return locked
+}
+
+// getLockedVersions returns the version Cargo.lock resolves for each crate, keyed by crate name.
+// A crate resolved to several versions, such as by different dependents, is left out, as the
+// version a dependency uses can't be told apart.
+func getLockedVersions(lockPath string) map[string]string {
+	if lockPath == "" {
+		return nil
+	}
+
+	var lock struct {
+		Package []struct {
+			Name    string `toml:"name"`
+			Version string `toml:"version"`
+		} `toml:"package"`
+	}
+
+	if _, err := toml.DecodeFile(lockPath, &lock); err != nil {
+		log.Debugf("ignoring Cargo lock file %q: %s", lockPath, err)
+		return nil
+	}
+
+	locked := map[string]string{}
+	ambiguous := map[string]bool{}
+	for _, p := range lock.Package {
+		if existing, found := locked[p.Name]; found && existing != p.Version {
+			ambiguous[p.Name] = true
+		}
+		locked[p.Name] = p.Version
+	}
+
+	for name := range ambiguous {
+		delete(locked, name)
+	}
+
+	return locked
 }

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"text/template"
 
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/cargo"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 
@@ -48,7 +49,7 @@ func (c Cargo) generateManifest(
 ) (bytes.Buffer, error) {
 	manifest := bytes.Buffer{}
 
-	tmpl, err := template.New("manifest").Parse(dependencyManifest)
+	tmpl, err := template.New("manifest").Parse(age.ManifestTemplate + dependencyManifest)
 	if err != nil {
 		log.Errorln(err)
 		return manifest, err
@@ -101,6 +102,18 @@ func (c Cargo) generateManifest(
 		}
 	}
 
+	/*
+		An age filter holding back the newest releases mustn't make the update fall back to a
+		version lower than the one in use, which is the one Cargo.lock resolves when known.
+	*/
+	if filter.Kind == version.SEMVERVERSIONKIND && c.spec.Age.NeverDowngrade() {
+		currentVersion := dependency.Version
+		if locked, found := c.lockedVersions(crate.CargoLockFile)[dependency.Name]; found {
+			currentVersion = locked
+		}
+		sourceVersionFilterPattern = version.BoundPattern(sourceVersionFilterPattern, currentVersion)
+	}
+
 	cargoFile, err := filepath.Rel(c.rootDir, crate.CargoFile)
 	if err != nil {
 		return manifest, err
@@ -132,6 +145,7 @@ func (c Cargo) generateManifest(
 		SourceVersionFilterKind    string
 		SourceVersionFilterPattern string
 		SourceVersionFilterRegex   string
+		SourceAge                  age.Spec
 		ExistingSourceID           string
 		ExistingSourceName         string
 		ExistingSourceKey          string
@@ -160,6 +174,7 @@ func (c Cargo) generateManifest(
 		SourceVersionFilterKind:    sourceVersionFilterKind,
 		SourceVersionFilterPattern: sourceVersionFilterPattern,
 		SourceVersionFilterRegex:   sourceVersionFilterRegex,
+		SourceAge:                  c.spec.Age.Spec,
 		ExistingSourceID:           fmt.Sprintf("%s-current-version", dependency.Name),
 		ExistingSourceKey:          existingSourceKey,
 		ExistingSourceName:         fmt.Sprintf("Get current %q crate version", dependency.Name),
