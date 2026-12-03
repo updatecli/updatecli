@@ -116,12 +116,12 @@ func (g *Github) createLabel(ctx context.Context, repositoryID, name string, ret
 }
 
 // getRepositoryLabels queries GitHub Api to retrieve every labels configured for a repository
-func (g *Github) getRepositoryLabels(ctx context.Context, retry int) ([]repositoryLabelApi, error) {
+func (g *Github) getRepositoryLabels(ctx context.Context, owner, name string, retry int) ([]repositoryLabelApi, error) {
 	var repositoryLabels []repositoryLabelApi
 
 	variables := map[string]interface{}{
-		keyOwner:      githubv4.String(g.Spec.Owner),
-		keyRepository: githubv4.String(g.Spec.Repository),
+		keyOwner:      githubv4.String(owner),
+		keyRepository: githubv4.String(name),
 		keyBefore:     (*githubv4.String)(nil),
 	}
 
@@ -141,7 +141,7 @@ func (g *Github) getRepositoryLabels(ctx context.Context, retry int) ([]reposito
 				if retry < client.MaxRetry {
 					log.Warningf("GitHub API rate limit exceeded. Retrying... (%d/%d)", retry+1, client.MaxRetry)
 					rateLimit.Pause(ctx)
-					return g.getRepositoryLabels(ctx, retry+1)
+					return g.getRepositoryLabels(ctx, owner, name, retry+1)
 				}
 				return nil, errors.New(ErrAPIRateLimitExceededFinalAttempt)
 			}

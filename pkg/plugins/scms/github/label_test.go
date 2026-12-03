@@ -117,3 +117,26 @@ func TestMatchLabels(t *testing.T) {
 		})
 	}
 }
+
+func TestLabelRepository(t *testing.T) {
+	repository := &Repository{
+		ID:          "fork-id",
+		Owner:       "olblak",
+		Name:        "updatecli",
+		ParentID:    "parent-id",
+		ParentOwner: "updatecli",
+		ParentName:  "updatecli",
+	}
+
+	t.Run("the current repository owns the pull request", func(t *testing.T) {
+		p := PullRequest{repository: repository}
+		id, owner, name := p.labelRepository()
+		assert.Equal(t, []string{"fork-id", "olblak", "updatecli"}, []string{id, owner, name})
+	})
+
+	t.Run("the parent repository owns the pull request", func(t *testing.T) {
+		p := PullRequest{repository: repository, spec: ActionSpec{Parent: true}}
+		id, owner, name := p.labelRepository()
+		assert.Equal(t, []string{"parent-id", "updatecli", "updatecli"}, []string{id, owner, name})
+	})
+}
