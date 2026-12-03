@@ -26,10 +26,11 @@ const (
 	Kind = "github"
 
 	// Keys shared by the GraphQL query variables and the spec validation.
-	keyOwner      = "owner"
-	keyName       = "name"
-	keyRepository = "repository"
-	keyBefore     = "before"
+	keyQualifiedName = "qualifiedName"
+	keyOwner         = "owner"
+	keyName          = "name"
+	keyRepository    = "repository"
+	keyBefore        = "before"
 )
 
 /*
@@ -222,6 +223,9 @@ type Github struct {
 	token                  oauth2.TokenSource
 	username               string
 	URL                    string
+	// resetCommitted is set once the first API commit after a branch reset
+	// has moved the remote working branch, so later commits build on it.
+	resetCommitted bool
 }
 
 // Repository contains GitHub repository data
@@ -536,10 +540,10 @@ func (g *Github) queryRepository(ctx context.Context, sourceBranch string, worki
 	}
 
 	variables := map[string]interface{}{
-		keyOwner:        githubv4.String(g.Spec.Owner),
-		keyName:         githubv4.String(g.Spec.Repository),
-		"qualifiedName": githubv4.String(sourceBranch),
-		"headRef":       githubv4.String(workingBranch),
+		keyOwner:         githubv4.String(g.Spec.Owner),
+		keyName:          githubv4.String(g.Spec.Repository),
+		keyQualifiedName: githubv4.String(sourceBranch),
+		"headRef":        githubv4.String(workingBranch),
 	}
 
 	err = g.client.Query(ctx, &query, variables)
@@ -625,9 +629,9 @@ func (g *Github) queryHeadOid(ctx context.Context, workingBranch string, retry i
 	}
 
 	variables := map[string]interface{}{
-		keyOwner:        githubv4.String(g.Spec.Owner),
-		keyName:         githubv4.String(g.Spec.Repository),
-		"qualifiedName": githubv4.String(workingBranch),
+		keyOwner:         githubv4.String(g.Spec.Owner),
+		keyName:          githubv4.String(g.Spec.Repository),
+		keyQualifiedName: githubv4.String(workingBranch),
 	}
 
 	err = g.client.Query(ctx, &query, variables)
