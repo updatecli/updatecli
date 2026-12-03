@@ -29,6 +29,11 @@ func (p *Pipeline) RunTarget(ctx context.Context, id string, sourceIds []string)
 	target.Result.Name = target.Config.Name
 	target.Result.DryRun = target.DryRun
 
+	if skipLocalCheckoutShellTarget(id, &target) {
+		p.Targets[id] = target
+		return target.Result.Result, false, nil
+	}
+
 	err = target.Run(ctx, p.Sources[target.Config.SourceID].Output, &p.Options.Target)
 	if err != nil {
 		p.Report.Result = result.FAILURE

@@ -41,6 +41,7 @@ var (
 	disableChangelog    bool
 	validateSchema      bool
 	relativePaths       string
+	localCheckout       bool
 	uniqueTmpDir        bool
 	disableVersionCheck bool
 	exportReportToYAML  bool
@@ -139,6 +140,7 @@ func init() {
 		jsonschemaCmd)
 }
 
+//nolint:funlen // one case per command
 func run(command string) error {
 	ctx := context.Background()
 	shutdown := telemetry.Init(ctx, "updatecli", version.Version)
@@ -196,6 +198,12 @@ func run(command string) error {
 		}
 	case "diff", "compose/diff", "pipeline/diff":
 		udash.APIURLSelector = udashAPIURL
+
+		if err := applyLocalCheckoutFlag(); err != nil {
+			log.Errorf("%s %s", result.FAILURE, err)
+			return err
+		}
+
 		if diffClean {
 			defer func() {
 				if err := e.Clean(); err != nil {

@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/target"
 )
 
@@ -10,4 +11,7 @@ type Options struct {
 	Target target.Options
 	// DisableChangelog disables changelog retrieval for targets.
 	DisableChangelog bool
+	// LocalCheckout, when set, makes every scm describing its repository read it in place of
+	// a fresh clone. Only updatecli diff sets it: the local checkout is read only.
+	LocalCheckout *scm.LocalCheckout
 }
