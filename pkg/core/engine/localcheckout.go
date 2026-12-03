@@ -13,10 +13,22 @@ func (e *Engine) checkLocalCheckout() error {
 		return nil
 	}
 
+	hasScm := false
 	for _, p := range e.Pipelines {
 		if p.UsesLocalCheckout() {
 			return nil
 		}
+
+		for _, s := range p.SCMs {
+			hasScm = hasScm || s.Handler != nil
+		}
+	}
+
+	// Without any manifest, the default autodiscovery crawlers would run, and they have no
+	// scm either.
+	if !hasScm {
+		return fmt.Errorf("--local-checkout needs a manifest declaring an scm for the git repository %q, but no manifest loaded declares any scm",
+			localCheckout.Directory)
 	}
 
 	return fmt.Errorf("no scm describes the git repository of the local checkout %q: compare the scm urls with its remotes (git remote -v)",

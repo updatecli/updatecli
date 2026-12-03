@@ -43,6 +43,21 @@ func TestCheckLocalCheckout(t *testing.T) {
 		assert.NoError(t, e.checkLocalCheckout())
 	})
 
+	t.Run("no manifest", func(t *testing.T) {
+		e := Engine{}
+		e.Options.Pipeline.LocalCheckout = localCheckout
+		assert.ErrorContains(t, e.checkLocalCheckout(), "no manifest loaded declares any scm")
+	})
+
+	t.Run("no manifest declares an scm", func(t *testing.T) {
+		p := &pipeline.Pipeline{}
+		require.NoError(t, p.Init(&config.Config{Spec: config.Spec{PipelineID: "no-scm"}}, pipeline.Options{LocalCheckout: localCheckout}))
+
+		e := Engine{Pipelines: []*pipeline.Pipeline{p}}
+		e.Options.Pipeline.LocalCheckout = localCheckout
+		assert.ErrorContains(t, e.checkLocalCheckout(), "no manifest loaded declares any scm")
+	})
+
 	t.Run("no scm matches", func(t *testing.T) {
 		e := Engine{Pipelines: []*pipeline.Pipeline{newPipeline(t, "https://github.com/updatecli/website.git")}}
 		e.Options.Pipeline.LocalCheckout = localCheckout
