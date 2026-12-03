@@ -107,9 +107,16 @@ func (c Cargo) generateManifest(
 		version lower than the one in use, which is the one Cargo.lock resolves when known.
 	*/
 	if filter.Kind == version.SEMVERVERSIONKIND && c.spec.Age.NeverDowngrade() {
-		currentVersion := dependency.Version
+		currentVersion, err := requirementLowerBound(dependency.Version)
 		if locked, found := c.lockedVersions(crate.CargoLockFile)[dependency.Name]; found {
-			currentVersion = locked
+			currentVersion, err = locked, nil
+		}
+		/*
+			Without a lower bound, the update could fall back below the version in use, so the
+			dependency is skipped, as when it can't be told apart in Cargo.lock.
+		*/
+		if err != nil {
+			return manifest, fmt.Errorf("skipping %s %q of crate %q: %w", dependencyTypeLabel, dependency.Name, crate.Name, err)
 		}
 		sourceVersionFilterPattern = version.BoundPattern(sourceVersionFilterPattern, currentVersion)
 	}

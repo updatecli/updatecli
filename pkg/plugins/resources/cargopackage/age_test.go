@@ -36,6 +36,18 @@ func packageDataWithDates() string {
 }`, daysAgo(2), daysAgo(2), daysAgo(10), daysAgo(30))
 }
 
+// packageDataPartiallyDated returns a crates.io API response listing 1.0.0, released 30 days ago,
+// and 2.0.0 without a release date.
+func packageDataPartiallyDated() string {
+	return fmt.Sprintf(`{
+  "crate": {"name": "crate-test"},
+  "versions": [
+    {"num": "2.0.0", "yanked": false},
+    {"num": "1.0.0", "yanked": false, "created_at": %q}
+  ]
+}`, time.Now().Add(-30*24*time.Hour).UTC().Format(time.RFC3339Nano))
+}
+
 const packageDataWithoutDates = `{
   "crate": {"name": "crate-test"},
   "versions": [
@@ -142,6 +154,28 @@ func TestSourceAge(t *testing.T) {
 				Age:           age.Spec{Minimum: "7d"},
 			},
 			body:           packageDataWithoutDates,
+			expectedStatus: result.SKIPPED,
+		},
+		{
+			// 1.0.0 passes the age filter, so an undated 2.0.0 is a registry gap rather than an
+			// age hold, as for the npm, PyPI and Go module sources
+			name: "a version filter matching only undated versions fails while another passes the age filter",
+			spec: Spec{
+				Package:       "crate-test",
+				VersionFilter: version.Filter{Kind: "semver", Pattern: ">=2.0.0"},
+				Age:           age.Spec{Minimum: "7d"},
+			},
+			body:          packageDataPartiallyDated(),
+			expectedError: true,
+		},
+		{
+			name: "a version filter matching only undated versions skips while none passes the age filter",
+			spec: Spec{
+				Package:       "crate-test",
+				VersionFilter: version.Filter{Kind: "semver", Pattern: ">=2.0.0"},
+				Age:           age.Spec{Minimum: "60d"},
+			},
+			body:           packageDataPartiallyDated(),
 			expectedStatus: result.SKIPPED,
 		},
 		{
