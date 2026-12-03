@@ -139,9 +139,23 @@ type ActionSpec struct {
 	//   empty
 	//
 	// remark:
-	//   * the labels must already exist on the repository. Other labels are ignored.
+	//   * labels missing from the repository are created, unless "forcelabelcreation" is false,
+	//     in which case they are ignored.
 	//
 	Labels []string `yaml:",omitempty"`
+	// "forcelabelcreation" defines whether labels listed in "labels" are created on the repository when they don't already exist.
+	//
+	// default:
+	//   true
+	//
+	// remark:
+	//   * set it to false to only add labels that already exist on the repository.
+	//   * created labels get a neutral color and a description saying Updatecli created them,
+	//     both can be changed on GitHub afterwards.
+	//   * the token must be allowed to create labels on the repository,
+	//     otherwise the missing labels are skipped with a warning.
+	//
+	ForceLabelCreation *bool `yaml:",omitempty"`
 	// "draft" defines whether the pull request is opened as a draft.
 	//
 	// default:
@@ -627,18 +641,31 @@ func (p *PullRequest) updatePullRequest(ctx context.Context, retry int) error {
 	}
 
 	labelsID := []githubv4.ID{}
-	repositoryLabels, err := p.gh.getRepositoryLabels(ctx, 0)
+	labelRepositoryID, labelOwner, labelRepository := p.labelRepository()
+	repositoryLabels, err := p.gh.getRepositoryLabels(ctx, labelOwner, labelRepository, 0)
 	if err != nil {
 		log.Debugf("Error fetching repository labels: %s", err.Error())
 		return err
 	}
 
-	matchingLabels := []repositoryLabelApi{}
-	for _, l := range p.spec.Labels {
-		for _, repoLabel := range repositoryLabels {
-			if l == repoLabel.Name {
-				matchingLabels = append(matchingLabels, repoLabel)
+	matchingLabels, missingLabels := matchLabels(p.spec.Labels, repositoryLabels)
+
+	createMissingLabels := p.spec.ForceLabelCreation == nil || *p.spec.ForceLabelCreation
+
+	if len(missingLabels) > 0 && !createMissingLabels {
+		log.Debugf("Label(s) %q do not exist on repository %s/%s, skipping them", missingLabels, labelOwner, labelRepository)
+	}
+
+	if createMissingLabels {
+		for _, l := range missingLabels {
+			createdLabel, err := p.gh.createLabel(ctx, labelRepositoryID, l, 0)
+			if err != nil {
+				log.Warningf("Skipping label %q, unable to create it on repository %s/%s: %s", l, labelOwner, labelRepository, err)
+				continue
 			}
+
+			log.Infof("Label %q created on repository %s/%s", l, labelOwner, labelRepository)
+			matchingLabels = append(matchingLabels, createdLabel)
 		}
 	}
 
@@ -700,6 +727,15 @@ func (p *PullRequest) updatePullRequest(ctx context.Context, retry int) error {
 	log.Infof("\nPull Request available at:\n\n\t%s\n\n", mutation.UpdatePullRequest.PullRequest.Url)
 
 	return nil
+}
+
+// labelRepository returns the ID, owner and name of the repository owning the pull request,
+// where its labels are looked up and created: the parent repository when "parent" is set.
+func (p *PullRequest) labelRepository() (id, owner, name string) {
+	if p.spec.Parent {
+		return p.repository.ParentID, p.repository.ParentOwner, p.repository.ParentName
+	}
+	return p.repository.ID, p.repository.Owner, p.repository.Name
 }
 
 // EnablePullRequestAutoMerge updates an existing pullrequest with the flag automerge
