@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 )
 
 const (
@@ -20,12 +21,7 @@ const (
 func findModuleFilesFromFS(fsys fs.FS) ([]string, error) {
 	foundFiles := []string{}
 
-	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			log.Debugf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
-			return err
-		}
-
+	err := fs.WalkDir(fsys, ".", fswalk.SkipUnreadable(".", func(path string, d fs.DirEntry) error {
 		if d.IsDir() {
 			base := filepath.Base(path)
 			if len(base) > 0 && base[0] == '.' && base != "." && base != ".." {
@@ -40,7 +36,7 @@ func findModuleFilesFromFS(fsys fs.FS) ([]string, error) {
 		}
 
 		return nil
-	})
+	}))
 
 	if err != nil {
 		return nil, fmt.Errorf("walking filesystem: %w", err)

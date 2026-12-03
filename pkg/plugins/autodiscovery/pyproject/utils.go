@@ -11,6 +11,7 @@ import (
 
 	pep440 "github.com/aquasecurity/go-pep440-version"
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 )
 
 const (
@@ -68,20 +69,15 @@ var (
 func findPyprojectFiles(rootDir string) ([]string, error) {
 	var found []string
 
-	err := filepath.WalkDir(rootDir, func(path string, di fs.DirEntry, err error) error {
-		if err != nil {
-			log.Errorf("accessing path %q: %v", path, err)
-			return err
-		}
-
-		if di.IsDir() {
-			if skipDirs[di.Name()] {
+	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
+		if d.IsDir() {
+			if skipDirs[d.Name()] {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 
-		if di.Name() == pyprojectFile {
+		if d.Name() == pyprojectFile {
 			found = append(found, path)
 		}
 

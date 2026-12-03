@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 	goyaml "go.yaml.in/yaml/v4"
 )
 
@@ -18,14 +19,10 @@ func searchArgoCDFiles(rootDir string, files []string) ([]string, error) {
 
 	log.Debugf("Looking for ArgoCD manifests in %q", rootDir)
 
-	err := filepath.Walk(rootDir, func(path string, info fs.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-
+	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
 		for _, f := range files {
-			if !info.IsDir() {
-				match, err := filepath.Match(f, info.Name())
+			if !d.IsDir() {
+				match, err := filepath.Match(f, d.Name())
 				if err != nil {
 					continue
 				}

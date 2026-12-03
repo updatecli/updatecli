@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 
 	"github.com/updatecli/updatecli/pkg/core/compose"
 	goyaml "go.yaml.in/yaml/v4"
@@ -20,15 +21,9 @@ func searchUpdatecliComposeFiles(rootDir string, files []string) ([]string, erro
 
 	log.Debugf("Looking for Updatecli Compose manifest(s) in %q", rootDir)
 
-	// To do switch to WalkDir which is more efficient, introduced in 1.16
-	err := filepath.Walk(rootDir, func(path string, info fs.FileInfo, err error) error {
-		if err != nil {
-			log.Warningf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
-			return err
-		}
-
+	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
 		for _, f := range files {
-			match, err := filepath.Match(f, info.Name())
+			match, err := filepath.Match(f, d.Name())
 			if err != nil {
 				log.Errorln(err)
 				continue

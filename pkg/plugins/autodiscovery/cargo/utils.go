@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 
 	sv "github.com/Masterminds/semver/v3"
 	"github.com/updatecli/updatecli/pkg/core/text"
@@ -27,18 +28,13 @@ func isCargoAvailable() bool {
 func findCargoFiles(rootDir string, validFiles []string) ([]string, error) {
 	cargoFiles := []string{}
 
-	err := filepath.WalkDir(rootDir, func(path string, di fs.DirEntry, err error) error {
-		if err != nil {
-			log.Warningf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
-			return err
-		}
-
-		if di.IsDir() {
+	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
+		if d.IsDir() {
 			return nil
 		}
 
 		for _, f := range validFiles {
-			if di.Name() == f {
+			if d.Name() == f {
 				cargoFiles = append(cargoFiles, path)
 				return fs.SkipDir
 			}
