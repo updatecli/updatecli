@@ -10,11 +10,12 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/updatecli/updatecli/pkg/core/log"
+
 	"dario.cat/mergo"
 	"github.com/Masterminds/sprig/v3"
 	"github.com/getsops/sops/v3/decrypt"
-	"github.com/sirupsen/logrus"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 
 	"cuelang.org/go/cue"
 	cueast "cuelang.org/go/cue/ast"
@@ -164,23 +165,26 @@ func (t *Template) readFile(filename string, values *map[string]interface{}, enc
 		strings.Compare(extension, EXTENSIONYAML) != 0 &&
 		strings.Compare(extension, EXTENSIONJSON) != 0 {
 		err = fmt.Errorf("wrong file extension %q for file %q", extension, baseFilename)
-		logrus.Errorln(err)
+		log.Errorln(err)
 		return err
 	}
 
 	if filename == "" {
-		fmt.Println("No filename defined, nothing else to do")
+		log.Infof("No filename defined, nothing else to do")
 		return nil
 	}
 
 	// I am struggling to find a way to mock the file system for the unit test
 	// when file is not in the current directory
-	// So I am using a condition to make sure that the unit test work
+	// So I am using a condition to make sure that the unit test work.
+	// The directory filesystem is kept local so a file read from another
+	// directory doesn't change where the next bare filename is looked up.
+	fsys := t.fs
 	if filename != baseFilename {
-		t.fs = os.DirFS(filepath.Dir(filename))
+		fsys = os.DirFS(filepath.Dir(filename))
 	}
 
-	v, err := t.fs.Open((baseFilename))
+	v, err := fsys.Open(baseFilename)
 	if err != nil {
 		return err
 	}
@@ -237,7 +241,7 @@ func mergeValueFile(valuesFiles ...map[string]interface{}) (results map[string]i
 	for _, values := range valuesFiles {
 		if err := mergo.Merge(&results, values, mergo.WithOverride); err != nil {
 			err = fmt.Errorf("merging values files: %w", err)
-			logrus.Errorln(err)
+			log.Errorln(err)
 		}
 	}
 

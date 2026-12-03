@@ -9,9 +9,10 @@ import (
 	"regexp"
 	"strings"
 
-	terraformUtils "github.com/updatecli/updatecli/pkg/plugins/resources/terraform"
+	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 
-	"github.com/sirupsen/logrus"
+	terraformUtils "github.com/updatecli/updatecli/pkg/plugins/resources/terraform"
 )
 
 // searchNomadFiles will look, recursively, for every files named *.hcl or *.nomad from a root directory.
@@ -21,19 +22,14 @@ func searchNomadFiles(rootDir string, filePatterns []string) ([]string, error) {
 
 	potentialNomadFiles := []string{}
 
-	logrus.Debugf("Looking for Nomad file(s) in %q", rootDir)
+	log.Debugf("Looking for Nomad file(s) in %q", rootDir)
 
-	err := filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			fmt.Printf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
-			return err
-		}
-
+	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
 		if !d.IsDir() {
 			for _, f := range filePatterns {
 				match, err := filepath.Match(f, d.Name())
 				if err != nil {
-					logrus.Errorln(err)
+					log.Errorln(err)
 					continue
 				}
 				if match {
@@ -122,28 +118,36 @@ func getNomadDockerSpecFromFile(filename string) ([]nomadDockerSpec, error) {
 
 											variableName, err := getVariableName(imageValue)
 											if err != nil {
-												logrus.Warningf("%s", err)
+												log.Warningf("%s", err)
 												continue
 											}
 
 											path := fmt.Sprintf("job.%s.group.%s.task.%s.config.image", jobName, groupName, taskName)
 											value := imageValue
+											// The target can only update the tag through the variable when the
+											// variable ends the image attribute, as in "nginx:${var.tag}" or "${var.image}".
+											// Otherwise it stays empty, and the image is skipped.
+											variableValue := ""
+											if strings.HasSuffix(imageValue, "}") {
+												variableValue = variables[variableName]
+											}
 											if variableName != "" {
 												value, err = interpolateVariableName(imageValue, variables[variableName])
 												if err != nil {
-													logrus.Warningf("%s", err)
+													log.Warningf("%s", err)
 													continue
 												}
 												path = fmt.Sprintf("variable.%s.default", variableName)
 											}
 
 											results = append(results, nomadDockerSpec{
-												File:      filename,
-												Value:     value,
-												JobName:   jobName,
-												GroupName: groupName,
-												TaskName:  taskName,
-												Path:      path,
+												File:          filename,
+												Value:         value,
+												JobName:       jobName,
+												GroupName:     groupName,
+												TaskName:      taskName,
+												Path:          path,
+												VariableValue: variableValue,
 											})
 										}
 									}

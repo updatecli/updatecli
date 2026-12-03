@@ -264,7 +264,7 @@ CMD ["--help:golang"]
 				parser:           newParser,
 				files:            tt.files,
 			}
-			gotErr := d.Target(context.Background(), tt.inputSourceValue, tt.scm, pathresolver.New(tt.scm, ""), tt.dryRun, &gotResult)
+			gotErr := d.Target(context.Background(), tt.inputSourceValue, tt.scm, pathresolver.New(tt.scm, "", pathresolver.ManifestAssets{}), tt.dryRun, &gotResult)
 			if tt.wantErr != nil {
 				assert.Equal(t, tt.wantErr, gotErr)
 				return

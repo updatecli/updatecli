@@ -8,8 +8,8 @@ import (
 
 	"github.com/go-viper/mapstructure/v2"
 	jschema "github.com/invopop/jsonschema"
-	"github.com/sirupsen/logrus"
 	"github.com/updatecli/updatecli/pkg/core/jsonschema"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
 	"github.com/updatecli/updatecli/pkg/core/reports"
 	azuredevops "github.com/updatecli/updatecli/pkg/plugins/resources/azuredevops/pullrequest"
@@ -109,27 +109,27 @@ func (c *Config) Validate() (err error) {
 
 	// Ensure kind is lowercase
 	if c.Kind != strings.ToLower(c.Kind) {
-		logrus.Warningf("kind value %q must be lowercase", c.Kind)
+		log.Warningf("kind value %q must be lowercase", c.Kind)
 		c.Kind = strings.ToLower(c.Kind)
 	}
 
 	/** Deprecated items **/
 	if c.Kind == githubIdentifier {
-		logrus.Warnf("The kind %q for actions is deprecated in favor of '%s/pullrequest'", githubIdentifier, githubIdentifier)
+		log.Warnf("The kind %q for actions is deprecated in favor of '%s/pullrequest'", githubIdentifier, githubIdentifier)
 		c.Kind = githubPullRequestIdentifier
 	}
 	if c.Kind == giteaIdentifier {
-		logrus.Warnf("The kind %q for actions is deprecated in favor of '%s/pullrequest'", giteaIdentifier, giteaIdentifier)
+		log.Warnf("The kind %q for actions is deprecated in favor of '%s/pullrequest'", giteaIdentifier, giteaIdentifier)
 		c.Kind = giteaPullRequestIdentifier
 	}
 	if c.DeprecatedScmID != "" {
 		if c.ScmID == "" {
-			logrus.Warningf("%q is deprecated in favor of %q.", "scmID", "scmid")
+			log.Warningf("%q is deprecated in favor of %q.", "scmID", "scmid")
 			c.ScmID = c.DeprecatedScmID
 		} else {
-			logrus.Warningf("deprecatedscmID: %q", c.DeprecatedScmID)
-			logrus.Warningf("scmid: %q", c.ScmID)
-			logrus.Warningf("%q and %q are mutually exclusive, ignoring %q",
+			log.Warningf("deprecatedscmID: %q", c.DeprecatedScmID)
+			log.Warningf("scmid: %q", c.ScmID)
+			log.Warningf("%q and %q are mutually exclusive, ignoring %q",
 				"scmid", "deprecatedscmID", "deprecatedscmID")
 		}
 		c.DeprecatedScmID = ""
@@ -174,6 +174,9 @@ func (a *Action) Update() error {
 }
 
 func (a *Action) generateActionHandler() error {
+	// A local checkout hides the scm kind each action needs.
+	scmHandler := scm.Unwrap(a.Scm.Handler)
+
 	// Don't forget to update the JSONSchema() method when adding/updating/removing a case
 	switch a.Config.Kind {
 	case azureDevopsPullRequestIdentifier:
@@ -183,7 +186,7 @@ func (a *Action) generateActionHandler() error {
 				a.Config.Kind)
 		}
 
-		ge, ok := a.Scm.Handler.(*azuredevopsscm.AzureDevOps)
+		ge, ok := scmHandler.(*azuredevopsscm.AzureDevOps)
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'azuredevops'")
 		}
@@ -202,7 +205,7 @@ func (a *Action) generateActionHandler() error {
 				a.Config.Kind)
 		}
 
-		ge, ok := a.Scm.Handler.(*bitbucketscm.Bitbucket)
+		ge, ok := scmHandler.(*bitbucketscm.Bitbucket)
 
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'bitbucket'")
@@ -222,7 +225,7 @@ func (a *Action) generateActionHandler() error {
 				a.Config.Kind)
 		}
 
-		ge, ok := a.Scm.Handler.(*giteascm.Gitea)
+		ge, ok := scmHandler.(*giteascm.Gitea)
 
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'gitea'")
@@ -242,7 +245,7 @@ func (a *Action) generateActionHandler() error {
 				a.Config.Kind)
 		}
 
-		ge, ok := a.Scm.Handler.(*gitlabscm.Gitlab)
+		ge, ok := scmHandler.(*gitlabscm.Gitlab)
 
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'gitlab'")
@@ -269,7 +272,7 @@ func (a *Action) generateActionHandler() error {
 			return err
 		}
 
-		gh, ok := a.Scm.Handler.(*github.Github)
+		gh, ok := scmHandler.(*github.Github)
 
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'github'")
@@ -289,7 +292,7 @@ func (a *Action) generateActionHandler() error {
 				a.Config.Kind)
 		}
 
-		ge, ok := a.Scm.Handler.(*stashscm.Stash)
+		ge, ok := scmHandler.(*stashscm.Stash)
 
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'stash'")
@@ -303,7 +306,7 @@ func (a *Action) generateActionHandler() error {
 		a.Handler = &g
 
 	default:
-		logrus.Errorf("action of kind %q is not supported", a.Config.Kind)
+		log.Errorf("action of kind %q is not supported", a.Config.Kind)
 	}
 
 	return nil

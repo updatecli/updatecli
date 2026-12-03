@@ -1,13 +1,15 @@
 package cache
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"sync"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/resource"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 )
 
 // SourceEntry stores the cached result of a source execution.
@@ -58,11 +60,15 @@ type SCMIdentity struct {
 //
 // BaseDir is included because relative paths resolve against it: two manifests with
 // "relativepaths: manifest" can declare the same spec and still read different files.
+//
+// ManifestDir is included, only for a spec using a "manifest://" path, for the same
+// reason: two policies can declare the same "manifest://" path for different files.
 type cacheKeyInput struct {
-	Kind    string       `json:"kind"`
-	Spec    any          `json:"spec"`
-	SCM     *SCMIdentity `json:"scm,omitempty"`
-	BaseDir string       `json:"basedir,omitempty"`
+	Kind        string       `json:"kind"`
+	Spec        any          `json:"spec"`
+	SCM         *SCMIdentity `json:"scm,omitempty"`
+	BaseDir     string       `json:"basedir,omitempty"`
+	ManifestDir string       `json:"manifestdir,omitempty"`
 }
 
 // Key computes a cache key from a ResourceConfig and, when bound to an SCM,
@@ -70,25 +76,39 @@ type cacheKeyInput struct {
 // the omitempty tag on cacheKeyInput.SCM keeps the hash identical to the
 // pre-SCM form in that case. baseDir is the directory the source resolves its
 // relative paths against; an empty value, the default, leaves the hash unchanged
-// too. Returns empty string when hashing fails; callers treat that as a cache miss.
+// too. manifestDir is the directory holding the manifest; it only counts for a spec
+// using a "manifest://" path, so sources without one still share their cache entry
+// across manifests. Returns empty string when hashing fails; callers treat that as a
+// cache miss.
 //
 // Spec fields holding secrets are safe to include: only the SHA256 digest is
 // ever stored or logged.
-func Key(rc resource.ResourceConfig, scm *SCMIdentity, baseDir string) string {
+func Key(rc resource.ResourceConfig, scm *SCMIdentity, baseDir, manifestDir string) string {
 	// Validates the kind and spec before caching anything under this config.
 	if _, err := resource.New(rc); err != nil {
-		logrus.Debugf("source cache: failed to instantiate resource for key: %v", err)
+		log.Debugf("source cache: failed to instantiate resource for key: %v", err)
 		return ""
 	}
 
+	spec, err := json.Marshal(rc.Spec)
+	if err != nil {
+		log.Debugf("source cache: failed to marshal spec for key: %v", err)
+		return ""
+	}
+
+	if !bytes.Contains(spec, []byte(pathresolver.ManifestPrefix)) {
+		manifestDir = ""
+	}
+
 	data, err := json.Marshal(cacheKeyInput{
-		Kind:    rc.Kind,
-		Spec:    rc.Spec,
-		SCM:     scm,
-		BaseDir: baseDir,
+		Kind:        rc.Kind,
+		Spec:        rc.Spec,
+		SCM:         scm,
+		BaseDir:     baseDir,
+		ManifestDir: manifestDir,
 	})
 	if err != nil {
-		logrus.Debugf("source cache: failed to marshal config for key: %v", err)
+		log.Debugf("source cache: failed to marshal config for key: %v", err)
 		return ""
 	}
 

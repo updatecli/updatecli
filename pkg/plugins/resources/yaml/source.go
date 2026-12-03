@@ -8,7 +8,7 @@ import (
 
 	goyaml "github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/parser"
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 	"github.com/vmware-labs/yaml-jsonpath/pkg/yamlpath"
@@ -27,12 +27,12 @@ func (y *Yaml) Source(_ context.Context, pathResolver pathresolver.Resolver, res
 
 	if len(y.files) > 1 {
 		validationError := fmt.Errorf("validation error in sources of type 'yaml': the attributes `spec.files` can't contain more than one element for sources")
-		logrus.Errorln(validationError.Error())
+		log.Errorln(validationError.Error())
 		return validationError
 	}
 
 	if y.spec.Value != "" {
-		logrus.Warnf("Key 'Value' is not used by source YAML")
+		log.Warnf("Key 'Value' is not used by source YAML")
 	}
 
 	if err := y.initFiles(pathResolver); err != nil {
@@ -99,11 +99,11 @@ func (y *Yaml) Source(_ context.Context, pathResolver pathresolver.Resolver, res
 		}
 
 		// Decode the file into one or more YAML document nodes
-		var docs []*yaml.Node
-		dec := yaml.NewDecoder(strings.NewReader(y.files[filePath].content))
+		var docs []*yaml.Node                                                //nolint:forbidigo // yamlpath only accepts go.yaml.in/yaml/v3 nodes
+		dec := yaml.NewDecoder(strings.NewReader(y.files[filePath].content)) //nolint:forbidigo // yamlpath only accepts go.yaml.in/yaml/v3 nodes
 		for {
-			var doc yaml.Node
-			if derr := dec.Decode(&doc); derr != nil {
+			var doc yaml.Node                          //nolint:forbidigo // yamlpath only accepts go.yaml.in/yaml/v3 nodes
+			if derr := dec.Decode(&doc); derr != nil { //nolint:forbidigo // yamlpath only accepts go.yaml.in/yaml/v3 nodes
 				if derr == io.EOF {
 					break
 				}
@@ -125,7 +125,7 @@ func (y *Yaml) Source(_ context.Context, pathResolver pathresolver.Resolver, res
 			}
 
 			for i := range founds {
-				results = append(results, founds[i].Value)
+				results = append(results, founds[i].Value) //nolint:forbidigo // yamlpath only accepts go.yaml.in/yaml/v3 nodes
 			}
 		}
 

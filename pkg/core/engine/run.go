@@ -3,10 +3,12 @@ package engine
 import (
 	"context"
 	"fmt"
+	"time"
 
-	"github.com/sirupsen/logrus"
 	"github.com/updatecli/updatecli/pkg/core/cache"
 	"github.com/updatecli/updatecli/pkg/core/httpclient"
+	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/core/telemetry"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -16,7 +18,7 @@ import (
 // Run runs the full process under the provided context, emitting
 // OpenTelemetry spans for each major operation so failures are observable.
 func (e *Engine) Run(ctx context.Context) (err error) {
-	PrintTitle("Pipeline")
+	log.Title("Pipeline")
 
 	tracer := e.tracer
 	ctx, span := tracer.Start(ctx, "updatecli.run",
@@ -34,21 +36,47 @@ func (e *Engine) Run(ctx context.Context) (err error) {
 	httpclient.EnableHTTPCache()
 	defer httpclient.DisableHTTPCache()
 
+	// pendingUpdates caches, for this run, whether an earlier version filter still has an open pull request or working branch.
+	pendingUpdates := map[string]bool{}
+
 	for i := range e.Pipelines {
 		pipeline := e.Pipelines[i]
 		pipeline.SourceCache = e.sourceCache
 
-		err := pipeline.Run(ctx)
+		stopCapture := pipeline.CaptureConsoleOutput()
+		log.PipelineTitle(log.Pipeline{
+			Name:     pipeline.Name,
+			ID:       pipeline.ID,
+			DryRun:   pipeline.Options.Target.DryRun,
+			Position: i + 1,
+			Total:    len(e.Pipelines),
+		})
+		start := time.Now()
+		err := e.failedSCMError(pipeline)
+		if err != nil {
+			pipeline.Report.Result = result.FAILURE
+			pipeline.Report.Err = err.Error()
+		} else if reason := e.waitingTrack(ctx, pipeline, pendingUpdates); reason != "" {
+			skipWaitingPipeline(pipeline, reason)
+		} else {
+			err = pipeline.Run(ctx)
+		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("pipeline %q failed: %w", pipeline.Name, err))
 			span.AddEvent("pipeline.failed", trace.WithAttributes(
 				attribute.String("pipeline.name", pipeline.Name),
 				attribute.String("error", telemetry.SanitizeError(err)),
 			))
-			logrus.Printf("Pipeline %q failed\n", pipeline.Name)
-			logrus.Printf("Skipping due to:\n\t%s\n", err)
-			continue
+			log.Printf("Pipeline %q failed\n", pipeline.Name)
+			log.Printf("Skipping due to:\n\t%s\n", err)
 		}
+
+		status := pipeline.Status()
+		if err != nil {
+			status = log.StatusFailed
+		}
+		log.PipelineResult(status, time.Since(start))
+		stopCapture()
 	}
 
 	if !e.Options.Pipeline.Target.DryRun && e.Options.Pipeline.Target.Push {
@@ -78,9 +106,10 @@ func (e *Engine) Run(ctx context.Context) (err error) {
 
 	for i := range e.Pipelines {
 		pipeline := e.Pipelines[i]
+		pipeline.SaveConsoleOutput()
 		err = pipeline.Report.UpdateCIJob()
 		if err != nil {
-			logrus.Debugf("updating CI job information: %s", err)
+			log.Debugf("updating CI job information: %s", err)
 		}
 		err = pipeline.Report.UpdateID()
 		if err != nil {
@@ -93,7 +122,7 @@ func (e *Engine) Run(ctx context.Context) (err error) {
 		_, publishSpan := tracer.Start(ctx, "updatecli.publish_udash")
 		// A publish failure is logged and kept apart from the pipeline errors.
 		if e.publishErr = e.publishToUdash(); e.publishErr != nil {
-			logrus.Error(e.publishErr)
+			log.Error(e.publishErr)
 			telemetry.RecordSpanError(publishSpan, e.publishErr)
 		}
 		publishSpan.End()
@@ -117,7 +146,7 @@ func (e *Engine) Run(ctx context.Context) (err error) {
 
 	if len(errs) > 0 {
 		for _, e := range errs {
-			logrus.Error(e)
+			log.Error(e)
 		}
 		span.SetStatus(codes.Error, fmt.Sprintf("%d pipeline(s) failed", len(errs)))
 		return fmt.Errorf("%d pipeline(s) failed during execution", len(errs))

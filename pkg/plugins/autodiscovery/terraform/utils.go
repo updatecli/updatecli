@@ -1,11 +1,11 @@
 package terraform
 
 import (
-	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
+
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 
 	terraformUtils "github.com/updatecli/updatecli/pkg/plugins/resources/terraform"
 )
@@ -18,12 +18,7 @@ const (
 func searchTerraformLockFiles(rootDir string) ([]string, error) {
 	foundFiles := []string{}
 
-	err := filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			fmt.Printf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
-			return err
-		}
-
+	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
 		if d.Name() == TerraformLockFile {
 			foundFiles = append(foundFiles, path)
 		}

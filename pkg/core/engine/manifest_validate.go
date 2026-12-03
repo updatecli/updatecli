@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/sirupsen/logrus"
 	"github.com/updatecli/updatecli/pkg/core/config"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 )
 
@@ -17,7 +17,7 @@ import (
 // can gate a pipeline.
 func (e *Engine) ValidateManifests(strict bool) error {
 
-	PrintTitle("Manifest Validation")
+	log.Title("Manifest Validation")
 
 	problems := []config.SchemaProblem{}
 	manifestCount := 0
@@ -77,6 +77,25 @@ func (e *Engine) ValidateManifests(strict bool) error {
 		return ErrNoManifestDetected
 	}
 
+	errorCount := reportProblems(problems, strict)
+
+	switch {
+	case errorCount > 0:
+		return fmt.Errorf("%d manifest problem(s) detected in %d manifest(s)", errorCount, manifestCount)
+	case len(problems) > 0:
+		log.Infof("\n%s %d warning(s) detected in %d manifest(s)",
+			result.ATTENTION, len(problems), manifestCount)
+	default:
+		log.Infof("\n%s %d manifest(s) successfully validated", result.SUCCESS, manifestCount)
+	}
+
+	return nil
+}
+
+// reportProblems logs problems sorted by file and location, and returns how many count as
+// errors: all of them when strict is set.
+func reportProblems(problems []config.SchemaProblem, strict bool) int {
+
 	sort.SliceStable(problems, func(i, j int) bool {
 		if problems[i].File != problems[j].File {
 			return problems[i].File < problems[j].File
@@ -89,22 +108,12 @@ func (e *Engine) ValidateManifests(strict bool) error {
 	for _, problem := range problems {
 		if problem.Severity == config.SeverityError || strict {
 			errorCount++
-			logrus.Errorf("%s", problem.String())
+			log.Errorf("%s", problem.String())
 			continue
 		}
 
-		logrus.Warningf("%s", problem.String())
+		log.Warningf("%s", problem.String())
 	}
 
-	switch {
-	case errorCount > 0:
-		return fmt.Errorf("%d manifest problem(s) detected in %d manifest(s)", errorCount, manifestCount)
-	case len(problems) > 0:
-		logrus.Infof("\n%s %d warning(s) detected in %d manifest(s)",
-			result.ATTENTION, len(problems), manifestCount)
-	default:
-		logrus.Infof("\n%s %d manifest(s) successfully validated", result.SUCCESS, manifestCount)
-	}
-
-	return nil
+	return errorCount
 }

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/yaml"
@@ -20,6 +20,12 @@ func (c *Chart) Target(ctx context.Context, source string, scm scm.ScmHandler, p
 	err := c.ValidateTarget()
 	if err != nil {
 		return err
+	}
+
+	// A target writes to the chart, and a "manifest://" path names a file of the manifest,
+	// never one of the repository being updated.
+	if pathresolver.IsManifestPath(c.spec.Name) {
+		return fmt.Errorf("chart %q is not allowed: a target cannot write to a %q path", c.spec.Name, pathresolver.ManifestPrefix)
 	}
 
 	yamlSpec := yaml.Spec{
@@ -56,7 +62,7 @@ func (c *Chart) Target(ctx context.Context, source string, scm scm.ScmHandler, p
 	if !dryRun && !c.spec.SkipPackaging {
 		err = c.DependencyUpdate(&out, chartPath)
 
-		logrus.Debug(out.String())
+		log.Debug(out.String())
 
 		if err != nil {
 			return err

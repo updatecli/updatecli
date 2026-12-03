@@ -5,15 +5,17 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/github/client"
 )
 
 const (
-	// ErrAPIRateLimitExceeded is returned when the API rate limit is exceeded
+	// ErrAPIRateLimitExceeded is part of the message GitHub returns when the
+	// primary rate limit was already exceeded. Use client.IsRateLimitError to
+	// detect any rate limit error, a secondary one included.
 	ErrAPIRateLimitExceeded = "API rate limit already exceeded"
 	// ErrAPIRateLimitExceededFinalAttempt is returned when the API rate limit is exceeded and no more retry is possible
-	ErrAPIRateLimitExceededFinalAttempt = "API rate limit exceeded, final attempt failed"
+	ErrAPIRateLimitExceededFinalAttempt = client.ErrRateLimitFinalAttempt
 )
 
 // RateLimit is a struct that contains GitHub Api limit information
@@ -33,32 +35,38 @@ func (a RateLimit) String() string {
 		a.Cost, a.Remaining, a.ResetAt)
 }
 
-// Pause pauses the execution if the rate limit is reached until the reset time
-func (a RateLimit) Pause() {
+// Pause pauses the execution if the rate limit is reached until the reset time,
+// or until ctx is done. It does nothing when a is nil, as the reset time is unknown.
+func (a *RateLimit) Pause(ctx context.Context) {
 
-	if a.isEmpty() {
-		logrus.Debug("GitHub RateLimit is empty, skipping Pause()")
+	if a == nil || a.isEmpty() {
+		log.Debug("GitHub RateLimit is empty, skipping Pause()")
 		return
 	}
 
 	if a.Remaining == 0 {
 		resetAtTime, err := time.Parse(time.RFC3339, a.ResetAt)
 		if err != nil {
-			logrus.Errorf("Parsing GitHub API rate limit reset time: %s", err)
+			log.Errorf("Parsing GitHub API rate limit reset time: %s", err)
 			return
 		}
-		sleepDuration := time.Until(resetAtTime)
+		sleepDuration := min(time.Until(resetAtTime), client.MaxRateLimitHold)
 
-		logrus.Warningf(
+		log.Warningf(
 			"GitHub API rate limit reached, on hold for %d minute(s) until %s. The process will resume automatically.\n",
 			int(sleepDuration.Minutes()),
-			resetAtTime.UTC().Format("2006-01-02 15:04:05 UTC"))
+			time.Now().Add(sleepDuration).UTC().Format("2006-01-02 15:04:05 UTC"))
 
-		time.Sleep(sleepDuration)
+		timer := time.NewTimer(sleepDuration)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+		}
 		return
 	}
 
-	logrus.Debugf("GitHub API credit used %d, remaining %d (reset at %s)",
+	log.Debugf("GitHub API credit used %d, remaining %d (reset at %s)",
 		a.Cost, a.Remaining, a.ResetAt)
 }
 
@@ -68,16 +76,37 @@ func (a RateLimit) isEmpty() bool {
 }
 
 // queryRateLimit queries the GitHub API rate limit information
-func queryRateLimit(client client.Client, ctx context.Context) (*RateLimit, error) {
+func queryRateLimit(c client.Client, ctx context.Context) (*RateLimit, error) {
 
 	query := struct {
 		RateLimit RateLimit
 	}{}
 
-	err := client.Query(ctx, &query, nil)
+	err := c.Query(ctx, &query, nil)
 	if err != nil {
-		return nil, fmt.Errorf("querying GitHub API: %w", err)
+		// GitHub may refuse the rateLimit query too once the rate limit is
+		// exceeded, so fall back to the rate limit headers of that response.
+		return rateLimitFromHeaders(c), fmt.Errorf("querying GitHub API: %w", err)
 	}
 
 	return &query.RateLimit, nil
+}
+
+// rateLimitFromHeaders returns the rate limit GitHub sent in the headers of
+// the last response to c, or nil if c doesn't record them or saw none yet.
+func rateLimitFromHeaders(c client.Client) *RateLimit {
+	reporter, ok := c.(client.RateLimitReporter)
+	if !ok {
+		return nil
+	}
+
+	remaining, resetAt, ok := reporter.LastRateLimit()
+	if !ok {
+		return nil
+	}
+
+	return &RateLimit{
+		Remaining: remaining,
+		ResetAt:   resetAt.UTC().Format(time.RFC3339),
+	}
 }

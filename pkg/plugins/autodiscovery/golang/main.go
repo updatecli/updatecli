@@ -4,10 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"strings"
 
 	"github.com/go-viper/mapstructure/v2"
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/vulnerability"
@@ -95,9 +94,13 @@ type Spec struct {
 	//
 	// remark:
 	//   * it accepts a duration string, such as "24h", "7d" or "1w".
+	//   * with a semver "versionfilter", the default, a version lower than the one in go.mod
+	//     is never suggested. While every newer release is too recent, the update is skipped.
+	//     Set "allowdowngrade" to true to fall back to the newest release old enough instead.
+	//     Other kinds, such as "latest", can't exclude lower versions.
 	//   * it cannot be combined with "vulnerability".
 	//
-	Age age.Spec `yaml:",omitempty"`
+	Age age.AutodiscoverySpec `yaml:",omitempty"`
 	// "vulnerability" switches the autodiscovery to security updates, based on the OSV database (https://osv.dev).
 	//
 	// Each Go module is updated to the lowest version without known vulnerabilities,
@@ -161,7 +164,7 @@ func New(spec interface{}, rootDir, scmID, actionID string) (Golang, error) {
 
 	newFilter := s.VersionFilter
 	if s.VersionFilter.IsZero() {
-		logrus.Debugln("no versioning filtering specified, fallback to semantic versioning")
+		log.Debugln("no versioning filtering specified, fallback to semantic versioning")
 		// By default, golang versioning uses semantic versioning
 		newFilter.Kind = "semver"
 		newFilter.Pattern = "*"
@@ -180,13 +183,13 @@ func New(spec interface{}, rootDir, scmID, actionID string) (Golang, error) {
 	dir := rootDir
 	if path.IsAbs(s.RootDir) {
 		if scmID != "" {
-			logrus.Warningf("rootdir %q is an absolute path, scmID %q will be ignored", s.RootDir, scmID)
+			log.Warningf("rootdir %q is an absolute path, scmID %q will be ignored", s.RootDir, scmID)
 		}
 		dir = s.RootDir
 	}
 
 	if len(dir) == 0 {
-		logrus.Errorln("no working directory defined")
+		log.Errorln("no working directory defined")
 		return Golang{}, err
 	}
 
@@ -214,7 +217,7 @@ func (s Spec) validateVulnerability() error {
 		return fmt.Errorf("invalid vulnerability spec: %w", err)
 	}
 
-	if s.Age.Minimum != "" || s.Age.Maximum != "" {
+	if !s.Age.IsZero() {
 		return errors.New("age can't be combined with vulnerability, use a separate manifest for routine updates")
 	}
 
@@ -231,8 +234,7 @@ func (s Spec) validateVulnerability() error {
 
 func (n Golang) DiscoverManifests() ([][]byte, error) {
 
-	logrus.Infof("\n\n%s\n", strings.ToTitle("Golang"))
-	logrus.Infof("%s\n", strings.Repeat("=", len("Golang")+1))
+	log.Heading("Golang")
 
 	manifests, err := n.discoverDependencyManifests()
 

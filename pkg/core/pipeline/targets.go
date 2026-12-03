@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/resource"
 	"github.com/updatecli/updatecli/pkg/core/result"
 )
@@ -29,6 +29,11 @@ func (p *Pipeline) RunTarget(ctx context.Context, id string, sourceIds []string)
 	target.Result.Name = target.Config.Name
 	target.Result.DryRun = target.DryRun
 
+	if skipLocalCheckoutShellTarget(id, &target) {
+		p.Targets[id] = target
+		return target.Result.Result, false, nil
+	}
+
 	err = target.Run(ctx, p.Sources[target.Config.SourceID].Output, &p.Options.Target)
 	if err != nil {
 		p.Report.Result = result.FAILURE
@@ -46,7 +51,7 @@ func (p *Pipeline) RunTarget(ctx context.Context, id string, sourceIds []string)
 			// If we have more than one sourceID then we can't define in a reliable way which one to use
 			// as the order of the sourceIDs is not guaranteed.
 			default:
-				logrus.Debugf("Target depends on a too many sources that we can't determine which one to use for the changelog")
+				log.Debugf("Target depends on a too many sources that we can't determine which one to use for the changelog")
 			}
 		}
 
@@ -63,10 +68,13 @@ func (p *Pipeline) RunTarget(ctx context.Context, id string, sourceIds []string)
 					if changelogs != nil {
 						target.Result.Changelogs = *changelogs
 
-						logrus.Debugf("%s", changelogs.String())
+						if log.IsDebug() {
+							log.Subheading("Changelog")
+							log.Debugf("%s", changelogs.String())
+						}
 
 					} else {
-						logrus.Debugln("no changelog detected")
+						log.Debugln("no changelog detected")
 					}
 				}
 			}

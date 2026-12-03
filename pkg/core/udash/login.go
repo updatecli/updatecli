@@ -1,18 +1,22 @@
 package udash
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 
-	"github.com/sirupsen/logrus"
 	"github.com/skratchdot/open-golang/open"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"golang.org/x/term"
 )
 
 // TokenPagePath is the Udash frontend path where a user manages their API tokens.
 const TokenPagePath = "/profile/tokens"
+
+// DefaultAPIPath is where Udash serves its versioned API, relative to the service URL.
+const DefaultAPIPath = "/api/v1beta1"
 
 // Login stores an Udash API token in the Updatecli configuration file.
 //
@@ -26,7 +30,7 @@ func Login(udashEndpoint, udashAPIEndpoint, token string) error {
 
 	setParam := func(flagParam *string, envParam, flagParamName, envParamName string) {
 		if *flagParam != "" && envParam != "" {
-			logrus.Debugf("%s provided via flag and environment variable %q, prioritizing flag", flagParamName, envParamName)
+			log.Debugf("%s provided via flag and environment variable %q, prioritizing flag", flagParamName, envParamName)
 			return
 		} else if *flagParam == "" && envParam != "" {
 			*flagParam = envParam
@@ -44,9 +48,15 @@ func Login(udashEndpoint, udashAPIEndpoint, token string) error {
 	udashEndpoint = setDefaultHTTPSScheme(udashEndpoint)
 
 	if udashAPIEndpoint == "" {
-		udashAPIEndpoint = strings.TrimSuffix(udashEndpoint, "/") + "/api"
+		udashAPIEndpoint = strings.TrimSuffix(udashEndpoint, "/") + DefaultAPIPath
 	}
 	udashAPIEndpoint = setDefaultHTTPSScheme(udashAPIEndpoint)
+
+	// Without it, a wrong base answering 404 everywhere would pass for a service
+	// without authentication, and every publish would fail later on.
+	if err := checkAPIBase(udashAPIEndpoint); err != nil {
+		return fmt.Errorf("reaching %s: %w", udashAPIEndpoint, err)
+	}
 
 	if token == "" {
 		// A service running without authentication has no token to ask for, and
@@ -66,13 +76,20 @@ func Login(udashEndpoint, udashAPIEndpoint, token string) error {
 				return fmt.Errorf("no token provided")
 			}
 		} else {
-			logrus.Debugf("%s does not require authentication, storing the endpoint only", udashEndpoint)
+			log.Debugf("%s does not require authentication, storing the endpoint only", udashEndpoint)
 		}
 	}
 
 	// Fail here rather than silently later on, when a pipeline tries to publish.
 	identity, err := whoami(udashAPIEndpoint, token)
-	if err != nil {
+	switch {
+	case errors.Is(err, errNoAuthentication):
+		if token != "" {
+			log.Infof("%s does not require authentication, the token is not stored", udashEndpoint)
+			token = ""
+		}
+		identity = &whoamiResponse{}
+	case err != nil:
 		return fmt.Errorf("validating token: %w", err)
 	}
 
@@ -86,11 +103,11 @@ func Login(udashEndpoint, udashAPIEndpoint, token string) error {
 
 	switch {
 	case identity.Name != "":
-		logrus.Printf("Successfully logged in to %s as %s.", udashEndpoint, identity.Name)
+		log.Printf("Successfully logged in to %s as %s.", udashEndpoint, identity.Name)
 	case identity.Subject != "":
-		logrus.Printf("Successfully logged in to %s as %s.", udashEndpoint, identity.Subject)
+		log.Printf("Successfully logged in to %s as %s.", udashEndpoint, identity.Subject)
 	default:
-		logrus.Printf("Successfully logged in to %s.", udashEndpoint)
+		log.Printf("Successfully logged in to %s.", udashEndpoint)
 	}
 
 	return nil
@@ -110,15 +127,16 @@ func readToken(udashEndpoint string) (string, error) {
 
 	tokenPageURL := strings.TrimSuffix(udashEndpoint, "/") + TokenPagePath
 
-	logrus.Printf("Create an API token at %s", tokenPageURL)
+	log.Printf("Create an API token at %s", tokenPageURL)
 	if err := open.Start(tokenPageURL); err != nil {
 		// Not fatal: the URL was printed above, the user can open it themselves.
-		logrus.Debugf("can't open browser to URL %s: %s", tokenPageURL, err)
+		log.Debugf("can't open browser to URL %s: %s", tokenPageURL, err)
 	}
 
-	fmt.Print("Paste your Udash API token: ")
+	// Interactive prompt, it must reach the terminal and never a report
+	fmt.Print("Paste your Udash API token: ") //nolint:forbidigo
 	data, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Println()
+	fmt.Println() //nolint:forbidigo
 	if err != nil {
 		return "", fmt.Errorf("reading token: %w", err)
 	}

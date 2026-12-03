@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"text/template"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
 )
 
@@ -35,18 +35,18 @@ func (k Ko) discoverContainerManifests() ([][]byte, error) {
 	}
 
 	for _, koFile := range koFiles {
-		logrus.Debugf("parsing file %q", koFile)
+		log.Debugf("parsing file %q", koFile)
 
 		relativeFoundKoFile, err := filepath.Rel(k.rootDir, koFile)
 		if err != nil {
 			// Let's try the next chart if one fail
-			logrus.Debugln(err)
+			log.Debugln(err)
 			continue
 		}
 
 		data, err := getKoManifestData(koFile)
 		if err != nil {
-			logrus.Debugln(err)
+			log.Debugln(err)
 			continue
 		}
 
@@ -61,7 +61,7 @@ func (k Ko) discoverContainerManifests() ([][]byte, error) {
 				image,
 				relativeFoundKoFile)
 			if err != nil {
-				logrus.Debugln(err)
+				log.Debugln(err)
 				continue
 			}
 
@@ -76,7 +76,7 @@ func (k Ko) discoverContainerManifests() ([][]byte, error) {
 
 			manifest, err := k.generateContainerManifest("$.defaultBaseImage", data.DefaultBaseImage, relativeFoundKoFile)
 			if err != nil {
-				logrus.Debugln(err)
+				log.Debugln(err)
 				continue
 			}
 
@@ -110,21 +110,25 @@ func (k Ko) generateContainerManifest(targetKey, image, relativeFoundKoFile stri
 
 	if len(k.spec.Ignore) > 0 {
 		if k.spec.Ignore.isMatchingRules(k.rootDir, relativeFoundKoFile, imageName) {
-			logrus.Debugf("Ignoring container %q from %q, as matching ignore rule(s)\n", imageName, relativeFoundKoFile)
+			log.Debugf("Ignoring container %q from %q, as matching ignore rule(s)\n", imageName, relativeFoundKoFile)
 			return nil, nil
 		}
 	}
 
 	if len(k.spec.Only) > 0 {
 		if !k.spec.Only.isMatchingRules(k.rootDir, relativeFoundKoFile, imageName) {
-			logrus.Debugf("Ignoring container %q from %q, as not matching only rule(s)\n", imageName, relativeFoundKoFile)
+			log.Debugf("Ignoring container %q from %q, as not matching only rule(s)\n", imageName, relativeFoundKoFile)
 			return nil, nil
 		}
 	}
 
-	sourceSpec := dockerimage.NewDockerImageSpecFromImage(imageName, imageTag, k.spec.Auths)
+	// New versions are looked up under the upstream name, while the target keeps
+	// the image name written in the file.
+	sourceImageName := k.spec.RegistryMappings.Resolve(imageName)
+
+	sourceSpec := dockerimage.NewDockerImageSpecFromImage(sourceImageName, imageTag, k.spec.Auths)
 	if sourceSpec == nil && !k.digest {
-		logrus.Infoln("No source spec detected")
+		log.Infoln("No source spec detected")
 		return nil, nil
 	}
 
@@ -154,10 +158,20 @@ func (k Ko) generateContainerManifest(targetKey, image, relativeFoundKoFile stri
 		versionFilterPattern, err = k.versionFilter.GreaterThanPattern(imageTag)
 		versionFilterRegex = k.versionFilter.Regex
 		if err != nil {
-			logrus.Debugf("building version filter pattern: %s", err)
+			log.Debugf("building version filter pattern: %s", err)
 			versionFilterPattern = "*"
 		}
 	}
+
+	// A mirror may not serve a version found upstream yet, or may serve it under
+	// another digest, so the target only runs once the mirror has what it writes.
+	sourceId := imageName
+	mirrorCondition := sourceImageName != imageName
+	mirrorConditionSourceID := sourceId
+	if k.digest {
+		mirrorConditionSourceID = sourceId + "-digest"
+	}
+	mirrorCredential, _ := dockerimage.RegistryCredentials(imageName, k.spec.Auths)
 
 	var tmpl *template.Template
 	if k.digest && sourceSpec != nil {
@@ -176,40 +190,45 @@ func (k Ko) generateContainerManifest(targetKey, image, relativeFoundKoFile stri
 			return nil, err
 		}
 	} else {
-		logrus.Infoln("No source spec detected")
+		log.Infoln("No source spec detected")
 		return nil, nil
 	}
 
-	sourceId := imageName
-
 	params := struct {
-		ActionID             string
-		ManifestName         string
-		ImageName            string
-		ImageTag             string
-		SourceID             string
-		SourceName           string
-		SourceKind           string
-		SourceTagFilter      string
-		VersionFilterKind    string
-		VersionFilterPattern string
-		VersionFilterRegex   string
-		RegistryUsername     string
-		RegistryPassword     string
-		RegistryToken        string
-		TargetID             string
-		TargetKey            string
-		TargetPrefix         string
-		TargetFile           string
-		TargetName           string
-		ScmID                string
+		ActionID                string
+		ManifestName            string
+		ImageName               string
+		SourceImageName         string
+		ImageTag                string
+		SourceID                string
+		SourceName              string
+		SourceKind              string
+		SourceTagFilter         string
+		VersionFilterKind       string
+		VersionFilterPattern    string
+		VersionFilterRegex      string
+		RegistryUsername        string
+		RegistryPassword        string
+		RegistryToken           string
+		TargetID                string
+		TargetKey               string
+		TargetPrefix            string
+		TargetFile              string
+		TargetName              string
+		ScmID                   string
+		MirrorCondition         bool
+		MirrorConditionSourceID string
+		MirrorUsername          string
+		MirrorPassword          string
+		MirrorToken             string
 	}{
 		ActionID:         k.actionID,
 		ManifestName:     fmt.Sprintf("deps: bump container image %q", imageName),
 		ImageName:        imageName,
+		SourceImageName:  sourceImageName,
 		ImageTag:         imageTag,
 		SourceID:         sourceId,
-		SourceName:       fmt.Sprintf("get latest container image tag for %q", imageName),
+		SourceName:       fmt.Sprintf("get latest container image tag for %q", sourceImageName),
 		SourceKind:       "dockerimage",
 		SourceTagFilter:  tagFilter,
 		TargetID:         imageName,
@@ -225,6 +244,12 @@ func (k Ko) generateContainerManifest(targetKey, image, relativeFoundKoFile stri
 		VersionFilterPattern: versionFilterPattern,
 		VersionFilterRegex:   versionFilterRegex,
 		ScmID:                k.scmID,
+
+		MirrorCondition:         mirrorCondition,
+		MirrorConditionSourceID: mirrorConditionSourceID,
+		MirrorUsername:          mirrorCredential.Username,
+		MirrorPassword:          mirrorCredential.Password,
+		MirrorToken:             mirrorCredential.Token,
 	}
 
 	manifest := bytes.Buffer{}

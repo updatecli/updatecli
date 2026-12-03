@@ -2,9 +2,10 @@ package githubrelease
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
@@ -18,34 +19,28 @@ func (gr *GitHubRelease) Source(ctx context.Context, pathResolver pathresolver.R
 		return err
 	}
 
-	var versions []string
+	// published holds every release, versions the ones within the age window
+	var published, versions []string
 	for _, release := range releaseRefs {
+		published = append(published, release.TagName)
 		date := release.PublicationDate()
 		if !gr.spec.Age.Matches(date) {
-			logrus.Debugf("ignoring release %q, published on %s, as outside of the age window", release.TagName, date)
+			log.Debugf("ignoring release %q, published on %s, as outside of the age window", release.TagName, date)
 			continue
 		}
 		versions = append(versions, release.TagName)
 	}
 	/*
-		The repository does publish releases but the age filter discarded every one of
-		them, which is an expected state of the filter rather than a failure, so the
-		source is skipped instead. The git tag fallback is deliberately not attempted
-		here: it only reports tag names, so it couldn't honor the age window.
+		The git tag fallback only applies to a repository without any release. When the age
+		filter discarded every release, it's deliberately not attempted: it only reports tag
+		names, so it couldn't honor the age window.
 	*/
-	if len(releaseRefs) > 0 && len(versions) == 0 {
-		logrus.Debugf("%s", age.ErrNoVersionMatchingAge)
-		resultSource.Result = result.SKIPPED
-		resultSource.Description = "no GitHub release matches the age filter yet"
-		return nil
-	}
-
-	if len(versions) == 0 {
+	if len(releaseRefs) == 0 {
 		switch gr.spec.TypeFilter.IsZero() {
 		case true:
-			logrus.Warningf("%s No GitHub Release found, we fallback to published git tags", result.ATTENTION)
+			log.Warningf("%s No GitHub Release found, we fallback to published git tags", result.ATTENTION)
 			if !gr.spec.Age.IsZero() {
-				logrus.Warningf("%s The age filter cannot be honored by the git tag fallback, as git tags are reported without their date", result.ATTENTION)
+				log.Warningf("%s The age filter cannot be honored by the git tag fallback, as git tags are reported without their date", result.ATTENTION)
 			}
 
 			versions, err = gr.ghHandler.SearchTags(ctx, 0)
@@ -55,13 +50,22 @@ func (gr *GitHubRelease) Source(ctx context.Context, pathResolver pathresolver.R
 			if len(versions) == 0 {
 				return fmt.Errorf("no GitHub release or git tags found, exiting")
 			}
+			// Git tags are reported without their date, so the age filter doesn't apply to them
+			published = versions
 		case false:
 			return fmt.Errorf("no GitHub release found, exiting")
 		}
 	}
 
-	gr.foundVersion, err = gr.versionFilter.Search(versions)
+	gr.foundVersion, err = age.Search(&gr.versionFilter, published, versions)
 	if err != nil {
+		// Every release matching the version filter may still be cooling down
+		if errors.Is(err, age.ErrNoVersionMatchingAge) {
+			log.Debugf("%s", err)
+			resultSource.Result = result.SKIPPED
+			resultSource.Description = "no GitHub release matching the version filter matches the age filter yet"
+			return nil
+		}
 		return fmt.Errorf("filtering github release version: %w", err)
 	}
 

@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
-	"os"
 	"strings"
 
 	jschema "github.com/invopop/jsonschema"
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 
 	"github.com/updatecli/updatecli/pkg/core/cache"
 	"github.com/updatecli/updatecli/pkg/core/jsonschema"
@@ -34,6 +32,8 @@ type Source struct {
 	// BaseDir is the directory the relative paths of this source resolve against
 	// when no scm is attached. Empty means the process working directory.
 	BaseDir string
+	// Manifest tells where the "manifest://" paths of this resource resolve.
+	Assets pathresolver.ManifestAssets
 }
 
 // Config struct defines a source configuration
@@ -50,16 +50,10 @@ var (
 func (s *Source) Run(ctx context.Context, sourceCache *cache.SourceCache) (err error) {
 
 	var consoleOutput bytes.Buffer
-	// By default logrus logs to stderr, so I guess we want to keep this behavior...
-	logrus.SetOutput(io.MultiWriter(os.Stdout, &consoleOutput))
-	/*
-		The last defer will be executed first,
-		so in this case we want to first save the console output
-		before setting back the logrus output to stdout.
-	*/
-	// By default logrus logs to stdout and we want to keep this behavior.
-	defer logrus.SetOutput(os.Stdout)
+	stopCapture := log.Capture(&consoleOutput)
+	// The last defer runs first: stop capturing before saving the console output
 	defer s.Result.SetConsoleOutput(&consoleOutput)
+	defer stopCapture()
 
 	var scmIdentity *cache.SCMIdentity
 	if s.Scm != nil {
@@ -70,12 +64,12 @@ func (s *Source) Run(ctx context.Context, sourceCache *cache.SourceCache) (err e
 		}
 	}
 
-	cacheKey := cache.Key(s.Config.ResourceConfig, scmIdentity, s.BaseDir)
+	cacheKey := cache.Key(s.Config.ResourceConfig, scmIdentity, s.BaseDir, s.Assets.Dir)
 	cacheHit := false
 
 	if sourceCache != nil {
 		if entry, ok := sourceCache.Get(cacheKey); ok {
-			logrus.Infof("source cache hit for %q", s.Config.Name)
+			log.Debugf("source cache hit for %q", s.Config.Name)
 			s.Result.Information = entry.Information
 			s.Result.Description = entry.Description
 			s.Result.Result = entry.Result
@@ -101,7 +95,7 @@ func (s *Source) Run(ctx context.Context, sourceCache *cache.SourceCache) (err e
 			}
 		}
 
-		err = source.Source(ctx, pathresolver.New(scmHandler, s.BaseDir), s.Result)
+		err = source.Source(ctx, pathresolver.New(scmHandler, s.BaseDir, s.Assets), s.Result)
 		if err != nil {
 			s.Result.Result = result.FAILURE
 			return err
@@ -111,7 +105,7 @@ func (s *Source) Run(ctx context.Context, sourceCache *cache.SourceCache) (err e
 	s.Output = s.Result.Information
 	s.OriginalOutput = s.Result.Information
 
-	logrus.Infof("%s %s", s.Result.Result, s.Result.Description)
+	log.Infof("%s %s", s.Result.Result, s.Result.Description)
 
 	if len(s.Config.Transformers) > 0 {
 		s.Output, err = s.Config.Transformers.Apply(s.Output)
@@ -130,7 +124,7 @@ func (s *Source) Run(ctx context.Context, sourceCache *cache.SourceCache) (err e
 	}
 
 	if len(s.Output) == 0 && s.Result.Result == result.SUCCESS {
-		logrus.Debugln("empty source detected")
+		log.Debugln("empty source detected")
 	}
 
 	return err
@@ -156,11 +150,11 @@ func (c *Config) Validate() error {
 	if len(c.DeprecatedSCMID) > 0 {
 		switch len(c.SCMID) {
 		case 0:
-			logrus.Warningf("%q is deprecated in favor of %q.", "scmID", "scmid")
+			log.Warningf("%q is deprecated in favor of %q.", "scmID", "scmid")
 			c.SCMID = c.DeprecatedSCMID
 			c.DeprecatedSCMID = ""
 		default:
-			logrus.Warningf("%q and %q are mutually exclusive, ignoring %q",
+			log.Warningf("%q and %q are mutually exclusive, ignoring %q",
 				"scmID", "scmid", "scmID")
 		}
 	}
@@ -174,29 +168,29 @@ func (c *Config) Validate() error {
 	if len(c.DeprecatedDependsOn) > 0 {
 		switch len(c.DependsOn) == 0 {
 		case true:
-			logrus.Warningln("\"depends_on\" is deprecated in favor of \"dependson\".")
+			log.Warningln("\"depends_on\" is deprecated in favor of \"dependson\".")
 			c.DependsOn = c.DeprecatedDependsOn
 			c.DeprecatedDependsOn = []string{}
 		case false:
-			logrus.Warningln("\"depends_on\" is ignored in favor of \"dependson\".")
+			log.Warningln("\"depends_on\" is ignored in favor of \"dependson\".")
 			c.DeprecatedDependsOn = []string{}
 		}
 	}
 
 	// Ensure kind is lowercase
 	if c.Kind != strings.ToLower(c.Kind) {
-		logrus.Warningf("kind value %q must be lowercase", c.Kind)
+		log.Warningf("kind value %q must be lowercase", c.Kind)
 		c.Kind = strings.ToLower(c.Kind)
 	}
 
 	err := c.Transformers.Validate()
 	if err != nil {
-		logrus.Errorln(err)
+		log.Errorln(err)
 		gotError = true
 	}
 
 	if len(missingParameters) > 0 {
-		logrus.Errorf("missing value for parameter(s) [%q]", strings.Join(missingParameters, ","))
+		log.Errorf("missing value for parameter(s) [%q]", strings.Join(missingParameters, ","))
 		gotError = true
 	}
 

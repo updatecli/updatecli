@@ -10,8 +10,9 @@ import (
 	"text/template"
 
 	"github.com/Masterminds/semver/v3"
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/vulnerability"
 )
 
@@ -36,7 +37,7 @@ func detectLockFileSupport(dir string) (lockFileSupport, bool) {
 		case true:
 			support.yarn = true
 		case false:
-			logrus.Warning("skipping, Yarn lock file detected but Updatecli couldn't detect the yarn command to update it in case of a package.json update")
+			log.Warning("skipping, Yarn lock file detected but Updatecli couldn't detect the yarn command to update it in case of a package.json update")
 			return support, true
 		}
 	}
@@ -47,7 +48,7 @@ func detectLockFileSupport(dir string) (lockFileSupport, bool) {
 		case true:
 			support.pnpm = true
 		case false:
-			logrus.Warning("skipping, Pnpm lock file detected but Updatecli couldn't detect the pnpm command to update it in case of a package.json update")
+			log.Warning("skipping, Pnpm lock file detected but Updatecli couldn't detect the pnpm command to update it in case of a package.json update")
 			return support, true
 		}
 	}
@@ -58,7 +59,7 @@ func detectLockFileSupport(dir string) (lockFileSupport, bool) {
 		case true:
 			support.npm = true
 		case false:
-			logrus.Warning("skipping, NPM lock file detected but Updatecli couldn't detect the npm command to update it in case of a package.json update")
+			log.Warning("skipping, NPM lock file detected but Updatecli couldn't detect the npm command to update it in case of a package.json update")
 			return support, true
 		}
 	}
@@ -76,7 +77,7 @@ func (n Npm) reportUnresolvedDependencies(dependencies []string, packageJson str
 	skipped := strings.Join(dependencies, ", ")
 
 	if locked.lockFile == "" {
-		logrus.Warningf("no lock file found for %q, skipping its dependencies using a version constraint: %s", packageJson, skipped)
+		log.Warningf("no lock file found for %q, skipping its dependencies using a version constraint: %s", packageJson, skipped)
 		return
 	}
 
@@ -85,7 +86,7 @@ func (n Npm) reportUnresolvedDependencies(dependencies []string, packageJson str
 		lockFile = locked.lockFile
 	}
 
-	logrus.Warningf("no version resolved in %q for some dependencies of %q, skipping: %s", lockFile, packageJson, skipped)
+	log.Warningf("no version resolved in %q for some dependencies of %q, skipping: %s", lockFile, packageJson, skipped)
 }
 
 // lockFileLocation returns the directory of the lock file of a project, and the path to it from the project directory
@@ -125,19 +126,19 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 
 	for _, foundFile := range foundFiles {
 
-		logrus.Debugf("parsing file %q", foundFile)
+		log.Debugf("parsing file %q", foundFile)
 
 		relativeFoundFile, err := filepath.Rel(n.rootDir, foundFile)
 		if err != nil {
 			// Let's try the next pom.xml if one fail
-			logrus.Debugln(err)
+			log.Debugln(err)
 			continue
 		}
 
 		locked, lockErr := loadLockedVersions(filepath.Dir(foundFile), searchFromDir)
 		if lockErr != nil && n.spec.Vulnerability != nil {
 			// Without the lock file, no dependency using a version constraint can be scanned
-			logrus.Warningf("%s: skipping the dependencies of %q using a version constraint", lockErr, relativeFoundFile)
+			log.Warningf("%s: skipping the dependencies of %q using a version constraint", lockErr, relativeFoundFile)
 		}
 
 		lockDir, lockFilePrefix := lockFileLocation(filepath.Dir(foundFile), locked)
@@ -150,7 +151,7 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 		data, err := loadPackageJsonData(foundFile)
 
 		if err != nil {
-			logrus.Debugln(err)
+			log.Debugln(err)
 			continue
 		}
 
@@ -160,7 +161,7 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 
 		getManifest := func(dependencies map[string]string, dependencyType string) {
 			if len(dependencies) == 0 {
-				logrus.Debugf("no NPM %s found in %q\n", dependencyType, foundFile)
+				log.Debugf("no NPM %s found in %q\n", dependencyType, foundFile)
 				return
 			}
 			for dependencyName, dependencyVersion := range dependencies {
@@ -170,14 +171,14 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 
 				if len(n.spec.Ignore) > 0 {
 					if n.spec.Ignore.isMatchingRules(n.rootDir, relativeFoundFile, dependencyName, dependencyVersion) {
-						logrus.Debugf("Ignoring NPM package %q from %q, as matching ignore rule(s)\n", dependencyName, relativeFoundFile)
+						log.Debugf("Ignoring NPM package %q from %q, as matching ignore rule(s)\n", dependencyName, relativeFoundFile)
 						continue
 					}
 				}
 
 				if len(n.spec.Only) > 0 {
 					if !n.spec.Only.isMatchingRules(n.rootDir, relativeFoundFile, dependencyName, dependencyVersion) {
-						logrus.Debugf("Ignoring NPM package %q from %q, as not matching only rule(s)\n", dependencyName, relativeFoundFile)
+						log.Debugf("Ignoring NPM package %q from %q, as not matching only rule(s)\n", dependencyName, relativeFoundFile)
 						continue
 					}
 				}
@@ -185,6 +186,8 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 				isVersionConstraint := isVersionConstraintSpecified(
 					dependencyName,
 					dependencyVersion)
+
+				exact := isExactVersion(dependencyVersion)
 
 				params := manifestTemplateParams{
 					ManifestName:    fmt.Sprintf("Bump %q package version", dependencyName),
@@ -204,9 +207,9 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 					TargetNPMCleanupEnabled:  lockSupport.npm,
 					TargetWorkdir:            filepath.Dir(relativeFoundFile),
 					TargetLockFilePrefix:     lockFilePrefix,
-					TargetNPMCommand:         getTargetCommand(npmIdentifier, dependencyName),
-					TargetYarnCommand:        getTargetCommand("yarn", dependencyName),
-					TargetPnpmCommand:        getTargetCommand("pnpm", dependencyName),
+					TargetNPMCommand:         getTargetCommand(npmIdentifier, dependencyName, exact),
+					TargetYarnCommand:        getTargetCommand("yarn", dependencyName, exact),
+					TargetPnpmCommand:        getTargetCommand("pnpm", dependencyName, exact),
 					File:                     relativeFoundFile,
 					ScmID:                    n.scmID,
 				}
@@ -218,7 +221,7 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 					}
 
 					if _, err := semver.StrictNewVersion(currentVersion); err != nil {
-						logrus.Debugf("Ignoring NPM package %q from %q, as no installed version could be identified for %q\n", dependencyName, relativeFoundFile, dependencyVersion)
+						log.Debugf("Ignoring NPM package %q from %q, as no installed version could be identified for %q\n", dependencyName, relativeFoundFile, dependencyVersion)
 						unresolvedDependencies = append(unresolvedDependencies, dependencyName)
 						continue
 					}
@@ -230,76 +233,27 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 					params.Vulnerability = n.spec.Vulnerability
 					params.CurrentVersion = currentVersion
 				} else {
-					sourceVersionFilterKind := "semver"
-					sourceVersionFilterPattern := dependencyVersion
-					sourceVersionFilterRegex := "*"
-
-					if isVersionConstraint && n.ignoreVersionConstraint {
-						sourceVersionFilterPattern = "*"
-
-						if !n.spec.VersionFilter.IsZero() && dependencyVersion != "latest" {
-							guessedVersion, err := convertSemverVersionConstraintToVersion(dependencyVersion)
-							if err != nil {
-								logrus.Debugf("converting version constraint to version: %s", err)
-								guessedVersion = ""
-							}
-							sourceVersionFilterKind = n.versionFilter.Kind
-							sourceVersionFilterPattern, err = n.versionFilter.GreaterThanPattern(guessedVersion)
-							sourceVersionFilterRegex = n.versionFilter.Regex
-							if err != nil {
-								logrus.Debugf("building version filter pattern: %s", err)
-								sourceVersionFilterPattern = "*"
-							}
-						}
-					}
-
-					if isVersionConstraint && !n.ignoreVersionConstraint && !n.spec.VersionFilter.IsZero() {
-						// User want to respect the version constraint defined in package.json
-						// but also want to apply a version filter on top of it.
-						// This is not supported at this time as we don't have a clear use case.
-						logrus.Warningf("NPM package %q from %q: Ignoring version filter as version constraint %q is defined and ignoreVersionConstraints is set to false", dependencyName, relativeFoundFile, dependencyVersion)
-						logrus.Warningf("NPM package %q from %q: If you want to apply a version filter, please set ignoreVersionConstraints to true", dependencyName, relativeFoundFile)
-					}
-
-					/*
-						Pattern order
-							1. Reuse version constraint defined from package.json
-							2. If no version constraint defined then convert the version to ">=x.y.z"
-							3. If no version constraint defined but versionfilter defined in the manifest
-							   then we use that version filter kind and pattern
-					*/
-
-					if !isVersionConstraint {
-						sourceVersionFilterPattern = ">=" + dependencyVersion
-
-						if !n.spec.VersionFilter.IsZero() {
-							sourceVersionFilterKind = n.versionFilter.Kind
-							sourceVersionFilterPattern, err = n.versionFilter.GreaterThanPattern(dependencyVersion)
-							sourceVersionFilterRegex = n.versionFilter.Regex
-							if err != nil {
-								logrus.Debugf("building version filter pattern: %s", err)
-								sourceVersionFilterPattern = "*"
-							}
-						}
-					}
+					sourceVersionFilterKind, sourceVersionFilterPattern, sourceVersionFilterRegex := n.routineVersionFilter(
+						dependencyName, dependencyVersion, relativeFoundFile, isVersionConstraint, locked)
 
 					params.SourceVersionFilterKind = sourceVersionFilterKind
 					params.SourceVersionFilterPattern = sourceVersionFilterPattern
 					params.SourceVersionFilterRegex = sourceVersionFilterRegex
 					params.SourceURL = n.url
 					params.SourceRegistryToken = n.registryToken
-					params.SourceAge = n.releaseAge
+					params.SourceAllowDeprecatedVersion = n.spec.AllowDeprecatedVersion
+					params.SourceAge = n.ageFilter.Spec
 				}
 
 				tmpl, err := template.New("manifest").Parse(age.ManifestTemplate + vulnerability.ManifestTemplate + manifestTemplate)
 				if err != nil {
-					logrus.Debugln(err)
+					log.Debugln(err)
 					continue
 				}
 
 				manifest := bytes.Buffer{}
 				if err := tmpl.Execute(&manifest, params); err != nil {
-					logrus.Debugln(err)
+					log.Debugln(err)
 					continue
 				}
 
@@ -316,7 +270,137 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 		}
 	}
 
-	logrus.Printf("%v manifests identified", len(manifests))
+	log.Printf("%v manifests identified", len(manifests))
 
 	return manifests, nil
+}
+
+// lowerBound returns pattern without any version lower than installedVersion, when an age
+// filter is defined and doesn't allow a downgrade.
+func (n Npm) lowerBound(pattern, installedVersion string) string {
+	switch {
+	case n.ageFilter.NeverDowngrade():
+		return version.BoundPattern(pattern, installedVersion)
+	case n.ageFilter.MayDowngrade() && (pattern == "" || pattern == "*"):
+		return version.UnboundedPattern(installedVersion)
+	default:
+		return pattern
+	}
+}
+
+// routineVersionFilter returns the version filter of the source looking for a newer version of a
+// dependency, outside security updates. Unless the age filter allows a downgrade, the filter never
+// accepts a version lower than the installed one when it's known, so a source whose newer versions
+// are filtered out, such as by an age filter, finds nothing rather than a downgrade.
+func (n Npm) routineVersionFilter(dependencyName, dependencyVersion, relativeFoundFile string, isVersionConstraint bool, locked lockedVersions) (sourceVersionFilterKind, sourceVersionFilterPattern, sourceVersionFilterRegex string) {
+	var err error
+
+	sourceVersionFilterKind = "semver"
+	sourceVersionFilterPattern = dependencyVersion
+	sourceVersionFilterRegex = "*"
+
+	// lockedVersion is the version installed for a version constraint, when a lock file resolves it.
+	// It bounds the search, so a source whose newer versions are filtered out, such as by
+	// an age filter, never falls back to a version older than the installed one.
+	lockedVersion := ""
+	if isVersionConstraint {
+		v := locked.version(dependencyName, dependencyVersion)
+		if _, err := semver.StrictNewVersion(v); err == nil {
+			lockedVersion = v
+		}
+	}
+
+	if isVersionConstraint && !n.ignoreVersionConstraint {
+		/*
+			A lock file out of sync with package.json, such as "1.3.0" for "~1.2.0", would leave
+			no version to match, so the constraint is then kept as is.
+		*/
+		bound := lockedVersion
+		if !satisfiesConstraint(dependencyVersion, lockedVersion) {
+			bound = ""
+		}
+		sourceVersionFilterPattern = n.lowerBound(dependencyVersion, bound)
+	}
+
+	if isVersionConstraint && n.ignoreVersionConstraint {
+		sourceVersionFilterPattern = n.lowerBound("*", lockedVersion)
+
+		if !n.spec.VersionFilter.IsZero() && dependencyVersion != "latest" {
+			// Without an age filter, the version is guessed from the constraint, as it was before
+			guessedVersion := ""
+			if !n.ageFilter.Spec.IsZero() {
+				guessedVersion = lockedVersion
+			}
+			if guessedVersion == "" {
+				guessedVersion, err = convertSemverVersionConstraintToVersion(dependencyVersion)
+				if err != nil {
+					log.Debugf("converting version constraint to version: %s", err)
+					guessedVersion = ""
+				}
+			}
+			sourceVersionFilterKind = n.versionFilter.Kind
+			sourceVersionFilterPattern, err = n.ageFilter.GreaterThanPattern(&n.versionFilter, guessedVersion)
+			sourceVersionFilterRegex = n.versionFilter.Regex
+			if err != nil {
+				log.Debugf("building version filter pattern: %s", err)
+				sourceVersionFilterPattern = n.lowerBound("*", lockedVersion)
+			}
+		}
+	}
+
+	if isVersionConstraint && !n.ignoreVersionConstraint && !n.spec.VersionFilter.IsZero() {
+		// User want to respect the version constraint defined in package.json
+		// but also want to apply a version filter on top of it.
+		// This is not supported at this time as we don't have a clear use case.
+		log.Warningf("NPM package %q from %q: Ignoring version filter as version constraint %q is defined and ignoreVersionConstraints is set to false", dependencyName, relativeFoundFile, dependencyVersion)
+		log.Warningf("NPM package %q from %q: If you want to apply a version filter, please set ignoreVersionConstraints to true", dependencyName, relativeFoundFile)
+	}
+
+	/*
+		Pattern order
+			1. Reuse version constraint defined from package.json
+			2. If no version constraint defined then convert the version to ">=x.y.z"
+			3. If no version constraint defined but versionfilter defined in the manifest
+			   then we use that version filter kind and pattern
+	*/
+
+	if !isVersionConstraint {
+		sourceVersionFilterPattern = ">=" + dependencyVersion
+		if n.ageFilter.MayDowngrade() {
+			sourceVersionFilterPattern = version.UnboundedPattern(dependencyVersion)
+		}
+
+		if !n.spec.VersionFilter.IsZero() {
+			sourceVersionFilterKind = n.versionFilter.Kind
+			sourceVersionFilterPattern, err = n.ageFilter.GreaterThanPattern(&n.versionFilter, dependencyVersion)
+			sourceVersionFilterRegex = n.versionFilter.Regex
+			if err != nil {
+				log.Debugf("building version filter pattern: %s", err)
+				sourceVersionFilterPattern = n.lowerBound("*", dependencyVersion)
+			}
+		}
+	}
+
+	return sourceVersionFilterKind, sourceVersionFilterPattern, sourceVersionFilterRegex
+}
+
+// satisfiesConstraint returns true if v, or its release without any prerelease, satisfies the
+// constraint. A prerelease is also compared as its release, since a constraint without
+// prerelease, such as "^1.2.0", rejects every prerelease.
+func satisfiesConstraint(constraint, v string) bool {
+	c, err := semver.NewConstraint(constraint)
+	if err != nil {
+		return false
+	}
+
+	parsed, err := semver.NewVersion(v)
+	if err != nil {
+		return false
+	}
+
+	if c.Check(parsed) {
+		return true
+	}
+
+	return c.Check(semver.New(parsed.Major(), parsed.Minor(), parsed.Patch(), "", ""))
 }

@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/shurcooL/githubv4"
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/github/client"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/github/token"
 	"github.com/updatecli/updatecli/pkg/plugins/utils"
@@ -37,7 +40,7 @@ func (g *Github) CleanWorkingBranch() (bool, error) {
 	_, workingBranch, targetBranch := g.GetBranches()
 
 	if workingBranch == targetBranch {
-		logrus.Infof("Skipping cleaning working branch %q on %q (same as target branch)\n", workingBranch, redact.URL(g.GetURL()))
+		log.Infof("Skipping cleaning working branch %q on %q (same as target branch)\n", workingBranch, redact.URL(g.GetURL()))
 		return false, nil
 	}
 
@@ -64,7 +67,7 @@ func (g *Github) CleanWorkingBranch() (bool, error) {
 func (g *Github) GetURL() string {
 	URL, err := url.JoinPath(g.URL, g.Spec.Owner, g.Spec.Repository+".git")
 	if err != nil {
-		logrus.Errorln(err)
+		log.Errorln(err)
 		return ""
 	}
 
@@ -105,7 +108,7 @@ func (g *Github) Clone() (string, error) {
 		g.Spec.SingleBranch != nil && *g.Spec.SingleBranch,
 	)
 	if err != nil {
-		logrus.Errorf("failed cloning GitHub repository %q", redact.URL(g.GetURL()))
+		log.Errorf("failed cloning GitHub repository %q", redact.URL(g.GetURL()))
 		return "", err
 	}
 
@@ -124,7 +127,7 @@ func (g *Github) Commit(ctx context.Context, message string) error {
 
 	if g.commitUsingApi {
 
-		logrus.Debugf("Creating commit using GitHub API")
+		log.Debugf("Creating commit using GitHub API")
 		_, workingBranch, _ := g.GetBranches()
 
 		commitHashPrePull, err := g.nativeGitHandler.GetLatestCommitHash(workingDir)
@@ -174,10 +177,10 @@ func (g *Github) Commit(ctx context.Context, message string) error {
 				break
 			}
 
-			logrus.Debugf("Latest local commit %q should have been %q", commitHashPrePull, commitHasPostApiQuery)
-			logrus.Debugf("Waiting for GitHub to make the commit %q available", commitHasPostApiQuery)
+			log.Debugf("Latest local commit %q should have been %q", commitHashPrePull, commitHasPostApiQuery)
+			log.Debugf("Waiting for GitHub to make the commit %q available", commitHasPostApiQuery)
 
-			logrus.Debugf("Commit not found yet, retrying to pull it")
+			log.Debugf("Commit not found yet, retrying to pull it")
 
 			accessToken, err := token.GetAccessToken(g.token)
 			if err != nil {
@@ -201,19 +204,19 @@ func (g *Github) Commit(ctx context.Context, message string) error {
 				return err
 			}
 
-			logrus.Debugf("Latest commit after creating a new one: %q", commitHasPostApiQuery)
+			log.Debugf("Latest commit after creating a new one: %q", commitHasPostApiQuery)
 
 			if counter == maxRetry-1 {
-				logrus.Debugf("Giving up trying to pull the newly created commit")
+				log.Debugf("Giving up trying to pull the newly created commit")
 			}
 		}
 
 		if g.Spec.CommitMessage.IsSquash() {
-			logrus.Warningf("Squash commit is not supported when using GitHub API to create the commit. Ignoring the squash option.")
+			log.Warningf("Squash commit is not supported when using GitHub API to create the commit. Ignoring the squash option.")
 		}
 
 	} else {
-		logrus.Debugf("Creating commit using native git")
+		log.Debugf("Creating commit using native git")
 
 		if err = g.nativeGitHandler.Commit(
 			g.Spec.User,
@@ -263,16 +266,53 @@ func (g *Github) CreateCommit(ctx context.Context, workingDir string, commitMess
 		return "", err
 	}
 
-	additions, err := processChangedFiles(workingDir, files)
+	additions, deletions, err := processChangedFiles(workingDir, files)
 	if err != nil {
 		return "", err
 	}
 
-	if g.nativeGitHandler.IsForceReset() {
-		// Ensure that locally reset branch is pushed to remote branch
-		// before continuing with commit creation as that will otherwise
-		// be lost.
-		logrus.Debugf("local branch %q was reset, pushing to remote to ensure correct state", workingBranch)
+	repositoryName := fmt.Sprintf("%s/%s", g.Spec.Owner, g.Spec.Repository)
+
+	fileChanges := &githubv4.FileChanges{Additions: &additions}
+	if len(deletions) > 0 {
+		fileChanges.Deletions = &deletions
+	}
+
+	if g.nativeGitHandler.IsForceReset() && !g.resetCommitted {
+		// The local branch was reset to the source branch. Pushing that reset
+		// before the commit would leave the remote working branch with no
+		// commits ahead of the source branch for a moment, and GitHub closes
+		// an open pull request in that state. So while the local branch is
+		// still the commit it was reset to, the commit is created on top of
+		// it first and the working branch is then moved to it in a single ref
+		// update. That commit came from the remote source branch, so it is on
+		// GitHub even if the source branch moved on since, and it is the
+		// snapshot the changed files were computed against.
+		resetOnly, err := g.nativeGitHandler.IsSimilarBranch(sourceBranch, workingBranch, workingDir)
+		if err != nil {
+			return "", err
+		}
+		if resetOnly {
+			localHead, err := g.nativeGitHandler.GetLatestCommitHash(workingDir)
+			if err != nil {
+				return "", err
+			}
+			repositoryID, _, _, err := g.queryRef(ctx, sourceBranch, 0)
+			if err != nil {
+				return "", err
+			}
+			log.Debugf("local branch %q was reset, creating the commit on top of %q", workingBranch, localHead)
+			oid, err := g.commitOnSourceBranch(ctx, repositoryID, localHead, workingBranch, repositoryName, commitMessage, fileChanges)
+			if err != nil {
+				return "", err
+			}
+			g.resetCommitted = true
+			return oid, nil
+		}
+
+		// A target committed on top of the reset. Push the local branch so
+		// those commits aren't lost.
+		log.Debugf("local branch %q was reset, pushing to remote to ensure correct state", workingBranch)
 		if _, err = g.Push(); err != nil {
 			return "", fmt.Errorf("failed to push branch %q before creating commit: %w", workingBranch, err)
 		}
@@ -291,34 +331,23 @@ func (g *Github) CreateCommit(ctx context.Context, workingDir string, commitMess
 		}
 
 		headOid = sourceBranchRepoRef.HeadOid
-		logrus.Debugf("Branch %s does not exist, creating it from commit %q", workingBranch, headOid)
+		log.Debugf("Branch %s does not exist, creating it from commit %q", workingBranch, headOid)
 		if err := g.createBranch(ctx, workingBranch, repoRef.ID, headOid, 0); err != nil {
 			return "", fmt.Errorf("creating branch %q from commit %q: %w", workingBranch, headOid, err)
 		}
 	}
 
-	repositoryName := fmt.Sprintf("%s/%s", g.Spec.Owner, g.Spec.Repository)
-	input := githubv4.CreateCommitOnBranchInput{
-		Branch: githubv4.CommittableBranch{
-			RepositoryNameWithOwner: githubv4.NewString(githubv4.String(repositoryName)),
-			BranchName:              githubv4.NewString(githubv4.String(fmt.Sprintf("refs/heads/%s", workingBranch))),
-		},
-		ExpectedHeadOid: githubv4.GitObjectID(headOid),
-		Message: githubv4.CommitMessage{
-			Headline: githubv4.String(commitMessage),
-		},
-		FileChanges: &githubv4.FileChanges{
-			Additions: &additions,
-		},
-	}
+	log.Debugf("creating commit with %d addition(s) and %d deletion(s)", len(additions), len(deletions))
+
+	input := commitOnBranchInput(repositoryName, workingBranch, headOid, commitMessage, fileChanges)
 
 	rateLimit, err := queryRateLimit(g.client, ctx)
-	logrus.Debugln(rateLimit)
+	log.Debugln(rateLimit)
 	if err != nil {
-		if strings.Contains(err.Error(), ErrAPIRateLimitExceeded) {
+		if client.IsRateLimitError(err) {
 			if retry < client.MaxRetry {
-				logrus.Warningf("GitHub API rate limit exceeded. Retrying... (%d/%d)", retry+1, client.MaxRetry)
-				rateLimit.Pause()
+				log.Warningf("GitHub API rate limit exceeded. Retrying... (%d/%d)", retry+1, client.MaxRetry)
+				rateLimit.Pause(ctx)
 				return g.CreateCommit(ctx, workingDir, commitMessage, retry+1)
 			}
 			return "", errors.New(ErrAPIRateLimitExceededFinalAttempt)
@@ -339,26 +368,44 @@ func (g *Github) CreateCommit(ctx context.Context, workingDir string, commitMess
 		return "", fmt.Errorf("creating commit on branch %q: %w", workingBranch, err)
 	}
 
-	logrus.Debugf("commit created: %s", m.CreateCommitOnBranch.Commit.URL)
+	log.Debugf("commit created: %s", m.CreateCommitOnBranch.Commit.URL)
 
 	return m.CreateCommitOnBranch.Commit.OID, nil
 }
 
 // processChangedFiles reads the content of the files and prepare them to be
-func processChangedFiles(workingDir string, files []string) ([]githubv4.FileAddition, error) {
+// sent to the GitHub API. A file that no longer exists on disk, or whose
+// parent directory was replaced by a regular file, is treated as a deletion.
+// A symlink is rejected: FileAddition has no file mode, so the GitHub API
+// cannot represent a symlink, only a regular file. Any other stat error (for
+// example a permission error) aborts the operation instead of being silently
+// treated as a deletion.
+func processChangedFiles(workingDir string, files []string) ([]githubv4.FileAddition, []githubv4.FileDeletion, error) {
 	additions := make([]githubv4.FileAddition, 0, len(files))
+	deletions := make([]githubv4.FileDeletion, 0)
 	for _, f := range files {
-		fullPath := fmt.Sprintf("%s/%s", workingDir, f)
-		enc, err := utils.Base64EncodeFile(fullPath)
-		if err != nil {
-			return additions, err
+		fullPath := filepath.Join(workingDir, f)
+		info, err := os.Lstat(fullPath)
+		switch {
+		case err == nil && info.Mode()&os.ModeSymlink != 0:
+			return nil, nil, fmt.Errorf("file %q is a symlink: the GitHub API cannot commit a symlink, set commitUsingApi to false", f)
+		case err == nil:
+			enc, err := utils.Base64EncodeFile(fullPath)
+			if err != nil {
+				return nil, nil, fmt.Errorf("encoding file %q: %w", f, err)
+			}
+			additions = append(additions, githubv4.FileAddition{
+				Path:     githubv4.String(f),
+				Contents: githubv4.Base64String(enc),
+			})
+		case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+			log.Debugf("file %q was deleted, adding it to the commit deletions", f)
+			deletions = append(deletions, githubv4.FileDeletion{Path: githubv4.String(f)})
+		default:
+			return nil, nil, fmt.Errorf("checking file %q: %w", f, err)
 		}
-		additions = append(additions, githubv4.FileAddition{
-			Path:     githubv4.String(f),
-			Contents: githubv4.Base64String(enc),
-		})
 	}
-	return additions, nil
+	return additions, deletions, nil
 }
 
 // GetLatestCommitHash returns the latest commit hash of the specified branch
@@ -373,6 +420,10 @@ func (g *Github) GetLatestCommitHash(ctx context.Context, workingBranch string) 
 // Checkout create and then uses a temporary git branch.
 func (g *Github) Checkout() error {
 	sourceBranch, workingBranch, _ := g.GetBranches()
+
+	// Checkout decides again whether the working branch must be reset, so a
+	// reset handled by an earlier commit no longer applies.
+	g.resetCommitted = false
 
 	accessToken, err := token.GetAccessToken(g.token)
 	if err != nil {
@@ -437,7 +488,7 @@ func (g *Github) Push() (bool, error) {
 	// If the commit is done using the GitHub API, we don't need to push
 	// the commit as it is done in the same operation.
 	if g.commitUsingApi {
-		logrus.Debugf("commit done using GitHub API, normally nothing need to be push but we may have left over.")
+		log.Debugf("commit done using GitHub API, normally nothing need to be push but we may have left over.")
 	}
 
 	accessToken, err := token.GetAccessToken(g.token)

@@ -2,10 +2,13 @@ package githubaction
 
 import (
 	"fmt"
+	"path"
 	"path/filepath"
 
 	"github.com/Masterminds/semver/v3"
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
 const (
@@ -27,17 +30,17 @@ func (g GitHubAction) discoverManifests() [][]byte {
 	var manifests [][]byte
 
 	for _, foundAction := range g.compositeActionFiles {
-		logrus.Debugf("parsing Composite Action file %q", foundAction)
+		log.Debugf("parsing Composite Action file %q", foundAction)
 
 		relateFoundFile, err := filepath.Rel(g.rootDir, foundAction)
 		if err != nil {
-			logrus.Debugln(err)
+			log.Debugln(err)
 			continue
 		}
 
 		action, err := loadCompositeAction(foundAction)
 		if err != nil {
-			logrus.Debugln(err)
+			log.Debugln(err)
 			continue
 		}
 
@@ -56,9 +59,9 @@ func (g GitHubAction) discoverManifests() [][]byte {
 
 			switch actionKind {
 			case "":
-				logrus.Debugf("GitHub action %q not supported, skipping", step.Uses)
+				log.Debugf("GitHub action %q not supported, skipping", step.Uses)
 			case ACTIONKINDLOCAL:
-				logrus.Debugf("Relative path action %q found, skipping", step.Uses)
+				log.Debugf("Relative path action %q found, skipping", step.Uses)
 				continue
 			case ACTIONKINDDOCKER:
 				s := dockerGHAManifestSpec{
@@ -70,7 +73,7 @@ func (g GitHubAction) discoverManifests() [][]byte {
 
 				manifest, err := g.getDockerManifest(&s)
 				if err != nil {
-					logrus.Errorf("getting GitHub Action manifest: %s", err)
+					log.Errorf("getting GitHub Action manifest: %s", err)
 					continue
 				}
 
@@ -93,7 +96,7 @@ func (g GitHubAction) discoverManifests() [][]byte {
 
 				manifest, err := g.getGitHubActionManifest(&u)
 				if err != nil {
-					logrus.Errorf("getting GitHub Action manifest: %s", err)
+					log.Errorf("getting GitHub Action manifest: %s", err)
 					continue
 				}
 
@@ -105,22 +108,38 @@ func (g GitHubAction) discoverManifests() [][]byte {
 
 	}
 	for _, foundFile := range g.workflowFiles {
-		logrus.Debugf("parsing GitHub Action workflow file %q", foundFile)
+		log.Debugf("parsing GitHub Action workflow file %q", foundFile)
 
 		relateFoundFile, err := filepath.Rel(g.rootDir, foundFile)
 		if err != nil {
-			logrus.Debugln(err)
+			log.Debugln(err)
 			continue
 		}
 
 		data, err := loadGitHubActionWorkflow(foundFile)
 		if err != nil {
-			logrus.Debugln(err)
+			log.Debugln(err)
 			continue
 		}
 
 		if data == nil {
 			continue
+		}
+
+		// A workflow onboarded in the lockfile only runs the actions the lockfile records, so its
+		// actions are only bumped when "gh actions-lock" can update the lockfile too.
+		// An unreadable lockfile may lock any workflow it sits next to.
+		relativeWorkflow := filepath.ToSlash(relateFoundFile)
+		lockWorkflow := g.lockedWorkflows[relativeWorkflow]
+		skipActions := (lockWorkflow && !g.lockAvailable) ||
+			(g.lockfileInvalid && path.Dir(relativeWorkflow) == path.Dir(actionsLockFile))
+		switch {
+		case lockWorkflow && !g.lockAvailable:
+			log.Warningf("skipping the actions of %q: the workflow is locked in %q but \"gh actions-lock\" can't update it",
+				relateFoundFile, actionsLockFile)
+		case skipActions:
+			log.Warningf("skipping the actions of %q: the workflow may be locked in %q, which can't be read",
+				relateFoundFile, actionsLockFile)
 		}
 
 		for jobID, job := range data.Jobs {
@@ -135,7 +154,7 @@ func (g GitHubAction) discoverManifests() [][]byte {
 
 				manifest, err := g.getDockerManifest(&s)
 				if err != nil {
-					logrus.Errorf("getting GitHub Action manifest: %s", err)
+					log.Errorf("getting GitHub Action manifest: %s", err)
 					continue
 				}
 
@@ -155,9 +174,9 @@ func (g GitHubAction) discoverManifests() [][]byte {
 
 				switch actionKind {
 				case "":
-					logrus.Debugf("GitHub action %q not supported, skipping", step.Uses)
+					log.Debugf("GitHub action %q not supported, skipping", step.Uses)
 				case ACTIONKINDLOCAL:
-					logrus.Debugf("Relative path action %q found, skipping", step.Uses)
+					log.Debugf("Relative path action %q found, skipping", step.Uses)
 					continue
 				case ACTIONKINDDOCKER:
 					s := dockerGHAManifestSpec{
@@ -169,7 +188,7 @@ func (g GitHubAction) discoverManifests() [][]byte {
 
 					manifest, err := g.getDockerManifest(&s)
 					if err != nil {
-						logrus.Errorf("getting GitHub Action manifest: %s", err)
+						log.Errorf("getting GitHub Action manifest: %s", err)
 						continue
 					}
 
@@ -178,6 +197,10 @@ func (g GitHubAction) discoverManifests() [][]byte {
 					}
 
 				case ACTIONKINDDEFAULT:
+					if skipActions {
+						continue
+					}
+
 					u := githubActionManifestSpec{
 						URL:               URL,
 						Owner:             owner,
@@ -188,11 +211,12 @@ func (g GitHubAction) discoverManifests() [][]byte {
 						CommentDigest:     step.CommentDigest,
 						JobID:             jobID,
 						StepID:            stepID,
+						LockWorkflow:      lockWorkflow,
 					}
 
 					manifest, err := g.getGitHubActionManifest(&u)
 					if err != nil {
-						logrus.Errorf("getting GitHub Action manifest: %s", err)
+						log.Errorf("getting GitHub Action manifest: %s", err)
 						continue
 					}
 
@@ -208,11 +232,21 @@ func (g GitHubAction) discoverManifests() [][]byte {
 	return manifests
 }
 
-// detectVersionFilter tries to identify the kind of versionfilter
-func detectVersionFilter(reference string) (string, string) {
+// detectVersionFilter tries to identify the kind of versionfilter.
+// With an age filter that doesn't allow a downgrade, a semver reference is used as lower bound,
+// so that a release filtered out by the age filter never makes the source fall back to an older
+// one. A prerelease reference, such as "v2.0.0-rc.2", keeps accepting the newer prereleases.
+func detectVersionFilter(reference string, releaseAge age.AutodiscoverySpec) (string, string) {
 
 	if _, err := semver.NewVersion(reference); err == nil {
-		return "semver", "*"
+		switch {
+		case releaseAge.NeverDowngrade():
+			return version.SEMVERVERSIONKIND, version.BoundPatternAcceptingPrereleases("*", reference)
+		case releaseAge.MayDowngrade():
+			return version.SEMVERVERSIONKIND, version.UnboundedPattern(reference)
+		default:
+			return version.SEMVERVERSIONKIND, "*"
+		}
 	}
 
 	return latestVersionIdentifier, latestVersionIdentifier

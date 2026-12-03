@@ -7,7 +7,7 @@ import (
 	"sync"
 
 	"github.com/go-viper/mapstructure/v2"
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -73,12 +73,15 @@ type Crawler interface {
 type crawlerEntry struct {
 	kind    string
 	crawler Crawler
+	variant Variant
 }
 
 // CrawlerResult holds the output of a single crawler run.
 type CrawlerResult struct {
 	Kind      string
 	Manifests [][]byte
+	// Variant describes the group and track covered by this crawler run.
+	Variant Variant
 }
 
 type AutoDiscovery struct {
@@ -315,37 +318,45 @@ func New(spec Config, workDir string) (*AutoDiscovery, error) {
 		pluginName := kind
 		if strings.HasSuffix(kind, ".wasm") {
 			if !cmdoptions.Experimental {
-				logrus.Warningf("Skipping autodiscovery plugin %q because experimental features are disabled", kind)
+				log.Warningf("Skipping autodiscovery plugin %q because experimental features are disabled", kind)
 				continue
 			}
 			kind = "plugin"
 		}
 
 		if workDir == "" {
-			logrus.Errorf("skipping crawler %q due to: %s", kind, err)
+			log.Errorf("skipping crawler %q due to: %s", kind, err)
 			continue
 		}
 		if f, ok := crawlerFuncMap()[kind]; ok {
-			crawler, err := f(
-				g.spec.Crawlers[pluginName],
-				workDir,
-				g.spec.ScmId,
-				g.spec.ActionId,
-				pluginName,
-			)
+			variants, err := expandCrawlerSpec(kind, g.spec.Crawlers[pluginName], g.spec.GroupBy)
 			if err != nil {
-				errs = append(errs, fmt.Errorf("%s - %s", kind, err))
+				errs = append(errs, fmt.Errorf("%s - %s", pluginName, err))
 				continue
 			}
-			g.crawlers = append(g.crawlers, crawlerEntry{kind: pluginName, crawler: crawler})
+
+			for _, v := range variants {
+				crawler, err := f(
+					v.spec,
+					workDir,
+					g.spec.ScmId,
+					g.spec.ActionId,
+					pluginName,
+				)
+				if err != nil {
+					errs = append(errs, fmt.Errorf("%s - %s", kind, err))
+					continue
+				}
+				g.crawlers = append(g.crawlers, crawlerEntry{kind: pluginName, crawler: crawler, variant: v.variant})
+			}
 		} else {
-			logrus.Infof("Crawler of type %q is not supported", kind)
+			log.Infof("Crawler of type %q is not supported", kind)
 		}
 	}
 
 	if len(errs) > 0 {
 		for i := range errs {
-			logrus.Errorln(errs[i])
+			log.Errorln(errs[i])
 		}
 		return &g, fmt.Errorf("autodiscovery failed with %d error(s)", len(errs))
 	}
@@ -364,21 +375,27 @@ func (g *AutoDiscovery) Run(ctx context.Context) ([]CrawlerResult, error) {
 			),
 		)
 
+		if !entry.variant.IsDefault() {
+			log.Printf("Crawler %q, group %q, track %q\n",
+				entry.kind, entry.variant.Group, entry.variant.Track)
+		}
+
 		discoveredManifests, err := entry.crawler.DiscoverManifests()
 		if err != nil {
 			telemetry.RecordSpanError(span, err)
-			logrus.Errorln(err)
+			log.Errorln(err)
 		}
 
 		span.SetAttributes(
 			attribute.Int("updatecli.crawler.manifests_count", len(discoveredManifests)),
 		)
 
-		logrus.Printf("Manifest detected: %d\n", len(discoveredManifests))
+		log.Printf("Manifest detected: %d\n", len(discoveredManifests))
 
 		results = append(results, CrawlerResult{
 			Kind:      entry.kind,
 			Manifests: discoveredManifests,
+			Variant:   entry.variant,
 		})
 
 		span.End()
@@ -388,7 +405,7 @@ func (g *AutoDiscovery) Run(ctx context.Context) ([]CrawlerResult, error) {
 	for _, r := range results {
 		total += len(r.Manifests)
 	}
-	logrus.Printf("\n\n---\n\n=> Total manifest detected: %d\n\n", total)
+	log.Printf("\n\n---\n\n=> Total manifest detected: %d\n\n", total)
 
 	return results, nil
 }

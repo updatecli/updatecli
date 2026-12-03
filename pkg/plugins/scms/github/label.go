@@ -4,10 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/shurcooL/githubv4"
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/github/client"
 )
 
@@ -91,16 +90,16 @@ func (g *Github) createLabel(ctx context.Context, repositoryID, name, color stri
 
 	err := g.client.Mutate(ctx, &mutation, input, nil)
 	if err != nil {
-		if strings.Contains(err.Error(), ErrAPIRateLimitExceeded) {
+		if client.IsRateLimitError(err) {
 			rateLimit, rlErr := queryRateLimit(g.client, ctx)
 			if rlErr != nil {
-				logrus.Errorf("Error querying GitHub API rate limit: %s", rlErr)
+				log.Errorf("Error querying GitHub API rate limit: %s", rlErr)
 			}
 
-			logrus.Debugln(rateLimit)
+			log.Debugln(rateLimit)
 			if retry < client.MaxRetry {
-				logrus.Warningf("GitHub API rate limit exceeded. Retrying... (%d/%d)", retry+1, client.MaxRetry)
-				rateLimit.Pause()
+				log.Warningf("GitHub API rate limit exceeded. Retrying... (%d/%d)", retry+1, client.MaxRetry)
+				rateLimit.Pause(ctx)
 				return g.createLabel(ctx, repositoryID, name, color, retry+1)
 			}
 			return repositoryLabelApi{}, errors.New(ErrAPIRateLimitExceededFinalAttempt)
@@ -131,16 +130,16 @@ func (g *Github) getRepositoryLabels(ctx context.Context, retry int) ([]reposito
 		err := g.client.Query(ctx, &query, variables)
 
 		if err != nil {
-			if strings.Contains(err.Error(), ErrAPIRateLimitExceeded) {
+			if client.IsRateLimitError(err) {
 				rateLimit, err := queryRateLimit(g.client, ctx)
 				if err != nil {
-					logrus.Errorf("Error querying GitHub API rate limit: %s", err)
+					log.Errorf("Error querying GitHub API rate limit: %s", err)
 				}
 
-				logrus.Debugln(rateLimit)
+				log.Debugln(rateLimit)
 				if retry < client.MaxRetry {
-					logrus.Warningf("GitHub API rate limit exceeded. Retrying... (%d/%d)", retry+1, client.MaxRetry)
-					rateLimit.Pause()
+					log.Warningf("GitHub API rate limit exceeded. Retrying... (%d/%d)", retry+1, client.MaxRetry)
+					rateLimit.Pause(ctx)
 					return g.getRepositoryLabels(ctx, retry+1)
 				}
 				return nil, errors.New(ErrAPIRateLimitExceededFinalAttempt)
@@ -148,7 +147,7 @@ func (g *Github) getRepositoryLabels(ctx context.Context, retry int) ([]reposito
 			return nil, fmt.Errorf("querying GitHub API: %w", err)
 		}
 
-		logrus.Debugln(query.RateLimit)
+		log.Debugln(query.RateLimit)
 
 		// Retrieve remote label information such as label ID, label name, labe description
 		for _, node := range query.Repository.Labels.Edges {

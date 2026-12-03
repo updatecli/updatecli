@@ -6,19 +6,28 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 )
 
-// FindFilesMatchingPathPattern returns a list of files matching a file pattern
+// FindFilesMatchingPathPattern returns a list of files matching a file pattern.
+// An empty list is returned when nothing matches, so that callers decide whether
+// a pattern matching no file is an error or something to skip.
 func FindFilesMatchingPathPattern(rootDir, filePathPattern string) ([]string, error) {
 
 	if strings.HasPrefix(filePathPattern, "https://") ||
 		strings.HasPrefix(filePathPattern, "http://") {
 
-		logrus.Debugln("file path is an URL, skipping file search")
+		log.Debugln("file path is an URL, skipping file search")
 
 		return []string{filePathPattern}, nil
+	}
+
+	// A "manifest://" pattern would be matched against the checkout and find nothing.
+	if pathresolver.IsManifestPath(filePathPattern) {
+		return nil, fmt.Errorf("pattern %q is not supported: \"searchpattern\" does not accept %q paths",
+			filePathPattern, pathresolver.ManifestPrefix)
 	}
 
 	filePathPattern = strings.TrimPrefix(filePathPattern, "file://")
@@ -39,7 +48,7 @@ func FindFilesMatchingPathPattern(rootDir, filePathPattern string) ([]string, er
 
 	err := filepath.Walk(rootDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
-			logrus.Errorf("\n%s File %s: %s\n", result.FAILURE, path, err)
+			log.Errorf("\n%s File %s: %s\n", result.FAILURE, path, err)
 			return fmt.Errorf("unable to walk %q: %s", path, err)
 		}
 
@@ -64,11 +73,7 @@ func FindFilesMatchingPathPattern(rootDir, filePathPattern string) ([]string, er
 		return []string{}, fmt.Errorf("unable to walk %q: %s", rootDir, err)
 	}
 
-	if len(results) == 0 {
-		return nil, fmt.Errorf("unable to find files matching %q", filePathPattern)
-	}
-
-	logrus.Debugf("Found %d files matching %q", len(results), filePathPattern)
+	log.Debugf("Found %d files matching %q", len(results), filePathPattern)
 
 	return results, nil
 

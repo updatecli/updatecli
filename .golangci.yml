@@ -6,6 +6,7 @@ linters:
     - depguard
     - dogsled
     - errcheck
+    - forbidigo
     - funlen
     - goconst
     - goprintffuncname
@@ -28,10 +29,32 @@ linters:
               desc: not allowed
             - pkg: github.com/magiconair/properties/assert
               desc: not allowed
+        logging:
+          files:
+            - "!**/pkg/core/log/**"
+          deny:
+            - pkg: github.com/sirupsen/logrus
+              desc: use github.com/updatecli/updatecli/pkg/core/log
     dupl:
       threshold: 100
     exhaustive:
       default-signifies-exhaustive: false
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^fmt\.Print(f|ln)?$
+          msg: use pkg/core/log so the output reaches pipeline reports
+        - pattern: ^os\.Std(out|err)$
+          msg: use pkg/core/log (or log.Progress for transient output) so the output reaches pipeline reports
+        # Banning http.Client or http.Transport here would also flag the type the
+        # httpclient constructors return and the Client.Transport field, so
+        # pkg/core/httpclient/lint_test.go catches literals of both instead.
+        - pattern: ^http\.(DefaultClient|DefaultTransport|Get|Head|Post|PostForm)$
+          pkg: ^net/http$
+          msg: use pkg/core/httpclient so requests get the shared proxy, retry, throttling and caching behaviour
+        - pattern: .*
+          pkg: ^(gopkg\.in/yaml\.v[23]|go\.yaml\.in/yaml/v[23])$
+          msg: use go.yaml.in/yaml/v4
     funlen:
       lines: 200
       statements: 150
@@ -98,9 +121,26 @@ linters:
       - linters:
           - testpackage
         path: _expansion_test\.go
+      # The exclusions below match the forbidden identifier in the report, not
+      # the rule message, so rewording a message does not change what they skip.
+      # Commands write their own output to the terminal and the log package owns
+      # the terminal.
+      - linters:
+          - forbidigo
+        path: (^cmd/|^pkg/core/log/|^main\.go$)
+        text: "use of `[^`]+\\.(Print(f|ln)?|Std(out|err))`"
+      # The httpclient package builds the shared client from net/http.
+      - linters:
+          - forbidigo
+        path: ^pkg/core/httpclient/
+        text: "use of `[^`]+\\.(DefaultClient|DefaultTransport|Get|Head|Post|PostForm)`"
+      # Tests print what they like and talk to httptest servers with a bare client.
+      - linters:
+          - forbidigo
+        path: _test\.go$
       - linters:
           - gocritic
-        text: 'unnecessaryDefer:'
+        text: "unnecessaryDefer:"
     paths:
       - test/testdata_etc
       - internal/cache

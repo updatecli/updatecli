@@ -6,7 +6,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
 )
 
@@ -17,13 +17,13 @@ func (f Flux) discoverOCIRepositoryManifests() [][]byte {
 	for _, foundFluxFile := range f.ociRepositoryFiles {
 		relativeFoundFluxFile, err := filepath.Rel(f.rootDir, foundFluxFile)
 		if err != nil {
-			logrus.Debugln(err)
+			log.Debugln(err)
 			continue
 		}
 
 		dataDocuments, err := loadOCIRepository(foundFluxFile)
 		if err != nil {
-			logrus.Debugln(err)
+			log.Debugln(err)
 			continue
 		}
 
@@ -38,14 +38,14 @@ func (f Flux) discoverOCIRepositoryManifests() [][]byte {
 
 			if len(f.spec.Ignore) > 0 {
 				if f.spec.Ignore.isMatchingRules(f.rootDir, relativeFoundFluxFile, "", ociName, ociVersion) {
-					logrus.Debugf("Ignoring OCI repository %q from %q, as matching ignore rule(s)\n", ociName, relativeFoundFluxFile)
+					log.Debugf("Ignoring OCI repository %q from %q, as matching ignore rule(s)\n", ociName, relativeFoundFluxFile)
 					continue
 				}
 			}
 
 			if len(f.spec.Only) > 0 {
 				if !f.spec.Only.isMatchingRules(f.rootDir, relativeFoundFluxFile, "", ociName, ociVersion) {
-					logrus.Debugf("Ignoring OCI repository %q from %q, as not matching only rule(s)\n", ociName, relativeFoundFluxFile)
+					log.Debugf("Ignoring OCI repository %q from %q, as not matching only rule(s)\n", ociName, relativeFoundFluxFile)
 					continue
 				}
 			}
@@ -59,7 +59,11 @@ func (f Flux) discoverOCIRepositoryManifests() [][]byte {
 			registryPassword := ""
 			registryToken := ""
 
-			sourceSpec := dockerimage.NewDockerImageSpecFromImage(ociName, ociVersion, f.spec.Auths)
+			// New versions are looked up under the upstream name, while the targets keep
+			// the URL written in the file.
+			sourceOCIName := f.spec.RegistryMappings.Resolve(ociName)
+
+			sourceSpec := dockerimage.NewDockerImageSpecFromImage(sourceOCIName, ociVersion, f.spec.Auths)
 			if sourceSpec != nil {
 				versionFilterKind = sourceSpec.VersionFilter.Kind
 				versionFilterPattern = sourceSpec.VersionFilter.Pattern
@@ -76,69 +80,98 @@ func (f Flux) discoverOCIRepositoryManifests() [][]byte {
 				versionFilterPattern, err = f.versionFilter.GreaterThanPattern(ociVersion)
 				versionFilterRegex = f.versionFilter.Regex
 				if err != nil {
-					logrus.Debugf("building version filter pattern: %s", err)
+					log.Debugf("building version filter pattern: %s", err)
 					versionFilterPattern = ociVersion
 				}
 			}
+
+			// A mirror may not serve a version found upstream yet, or may serve it under
+			// another digest, so the targets only run once the mirror has what they write.
+			// With digest enabled, the targets write the tag and the digest to separate keys,
+			// so the condition checks "<tag>@<digest>" built from both.
+			mirrorConditionSourceID := "oci"
+			mirrorConditionPrefix := ""
+			if f.digest {
+				mirrorConditionSourceID = "oci-digest"
+				mirrorConditionPrefix = ociVersion + "@"
+				if sourceSpec != nil {
+					mirrorConditionPrefix = `{{ source "oci" }}@`
+				}
+			}
+			mirrorCredential, _ := dockerimage.RegistryCredentials(ociName, f.spec.Auths)
 
 			var tmpl *template.Template
 			if f.digest && sourceSpec != nil {
 				tmpl, err = template.New("manifest").Parse(ociRepositoryManifestTemplateDigestAndLatest)
 				if err != nil {
-					logrus.Debugf("parsing oci repository file %q: %s", foundFluxFile, err)
+					log.Debugf("parsing oci repository file %q: %s", foundFluxFile, err)
 					continue
 				}
 			} else if f.digest && sourceSpec == nil {
 				tmpl, err = template.New("manifest").Parse(ociRepositoryManifestTemplateDigest)
 				if err != nil {
-					logrus.Debugf("parsing oci repository file %q: %s", foundFluxFile, err)
+					log.Debugf("parsing oci repository file %q: %s", foundFluxFile, err)
 					continue
 				}
 			} else if !f.digest && sourceSpec != nil {
 				tmpl, err = template.New("manifest").Parse(ociRepositoryManifestTemplateLatest)
 				if err != nil {
-					logrus.Debugf("parsing oci repository file %q: %s", foundFluxFile, err)
+					log.Debugf("parsing oci repository file %q: %s", foundFluxFile, err)
 					continue
 				}
 			} else {
-				logrus.Infoln("No source spec detected")
+				log.Infoln("No source spec detected")
 				continue
 			}
 
 			params := struct {
-				ActionID             string
-				TargetYAMLDocument   int
-				OCIName              string
-				OCIVersion           string
-				File                 string
-				ImageName            string
-				VersionFilterKind    string
-				VersionFilterPattern string
-				VersionFilterRegex   string
-				RegistryUsername     string
-				RegistryPassword     string
-				RegistryToken        string
-				ScmID                string
-				TagFilter            string
+				ActionID                string
+				TargetYAMLDocument      int
+				OCIName                 string
+				SourceOCIName           string
+				OCIVersion              string
+				File                    string
+				ImageName               string
+				VersionFilterKind       string
+				VersionFilterPattern    string
+				VersionFilterRegex      string
+				RegistryUsername        string
+				RegistryPassword        string
+				RegistryToken           string
+				ScmID                   string
+				TagFilter               string
+				MirrorCondition         bool
+				MirrorConditionSourceID string
+				MirrorConditionPrefix   string
+				MirrorUsername          string
+				MirrorPassword          string
+				MirrorToken             string
 			}{
-				ActionID:             f.actionID,
-				OCIName:              ociName,
-				OCIVersion:           ociVersion,
-				File:                 relativeFoundFluxFile,
-				VersionFilterKind:    versionFilterKind,
-				VersionFilterPattern: versionFilterPattern,
-				VersionFilterRegex:   versionFilterRegex,
-				ScmID:                f.scmID,
-				RegistryUsername:     registryUsername,
-				RegistryPassword:     registryPassword,
-				RegistryToken:        registryToken,
-				TagFilter:            tagFilter,
-				TargetYAMLDocument:   index,
+				ActionID:                f.actionID,
+				OCIName:                 ociName,
+				SourceOCIName:           sourceOCIName,
+				OCIVersion:              ociVersion,
+				File:                    relativeFoundFluxFile,
+				VersionFilterKind:       versionFilterKind,
+				VersionFilterPattern:    versionFilterPattern,
+				VersionFilterRegex:      versionFilterRegex,
+				ScmID:                   f.scmID,
+				RegistryUsername:        registryUsername,
+				RegistryPassword:        registryPassword,
+				RegistryToken:           registryToken,
+				TagFilter:               tagFilter,
+				TargetYAMLDocument:      index,
+				MirrorCondition:         sourceOCIName != ociName,
+				MirrorConditionSourceID: mirrorConditionSourceID,
+				MirrorConditionPrefix:   mirrorConditionPrefix,
+				MirrorUsername:          mirrorCredential.Username,
+				MirrorPassword:          mirrorCredential.Password,
+				MirrorToken:             mirrorCredential.Token,
 			}
 
 			manifest := bytes.Buffer{}
 			if err := tmpl.Execute(&manifest, params); err != nil {
-				logrus.Debugln(err)
+				log.Debugln(err)
 				continue
 			}
 

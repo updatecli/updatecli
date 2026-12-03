@@ -5,12 +5,15 @@ import (
 	"strings"
 
 	"github.com/go-viper/mapstructure/v2"
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/core/text"
 	"github.com/updatecli/updatecli/pkg/plugins/utils"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 )
+
+// noFileFoundMatchingCriteria reports a searchpattern that matched no file or no content
+const noFileFoundMatchingCriteria = "no file found matching criteria"
 
 /*
 "file" defines the specification for manipulating any text file.
@@ -180,9 +183,12 @@ type Spec struct {
 	//   * every sprig template function is available.
 	//   * the template file is read and rendered at execution time.
 	//   * "template" is mutually exclusive with "content", "line", "matchpattern" and "replacepattern".
+	//   * a path starting with "manifest://" resolves from the directory holding the manifest,
+	//     even with an "scmid", which lets a policy ship its templates as assets.
 	//
 	// example:
 	//   * template: path/to/template.tmpl
+	//   * template: manifest://../assets/template.tmpl
 	//
 	Template string `yaml:",omitempty"`
 	// "templatedata" defines additional data passed to the template.
@@ -315,7 +321,7 @@ func (f *File) UpdateAbsoluteFilePath(pathResolver pathresolver.Resolver) error 
 		}
 
 		if resolvedPath != file.path {
-			logrus.Debugf("Relative path detected: changing from %q to %q", file.originalPath, resolvedPath)
+			log.Debugf("Relative path detected: changing from %q to %q", file.originalPath, resolvedPath)
 		}
 
 		file.path = resolvedPath
@@ -414,7 +420,7 @@ func (f *File) Read() error {
 		} else {
 			if f.spec.ForceCreate {
 				// f.files[filePath] is already set to "", no need for more except logging
-				logrus.Infof("Creating a new file at %q", file.originalPath)
+				log.Infof("Creating a new file at %q", file.originalPath)
 			} else {
 				if f.spec.Line > 0 {
 					return fmt.Errorf("%s The specified line %d of the file %q does not exist", result.FAILURE, f.spec.Line, file.originalPath)

@@ -37,7 +37,7 @@ func TestFile_ReadFromUrl(t *testing.T) {
 		{
 			name:        "404",
 			location:    "http://updatecli.io/notfound",
-			expectedErr: fmt.Errorf("URL \"http://updatecli.io/notfound\" not found or in error"),
+			expectedErr: fmt.Errorf("URL \"http://updatecli.io/notfound\" not found or in error, status 404"),
 		},
 		{
 			name:         "Success with retry",
@@ -75,12 +75,20 @@ func TestFile_ReadFromUrl(t *testing.T) {
 			tr := Text{}
 			content, err := tr.readFromURL(location, 0)
 			if tt.expectedErr != nil {
-				assert.Error(t, err)
-				assert.Equal(t, tt.expectedErr, err)
+				assert.EqualError(t, err, tt.expectedErr.Error())
+				assert.ErrorIs(t, err, ErrNotFound)
 			} else {
 				assert.NoError(t, err)
 			}
 			assert.Equal(t, tt.expectedBody, content)
 		})
 	}
+}
+
+// TestIsURL_ManifestPath checks that a "manifest://" path is never fetched over the
+// network, even when its first element contains a dot and parses as a host.
+func TestIsURL_ManifestPath(t *testing.T) {
+	assert.False(t, IsURL("manifest://../assets/workflow.yaml"))
+	assert.False(t, IsURL("manifest://assets/workflow.yaml"))
+	assert.True(t, IsURL("https://example.com/workflow.yaml"))
 }

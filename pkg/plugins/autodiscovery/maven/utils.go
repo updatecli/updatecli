@@ -4,28 +4,68 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"regexp"
 	"strings"
 
+	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
+
 	"github.com/beevik/etree"
-	"github.com/sirupsen/logrus"
 )
+
+// propertyRegex matches a version relying on a property, such as "${log4j.version}".
+var propertyRegex = regexp.MustCompile(`\$\{.*\}`)
+
+// isPropertyVersion returns true for a version relying on a property, such as "${log4j.version}".
+func isPropertyVersion(version string) bool {
+	return propertyRegex.MatchString(version)
+}
+
+// propertyNameRegex captures the property name of a version made of a single property, such as "${log4j.version}".
+var propertyNameRegex = regexp.MustCompile(`^\$\{([^${}]+)\}$`)
+
+// propertyName returns the name of the property a version is made of, such as "log4j.version" for "${log4j.version}".
+func propertyName(version string) (string, bool) {
+	match := propertyNameRegex.FindStringSubmatch(version)
+	if match == nil {
+		return "", false
+	}
+	return match[1], true
+}
+
+// hasTemplateSyntax returns true when one of the values contains Go template delimiters.
+// A generated manifest is executed as a Go template at runtime, so such a value, read from
+// a pom.xml, would be evaluated with access to the pipeline data rather than kept as is.
+func hasTemplateSyntax(values ...string) bool {
+	for _, v := range values {
+		if strings.Contains(v, "{{") || strings.Contains(v, "}}") {
+			return true
+		}
+	}
+	return false
+}
+
+// elemText returns the text of an XML element without the whitespace around it,
+// which POM files often have when an element spans several lines.
+func elemText(elem *etree.Element) string {
+	return strings.TrimSpace(elem.Text())
+}
+
+// isVersionRange returns true for a Maven version range, such as "[1.0,2.0)" or "[1.5,)".
+func isVersionRange(version string) bool {
+	return strings.ContainsAny(version, "[](),")
+}
 
 // searchPomFiles will look, recursively, for every files named Chart.yaml from a root directory.
 func searchPomFiles(rootDir string, files []string) ([]string, error) {
 
 	pomFiles := []string{}
 
-	logrus.Debugf("Looking for Maven pom.xml files in %q", rootDir)
+	log.Debugf("Looking for Maven pom.xml files in %q", rootDir)
 
-	// To do switch to WalkDir which is more efficient, introduced in 1.16
-	err := filepath.Walk(rootDir, func(path string, info fs.FileInfo, err error) error {
-		if err != nil {
-			fmt.Printf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
-			return err
-		}
-
+	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
 		for _, f := range files {
-			if info.Name() == f {
+			if d.Name() == f {
 				pomFiles = append(pomFiles, path)
 			}
 		}
@@ -52,23 +92,23 @@ func getParentFromPom(doc *etree.Document) parentPom {
 	}
 
 	if elem := parent.FindElement("./groupId"); elem != nil {
-		p.GroupID = elem.Text()
+		p.GroupID = elemText(elem)
 	}
 
 	if elem := parent.FindElement("./artifactId"); elem != nil {
-		p.ArtifactID = elem.Text()
+		p.ArtifactID = elemText(elem)
 	}
 
 	if elem := parent.FindElement("./version"); elem != nil {
-		p.Version = elem.Text()
+		p.Version = elemText(elem)
 	}
 
 	if elem := parent.FindElement("./packaging"); elem != nil {
-		p.Packaging = elem.Text()
+		p.Packaging = elemText(elem)
 	}
 
 	if elem := parent.FindElement("./relativePath"); elem != nil {
-		p.RelativePath = elem.Text()
+		p.RelativePath = elemText(elem)
 	}
 
 	return p
@@ -90,11 +130,11 @@ func getRepositoriesFromPom(doc *etree.Document) []repository {
 		rep := repository{}
 
 		if elem := repositoryElem.FindElement("./url"); elem != nil {
-			rep.URL = elem.Text()
+			rep.URL = elemText(elem)
 		}
 
 		if elem := repositoryElem.FindElement("./id"); elem != nil {
-			rep.ID = elem.Text()
+			rep.ID = elemText(elem)
 		}
 
 		repositories = append(repositories, rep)
@@ -118,15 +158,15 @@ func getDependenciesFromPom(doc *etree.Document) []dependency {
 		}
 
 		if elem := dependencyElem.FindElement("./groupId"); elem != nil {
-			dep.GroupID = elem.Text()
+			dep.GroupID = elemText(elem)
 		}
 
 		if elem := dependencyElem.FindElement("./artifactId"); elem != nil {
-			dep.ArtifactID = elem.Text()
+			dep.ArtifactID = elemText(elem)
 		}
 
 		if elem := dependencyElem.FindElement("./version"); elem != nil {
-			dep.Version = elem.Text()
+			dep.Version = elemText(elem)
 		}
 
 		dependencies = append(dependencies, dep)
@@ -150,21 +190,40 @@ func getDependencyManagementsFromPom(doc *etree.Document) []dependency {
 		}
 
 		if elem := dependencyElem.FindElement("./groupId"); elem != nil {
-			dep.GroupID = elem.Text()
+			dep.GroupID = elemText(elem)
 		}
 
 		if elem := dependencyElem.FindElement("./artifactId"); elem != nil {
-			dep.ArtifactID = elem.Text()
+			dep.ArtifactID = elemText(elem)
 		}
 
 		if elem := dependencyElem.FindElement("./version"); elem != nil {
-			dep.Version = elem.Text()
+			dep.Version = elemText(elem)
+		}
+
+		if elem := dependencyElem.FindElement("./type"); elem != nil {
+			dep.Type = elemText(elem)
+		}
+
+		if elem := dependencyElem.FindElement("./scope"); elem != nil {
+			dep.Scope = elemText(elem)
 		}
 
 		dependencies = append(dependencies, dep)
 
 	}
 	return dependencies
+}
+
+// getPropertiesFromPom returns the properties defined in a pom.xml, by name.
+func getPropertiesFromPom(doc *etree.Document) map[string]string {
+	properties := map[string]string{}
+
+	for _, elem := range doc.FindElements("//project/properties/*") {
+		properties[elem.Tag] = elemText(elem)
+	}
+
+	return properties
 }
 
 // getMavenRepositoriesURL returns the URL for all repository while trying to identify potential credentials and mirrors
@@ -178,16 +237,16 @@ func getMavenRepositoriesURL(pomFile string, doc *etree.Document) (mavenReposito
 	for _, path := range getSettingsXMLPath(filepath.Dir(pomFile)) {
 		settings := readSettingsXML(path)
 		if settings == nil {
-			logrus.Debugf("No settings.xml content found in %q", path)
+			log.Debugf("No settings.xml content found in %q", path)
 			continue
 		}
 
 		settingsXMLRepositories := settings.getRepositoriesFromSettingsXML()
 
 		if len(settingsXMLRepositories) > 0 {
-			logrus.Debugf("Found %d repositories in %q", len(settingsXMLRepositories), path)
+			log.Debugf("Found %d repositories in %q", len(settingsXMLRepositories), path)
 			for _, repo := range settingsXMLRepositories {
-				logrus.Debugf("\t* repository %q %q", repo.ID, repo.URL)
+				log.Debugf("\t* repository %q %q", repo.ID, repo.URL)
 			}
 
 			repositories = append(repositories, settingsXMLRepositories...)
@@ -209,7 +268,7 @@ func getMavenRepositoriesURL(pomFile string, doc *etree.Document) (mavenReposito
 			} else if strings.HasPrefix(url, "https://") {
 				return strings.Replace(url, "https://", fmt.Sprintf("https://%s@", cred), 1), foundCredentials
 			} else if strings.HasPrefix(url, "file:/") {
-				logrus.Debugf("Skipping credentials for file based repository %q, feel free to open an issue on github.com/updatecli/updatecli", url)
+				log.Debugf("Skipping credentials for file based repository %q, feel free to open an issue on github.com/updatecli/updatecli", url)
 			} else {
 				return fmt.Sprintf("http://%s@%s", cred, url), foundCredentials
 			}
@@ -231,13 +290,13 @@ func getMavenRepositoriesURL(pomFile string, doc *etree.Document) (mavenReposito
 			mirrorURL, mirrorID, foundMirrorOf := settings.getMatchingMirrorOf(repo.ID, repo.URL)
 
 			if mirrorURL != "" && mirrorID == "" {
-				logrus.Warningf("Found proxy URL %q for repository %q in config file %q but no mirror ID", mirrorURL, repo.ID, path)
+				log.Warningf("Found proxy URL %q for repository %q in config file %q but no mirror ID", mirrorURL, repo.ID, path)
 			} else if mirrorURL == "" && mirrorID != "" {
-				logrus.Warningf("Found mirror ID %q for repository %q in config file %q but no proxy URL", mirrorID, repo.ID, path)
+				log.Warningf("Found mirror ID %q for repository %q in config file %q but no proxy URL", mirrorID, repo.ID, path)
 			}
 
 			if foundMirrorOf {
-				logrus.Debugf("Found proxy URL %q for repository %q in config file %q", mirrorURL, mirrorID, path)
+				log.Debugf("Found proxy URL %q for repository %q in config file %q", mirrorURL, mirrorID, path)
 				mirrorURL, _ = setCredentials(settings, mirrorURL, mirrorID)
 				mavenRepositories = append(mavenRepositories, mirrorURL)
 				continue
@@ -277,5 +336,20 @@ func getMavenRepositoriesURL(pomFile string, doc *etree.Document) (mavenReposito
 		}
 	}
 
-	return mavenRepositories
+	return withoutTemplateSyntax(pomFile, mavenRepositories)
+}
+
+// withoutTemplateSyntax removes the repository URLs containing template syntax, which a
+// generated manifest would evaluate rather than keep as is.
+func withoutTemplateSyntax(pomFile string, repositories []string) []string {
+	result := make([]string, 0, len(repositories))
+	for _, repository := range repositories {
+		if hasTemplateSyntax(repository) {
+			// The URL isn't logged, as it may carry credentials from settings.xml
+			log.Warningf("Ignoring a Maven repository of %q as its URL contains template syntax", pomFile)
+			continue
+		}
+		result = append(result, repository)
+	}
+	return result
 }

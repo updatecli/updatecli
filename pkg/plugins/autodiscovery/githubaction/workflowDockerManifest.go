@@ -6,7 +6,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
 )
 
@@ -37,7 +37,7 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 		until a better solution, we don't handle docker image digest
 	*/
 	if imageDigest != "" && imageTag == "" {
-		logrus.Debugf("docker digest without specified tag is not supported at the moment for %q", spec.Image)
+		log.Debugf("docker digest without specified tag is not supported at the moment for %q", spec.Image)
 		return nil, nil
 	}
 
@@ -49,7 +49,7 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 			spec.Image,
 			imageTag) {
 
-			logrus.Debugf("Ignoring Docker image %q from %q, as not matching ignore rule(s)\n",
+			log.Debugf("Ignoring Docker image %q from %q, as not matching ignore rule(s)\n",
 				spec.Image,
 				spec.RelativeFoundFile)
 			return nil, nil
@@ -64,14 +64,18 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 			spec.Image,
 			imageTag) {
 
-			logrus.Debugf("Ignoring Docker image %q from %q, as not matching only rule(s)\n",
+			log.Debugf("Ignoring Docker image %q from %q, as not matching only rule(s)\n",
 				spec.Image,
 				spec.RelativeFoundFile)
 			return nil, nil
 		}
 	}
 
-	sourceSpec := dockerimage.NewDockerImageSpecFromImage(imageName, imageTag, g.spec.CredentialsDocker)
+	// New versions are looked up under the upstream name, while the target keeps
+	// the image name written in the file.
+	sourceImageName := g.spec.RegistryMappings.Resolve(imageName)
+
+	sourceSpec := dockerimage.NewDockerImageSpecFromImage(sourceImageName, imageTag, g.spec.CredentialsDocker)
 
 	versionFilterKind := g.versionFilter.Kind
 	versionFilterPattern := g.versionFilter.Pattern
@@ -87,15 +91,16 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 		architecture = sourceSpec.Architecture
 	}
 
-	// If a versionfilter is specified in the manifest then we want to be sure that it takes precedence
+	// If a versionfilter is specified in the manifest then we want to be sure that it takes precedence.
+	// The tag filter derived from the current tag is kept, so that the image variant such as "alpine"
+	// doesn't change: the autodiscovery spec has no tag filter to override it.
 	if !g.spec.VersionFilter.IsZero() {
 		versionFilterKind = g.versionFilter.Kind
 		versionFilterPattern, err = g.versionFilter.GreaterThanPattern(imageTag)
 		versionFilterRegex = g.versionFilter.Regex
-		tagFilter = ""
 		if err != nil {
-			logrus.Debugf("building version filter pattern: %s", err)
-			sourceSpec.VersionFilter.Pattern = "*"
+			log.Debugf("building version filter pattern: %s", err)
+			versionFilterPattern = "*"
 		}
 	}
 
@@ -116,9 +121,18 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 			return nil, err
 		}
 	} else {
-		logrus.Infoln("No source spec detected")
+		log.Infoln("No source spec detected")
 		return nil, nil
 	}
+
+	// A mirror may not serve a version found upstream yet, or may serve it under
+	// another digest, so the target only runs once the mirror has what it writes.
+	// Every template writes the "digest" source with digest enabled, else the "image" one.
+	mirrorConditionSourceID := "image"
+	if g.digest {
+		mirrorConditionSourceID = "digest"
+	}
+	mirrorCredential, _ := dockerimage.RegistryCredentials(imageName, g.spec.CredentialsDocker)
 
 	targetPrefix := imageName + ":"
 	if strings.HasPrefix(spec.Image, "docker://") {
@@ -126,35 +140,47 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 	}
 
 	params := struct {
-		ActionName           string
-		ActionID             string
-		ImageName            string
-		ImageTag             string
-		ImageArchitecture    string
-		TargetName           string
-		TargetFile           string
-		TargetKey            string
-		TargetPrefix         string
-		TagFilter            string
-		VersionFilterKind    string
-		VersionFilterPattern string
-		VersionFilterRegex   string
-		ScmID                string
+		ActionName              string
+		ActionID                string
+		ImageName               string
+		SourceImageName         string
+		ImageTag                string
+		ImageArchitecture       string
+		TargetName              string
+		TargetFile              string
+		TargetKey               string
+		TargetPrefix            string
+		TagFilter               string
+		VersionFilterKind       string
+		VersionFilterPattern    string
+		VersionFilterRegex      string
+		ScmID                   string
+		MirrorCondition         bool
+		MirrorConditionSourceID string
+		MirrorUsername          string
+		MirrorPassword          string
+		MirrorToken             string
 	}{
-		ActionName:           spec.ActionName,
-		ActionID:             g.actionID,
-		ImageName:            imageName,
-		ImageTag:             imageTag,
-		ImageArchitecture:    architecture,
-		TargetName:           fmt.Sprintf(`deps: bump docker image %q in %q to {{ source %q }}`, imageName, spec.RelativeFoundFile, imageName),
-		TargetFile:           spec.RelativeFoundFile,
-		TargetKey:            spec.TargetKey,
-		TargetPrefix:         targetPrefix,
-		TagFilter:            tagFilter,
-		VersionFilterKind:    versionFilterKind,
-		VersionFilterPattern: versionFilterPattern,
-		VersionFilterRegex:   versionFilterRegex,
-		ScmID:                g.scmID,
+		ActionName:              spec.ActionName,
+		ActionID:                g.actionID,
+		ImageName:               imageName,
+		SourceImageName:         sourceImageName,
+		ImageTag:                imageTag,
+		ImageArchitecture:       architecture,
+		TargetName:              fmt.Sprintf(`deps: bump docker image %q in %q to {{ source %q }}`, imageName, spec.RelativeFoundFile, imageName),
+		TargetFile:              spec.RelativeFoundFile,
+		TargetKey:               spec.TargetKey,
+		TargetPrefix:            targetPrefix,
+		TagFilter:               tagFilter,
+		VersionFilterKind:       versionFilterKind,
+		VersionFilterPattern:    versionFilterPattern,
+		VersionFilterRegex:      versionFilterRegex,
+		ScmID:                   g.scmID,
+		MirrorCondition:         sourceImageName != imageName,
+		MirrorConditionSourceID: mirrorConditionSourceID,
+		MirrorUsername:          mirrorCredential.Username,
+		MirrorPassword:          mirrorCredential.Password,
+		MirrorToken:             mirrorCredential.Token,
 	}
 
 	manifest := bytes.Buffer{}

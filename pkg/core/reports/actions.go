@@ -3,11 +3,11 @@ package reports
 import (
 	"bytes"
 	"encoding/xml"
-	"fmt"
 	"sort"
 	"strings"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
+
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
@@ -53,7 +53,7 @@ func (a *Actions) String() string {
 
 	output, err := xml.MarshalIndent(a, "", "    ")
 	if err != nil {
-		fmt.Printf("error: %v\n", err)
+		log.Errorf("%v", err)
 	}
 
 	return string(output[:])
@@ -73,14 +73,14 @@ func MergeFromString(old, new string) string {
 
 	err := unmarshal([]byte(old), &oldReport)
 	if err != nil {
-		logrus.Errorf("failed parsing old report: %s", err)
+		log.Errorf("failed parsing old report: %s", err)
 		// Return the new report by default if something went wrong
 		return new
 	}
 
 	err = unmarshal([]byte(new), &newReport)
 	if err != nil {
-		logrus.Errorf("failed parsing new report: %s", err)
+		log.Errorf("failed parsing new report: %s", err)
 		// Return the new report by default
 		return new
 	}
@@ -140,6 +140,10 @@ func markdownToActions(input string, actions *Actions) error {
 				actionTargetCount = -1
 				actionTargetChangeLogCount = -1
 			case 2:
+				// A target heading before any pipeline heading isn't an Updatecli report.
+				if actionCount < 0 {
+					return ast.WalkSkipChildren, nil
+				}
 				actionTarget := ActionTarget{
 					Title: title,
 				}
@@ -147,6 +151,9 @@ func markdownToActions(input string, actions *Actions) error {
 				actionTargetCount++
 				actionTargetChangeLogCount = -1
 			case 3:
+				if actionTargetCount < 0 {
+					return ast.WalkSkipChildren, nil
+				}
 				actionTargetChangelog := ActionTargetChangelog{
 					Title: title,
 				}
@@ -161,6 +168,9 @@ func markdownToActions(input string, actions *Actions) error {
 			if child, ok := n.FirstChild().(*ast.Text); ok {
 				switch string(child.Value(source)) {
 				case "Pipeline ID: ":
+					if actionCount < 0 {
+						return ast.WalkSkipChildren, nil
+					}
 					if sibling, ok := child.NextSibling().(*ast.CodeSpan); ok {
 						if codespanValue, ok := sibling.FirstChild().(*ast.Text); ok {
 							actions.Actions[actionCount].ID = string(codespanValue.Value(source))
@@ -168,6 +178,9 @@ func markdownToActions(input string, actions *Actions) error {
 					}
 					return ast.WalkSkipChildren, nil
 				case "Target ID: ":
+					if actionTargetCount < 0 {
+						return ast.WalkSkipChildren, nil
+					}
 					if sibling, ok := child.NextSibling().(*ast.CodeSpan); ok {
 						if codespanValue, ok := sibling.FirstChild().(*ast.Text); ok {
 							actions.Actions[actionCount].Targets[actionTargetCount].ID = string(codespanValue.Value(source))
@@ -175,6 +188,9 @@ func markdownToActions(input string, actions *Actions) error {
 					}
 					return ast.WalkSkipChildren, nil
 				case "Pipeline URL: ":
+					if actionCount < 0 {
+						return ast.WalkSkipChildren, nil
+					}
 					if sibling, ok := child.NextSibling().(*ast.Link); ok {
 						var name string
 						if codespanValue, ok := sibling.FirstChild().(*ast.Text); ok {

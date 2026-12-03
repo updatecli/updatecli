@@ -3,10 +3,9 @@ package github
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/shurcooL/githubv4"
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/github/client"
 )
 
@@ -33,17 +32,17 @@ func getTeamID(ctx context.Context, c client.Client, org string, team string, re
 	err := c.Query(ctx, &query, variables)
 
 	if err != nil {
-		if strings.Contains(err.Error(), ErrAPIRateLimitExceeded) && retry < client.MaxRetry {
+		if client.IsRateLimitError(err) && retry < client.MaxRetry {
 			// If the query failed because we reached the rate limit,
 			// then we need to re-requery the rate limit to get the latest information
 			rateLimit, err := queryRateLimit(c, ctx)
 			if err != nil {
-				logrus.Errorf("Error querying GitHub API rate limit: %s", err)
+				log.Errorf("Error querying GitHub API rate limit: %s", err)
 			}
-			logrus.Debugln(rateLimit)
+			log.Debugln(rateLimit)
 			if retry < client.MaxRetry {
-				logrus.Warningf("GitHub API rate limit exceeded. Retrying... (%d/%d)", retry+1, client.MaxRetry)
-				rateLimit.Pause()
+				log.Warningf("GitHub API rate limit exceeded. Retrying... (%d/%d)", retry+1, client.MaxRetry)
+				rateLimit.Pause(ctx)
 				return getTeamID(ctx, c, org, team, retry+1)
 			}
 			return "", errors.New(ErrAPIRateLimitExceededFinalAttempt)
@@ -51,7 +50,7 @@ func getTeamID(ctx context.Context, c client.Client, org string, team string, re
 		return "", err
 	}
 
-	logrus.Debugln(query.RateLimit)
+	log.Debugln(query.RateLimit)
 
 	return query.Organization.Team.ID, nil
 }

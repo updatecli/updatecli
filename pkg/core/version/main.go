@@ -2,9 +2,10 @@ package version
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 
 	sv "github.com/Masterminds/semver/v3"
 )
@@ -16,20 +17,19 @@ var (
 	// BuildTime contains application build time
 	BuildTime string
 
-	// GoVersion contains the golang version uses to build this binary
-	GoVersion string
-
 	// DisableDevWarning is used to identify if we already notify that we use a dev version
 	isDevWarningDisabled bool
 )
 
 // Show displays various version information
 func Show() {
-	logrus.Infof("")
-	logrus.Infof("Application:\t%s", Version)
-	logrus.Infof("%s", strings.ReplaceAll(GoVersion, "go version go", "Golang     :\t"))
-	logrus.Infof("Build Time :\t%s", BuildTime)
-	logrus.Infof("")
+	log.Infof("")
+	log.Infof("Application:\t%s", Version)
+	// runtime describes the binary that is running, whereas a build time value
+	// would describe the host that cross compiled it.
+	log.Infof("Golang     :\t%s %s/%s", strings.TrimPrefix(runtime.Version(), "go"), runtime.GOOS, runtime.GOARCH)
+	log.Infof("Build Time :\t%s", BuildTime)
+	log.Infof("")
 }
 
 // IsGreaterThan test if an updatecli manifest required version is greater or equal to the current updatecli binary version
@@ -42,7 +42,7 @@ func IsGreaterThan(binaryVersion, manifestVersion string) (bool, error) {
 
 	if len(binaryVersion) == 0 {
 		if !isDevWarningDisabled {
-			logrus.Warningf("Updatecli binary version is unset. This means you are using a development version that ignores manifest version constraint.\n")
+			log.Warningf("Updatecli binary version is unset. This means you are using a development version that ignores manifest version constraint.\n")
 			isDevWarningDisabled = true
 		}
 

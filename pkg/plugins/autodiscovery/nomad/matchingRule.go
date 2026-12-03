@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 )
 
 // MatchingRule defines a rule to select container images.
@@ -48,14 +48,12 @@ func (m MatchingRules) Validate() error {
 	return nil
 }
 
-// isMatchingRule tests that all defined rule are matching and return true if it's the case otherwise return false
+// isMatchingRule tests if any of the defined rules matches.
 func (m MatchingRules) isMatchingRule(rootDir, filePath, job, image string) bool {
-	// Test if the ignore rule based on path is respected
-
-	var ruleResults []bool
 
 	if len(m) > 0 {
 		for _, matchingRule := range m {
+			var ruleResults []bool
 			var match bool
 			var err error
 
@@ -67,11 +65,11 @@ func (m MatchingRules) isMatchingRule(rootDir, filePath, job, image string) bool
 
 				match, err = filepath.Match(matchingRule.Path, filePath)
 				if err != nil {
-					logrus.Errorf("%s - %q", err, matchingRule.Path)
+					log.Errorf("%s - %q", err, matchingRule.Path)
 				}
 				ruleResults = append(ruleResults, match)
 				if match {
-					logrus.Debugf("file path %q matching rule %q", filePath, matchingRule.Path)
+					log.Debugf("file path %q matching rule %q", filePath, matchingRule.Path)
 				}
 			}
 
@@ -80,7 +78,7 @@ func (m MatchingRules) isMatchingRule(rootDir, filePath, job, image string) bool
 				match := false
 				for _, ms := range matchingRule.Jobs {
 					if ms == job {
-						logrus.Debugf("service %q matching rule %q", job, ms)
+						log.Debugf("service %q matching rule %q", job, ms)
 						match = true
 						break
 					}
@@ -92,7 +90,7 @@ func (m MatchingRules) isMatchingRule(rootDir, filePath, job, image string) bool
 				match := false
 				for _, i := range matchingRule.Images {
 					if strings.HasPrefix(image, i) {
-						logrus.Debugf("image %q matching rule %q", image, i)
+						log.Debugf("image %q matching rule %q", image, i)
 						match = true
 						break
 					}

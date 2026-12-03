@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 )
 
 type command struct {
@@ -31,7 +31,7 @@ type nativeCommandExecutor struct{}
 func (nce *nativeCommandExecutor) ExecuteCommand(inputCmd command) (commandResult, error) {
 	var stdout, stderr bytes.Buffer
 
-	logrus.Debugf("\tcommand: %s\n", inputCmd.Cmd)
+	log.Debugf("\tcommand: %s\n", inputCmd.Cmd)
 
 	cmdFields := strings.Fields(inputCmd.Cmd)
 	command := exec.Command(cmdFields[0], cmdFields[1:]...) //nolint: gosec
@@ -43,10 +43,10 @@ func (nce *nativeCommandExecutor) ExecuteCommand(inputCmd command) (commandResul
 	command.Env = append(command.Env, inputCmd.Env...)
 	err := command.Run()
 
-	// Display environment variables in debug mode
-	logrus.Debugf("Environment variables\n")
-	for _, env := range command.Env {
-		logrus.Debugf("\t* %s\n", env)
+	// Display environment variable names in debug mode, never their values which may hold secrets
+	log.Debugf("Environment variables\n")
+	for _, name := range environmentNames(command.Env) {
+		log.Debugf("\t* %s\n", name)
 	}
 
 	// Remove line returns from stdout
@@ -71,4 +71,14 @@ func (nce *nativeCommandExecutor) ExecuteCommand(inputCmd command) (commandResul
 		Stderr:   stderr.String(),
 		Cmd:      inputCmd.Cmd,
 	}, nil
+}
+
+// environmentNames returns the names of the "NAME=value" environment entries
+func environmentNames(environ []string) []string {
+	names := make([]string, 0, len(environ))
+	for _, entry := range environ {
+		name, _, _ := strings.Cut(entry, "=")
+		names = append(names, name)
+	}
+	return names
 }

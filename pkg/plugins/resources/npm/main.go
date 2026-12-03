@@ -18,7 +18,7 @@ import (
 	"gopkg.in/ini.v1"
 
 	"github.com/go-viper/mapstructure/v2"
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
@@ -84,6 +84,17 @@ type Spec struct {
 	//   * with the kind "latest", the version is the "latest" dist-tag of the package.
 	//
 	VersionFilter version.Filter `yaml:",omitempty"`
+	// "allowdeprecatedversion" includes deprecated releases in the list of candidate versions.
+	// If every release is deprecated, all releases remain candidates with either setting.
+	//
+	// compatible:
+	//   * source
+	//   * condition
+	//
+	// default:
+	//   false
+	//
+	AllowDeprecatedVersion bool `yaml:",omitempty"`
 	// "npmrcpath" defines the path of the .npmrc file.
 	//
 	// compatible:
@@ -150,6 +161,58 @@ type Repository struct {
 	URL  string `json:"url,omitempty"`
 }
 
+// githubHost is the host of the default npm repository shorthand.
+const githubHost = "github.com"
+
+// repositoryShorthandHosts maps the npm repository shorthand prefixes to their host.
+var repositoryShorthandHosts = map[string]string{
+	"github":    githubHost,
+	"gitlab":    "gitlab.com",
+	"bitbucket": "bitbucket.org",
+}
+
+// UnmarshalJSON accepts the two forms that a packument uses for "repository":
+// the object holding "type" and "url", and the string shorthand such as
+// "github:owner/repo" or "owner/repo".
+func (r *Repository) UnmarshalJSON(data []byte) error {
+	var shorthand string
+	if err := json.Unmarshal(data, &shorthand); err == nil {
+		*r = Repository{Type: "git", URL: repositoryShorthandURL(shorthand)}
+		return nil
+	}
+
+	type repository Repository
+	var object repository
+	if err := json.Unmarshal(data, &object); err != nil {
+		return err
+	}
+
+	*r = Repository(object)
+
+	return nil
+}
+
+// repositoryShorthandURL expands an npm shorthand into the git URL that the object
+// form carries, and returns the input untouched when it is not a known shorthand.
+func repositoryShorthandURL(shorthand string) string {
+	host := githubHost
+	path := shorthand
+
+	if prefix, remainder, found := strings.Cut(shorthand, ":"); found {
+		knownHost, ok := repositoryShorthandHosts[prefix]
+		if !ok {
+			return shorthand
+		}
+		host, path = knownHost, remainder
+	}
+
+	if strings.Count(path, "/") != 1 {
+		return shorthand
+	}
+
+	return fmt.Sprintf("git+https://%s/%s.git", host, path)
+}
+
 // Npm defines a resource of kind "npm"
 type Npm struct {
 	spec          Spec
@@ -205,7 +268,7 @@ func New(spec interface{}) (*Npm, error) {
 // Validate run some validation on the Npm struct
 func (s *Spec) Validate() (err error) {
 	if len(s.Name) == 0 {
-		logrus.Errorf("npm package name not defined")
+		log.Errorf("npm package name not defined")
 		return errors.New("npm package name not defined")
 	}
 	return nil
@@ -289,20 +352,39 @@ func (n *Npm) getVersions(ctx context.Context) (v string, versions []string, err
 	}
 
 	publishedVersions := []string{}
+	deprecatedVersions := []string{}
 	for _, value := range n.data.Versions {
+		if message, ok := value.Deprecated.(string); !n.spec.AllowDeprecatedVersion && ok && message != "" {
+			deprecatedVersions = append(deprecatedVersions, value.Version)
+			continue
+		}
 		publishedVersions = append(publishedVersions, value.Version)
+	}
+
+	// Keep fully deprecated packages resolvable even with the default filter.
+	if len(publishedVersions) == 0 {
+		publishedVersions = deprecatedVersions
+	} else if len(deprecatedVersions) > 0 {
+		log.Debugf("ignoring deprecated versions of the npm package %q: %v\n", n.spec.Name, deprecatedVersions)
 	}
 
 	// Discard the versions published outside of the age window, if any is defined.
 	versions = filterVersionsByAge(publishedVersions, n.data.Time, n.spec.Age)
 
+	// dated holds the published versions whose release date is known, when an age filter is defined
+	var dated []string
+	if !n.spec.Age.IsZero() {
+		dated = datedVersions(publishedVersions, n.data.Time)
+		sort.Strings(dated)
+	}
+
 	/*
-		The package does publish versions but the age filter discarded every one of them,
-		which reports a cooldown still running rather than a lookup failure, so callers are
-		expected to skip rather than to fail.
+		A registry reporting no release date for any version can't apply the age filter, which
+		discarded every version. Like a cooldown, it skips rather than fails, as the npm
+		autodiscovery sets a minimum age by default.
 	*/
-	if len(publishedVersions) > 0 && len(versions) == 0 {
-		return "", versions, fmt.Errorf("%w for the npm package %q", age.ErrNoVersionMatchingAge, n.spec.Name)
+	if !n.spec.Age.IsZero() && len(publishedVersions) > 0 && len(versions) == 0 && len(dated) == 0 {
+		return "", versions, fmt.Errorf("%w for the npm package %q: the registry reports no release date", age.ErrNoVersionMatchingAge, n.spec.Name)
 	}
 
 	if n.versionFilter.Kind == version.LATESTVERSIONKIND {
@@ -319,8 +401,22 @@ func (n *Npm) getVersions(ctx context.Context) (v string, versions []string, err
 	}
 
 	sort.Strings(versions)
-	n.foundVersion, err = n.versionFilter.Search(versions)
+	/*
+		Every version matching the filter may still be cooling down, which reports an age
+		hold rather than a lookup failure, so callers are expected to skip rather than to
+		fail. A filter matching no published version still fails.
+	*/
+	n.foundVersion, err = age.Search(&n.versionFilter, dated, versions)
 	if err != nil {
+		if errors.Is(err, age.ErrNoVersionMatchingAge) {
+			return "", versions, fmt.Errorf("%w for the npm package %q", err, n.spec.Name)
+		}
+
+		// While no version passes the age filter, a version the filter matches may only lack a
+		// release date, which the age filter can't check
+		if !n.spec.Age.IsZero() && len(versions) == 0 && age.MatchesUndated(&n.versionFilter, publishedVersions, dated) {
+			return "", versions, fmt.Errorf("%w for the npm package %q: the registry reports no release date for the versions matching %q", age.ErrNoVersionMatchingAge, n.spec.Name, n.versionFilter.Pattern)
+		}
 		return "", nil, err
 	}
 
@@ -350,7 +446,7 @@ func (n *Npm) getPackageData(ctx context.Context, packageName string) (Data, err
 
 	req, err := http.NewRequestWithContext(ctx, "GET", URL, nil)
 	if err != nil {
-		logrus.Errorf("something went wrong while getting npm api data %q\n", err)
+		log.Errorf("something went wrong while getting npm api data %q\n", err)
 	}
 
 	if registry.AuthToken != "" {
@@ -359,28 +455,28 @@ func (n *Npm) getPackageData(ctx context.Context, packageName string) (Data, err
 
 	res, err := n.webClient.Do(req)
 	if err != nil {
-		logrus.Errorf("something went wrong while getting npm api data %q\n", err)
+		log.Errorf("something went wrong while getting npm api data %q\n", err)
 		return Data{}, err
 	}
 
 	defer res.Body.Close()
 	if res.StatusCode >= 400 {
 		body, err := httputil.DumpResponse(res, false)
-		logrus.Errorf("something went wrong while getting npm api data %q\n", URL)
-		logrus.Errorf("Error %q\n", err)
-		logrus.Debugf("\n%v\n", string(body))
+		log.Errorf("something went wrong while getting npm api data %q\n", URL)
+		log.Errorf("Error %q\n", err)
+		log.Debugf("\n%v\n", string(body))
 		return Data{}, err
 	}
 
 	data, err := io.ReadAll(res.Body)
 	if err != nil {
-		logrus.Errorf("something went wrong while getting npm api data%q\n", err)
+		log.Errorf("something went wrong while getting npm api data%q\n", err)
 		return Data{}, err
 	}
 
 	err = json.Unmarshal(data, &d)
 	if err != nil {
-		logrus.Errorf("error unmarshalling json: %q", err)
+		log.Errorf("error unmarshalling json: %q", err)
 		return Data{}, err
 	}
 
@@ -422,7 +518,6 @@ func getOrderedVersions(data []byte) ([]string, error) {
 		// Read key
 		t, err := decoder.Token()
 		if err != nil {
-			fmt.Println("Error reading version key:", err)
 			return nil, err
 		}
 
@@ -456,11 +551,12 @@ func getOrderedVersions(data []byte) ([]string, error) {
 // to identify the resource without any sensitive information or context specific data.
 func (n *Npm) ReportConfig() interface{} {
 	return Spec{
-		Name:          n.spec.Name,
-		Version:       n.spec.Version,
-		URL:           redact.URL(n.spec.URL),
-		VersionFilter: n.spec.VersionFilter,
-		NpmrcPath:     n.spec.NpmrcPath,
-		Age:           n.spec.Age,
+		Name:                   n.spec.Name,
+		Version:                n.spec.Version,
+		URL:                    redact.URL(n.spec.URL),
+		VersionFilter:          n.spec.VersionFilter,
+		AllowDeprecatedVersion: n.spec.AllowDeprecatedVersion,
+		NpmrcPath:              n.spec.NpmrcPath,
+		Age:                    n.spec.Age,
 	}
 }

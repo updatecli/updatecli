@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/git/sign"
 
 	"github.com/go-git/go-git/v5"
@@ -30,6 +30,14 @@ const (
 	ErrNoBranchFound = "no branch found"
 	// ErrNoGitTagFound is the error message when no tag is found
 	ErrNoGitTagFound = "no tag found"
+)
+
+var (
+	// pulledBranches holds the "<repository path>\x00<branch>" keys Checkout already pulled.
+	pulledBranches sync.Map
+	// fetchedBaseBranches holds the "<repository path>\x00<branch>" keys of the base branches
+	// Checkout already fetched, or tried to, during this execution.
+	fetchedBaseBranches sync.Map
 )
 
 type GitHandler interface {
@@ -92,7 +100,7 @@ If the remote working branch doesn't exist then it means that local changes are 
 returns true if both the remote and local reference are similar.
 */
 func (g GoGit) IsLocalBranchSyncedWithRemote(baseBranch, workingBranch, username, password, workingDir string) (bool, error) {
-	logrus.Debugln("Checking if local changes have been done that should be published")
+	log.Debugln("Checking if local changes have been done that should be published")
 
 	auth := transportHttp.BasicAuth{
 		Username: username, // anything excepted an empty string
@@ -112,7 +120,7 @@ func (g GoGit) IsLocalBranchSyncedWithRemote(baseBranch, workingBranch, username
 
 	workingBranchFound, err := isLocalBranchExist(workingBranch, workingDir)
 	if err != nil {
-		logrus.Errorln(err)
+		log.Errorln(err)
 		return false, fmt.Errorf("is working branch exist? %w", err)
 	}
 
@@ -203,7 +211,7 @@ func (g GoGit) IsLocalBranchSyncedWithRemote(baseBranch, workingBranch, username
 
 // IsRemoteBranchExist checks if a remote branch exists.
 func (g GoGit) IsRemoteBranchExist(branch, username, password, workingDir string) (bool, error) {
-	logrus.Debugf("Checking if remote branch %q exists", branch)
+	log.Debugf("Checking if remote branch %q exists", branch)
 
 	auth := transportHttp.BasicAuth{
 		Username: username, // anything except an empty string
@@ -300,7 +308,7 @@ func (g GoGit) IsSimilarBranch(a, b, workingDir string) (bool, error) {
 	}
 
 	if refA.Hash().String() == refB.Hash().String() {
-		logrus.Debugf("no changes detected between branches %q and %q",
+		log.Debugf("no changes detected between branches %q and %q",
 			a, b)
 		return true, nil
 	}
@@ -385,10 +393,10 @@ func (g GoGit) IsCommitExist(workingDir, commit string) (bool, error) {
 
 // Add run `git add`.
 func (g GoGit) Add(files []string, workingDir string) error {
-	logrus.Debugf("stage: git-add\n\n")
+	log.Debugf("stage: git-add\n\n")
 
 	for _, file := range files {
-		logrus.Debugf("adding file: %q\n", file)
+		log.Debugf("adding file: %q\n", file)
 
 		// Strip working directory from file path if it's provided as an absolute path
 		if filepath.IsAbs(file) {
@@ -396,7 +404,7 @@ func (g GoGit) Add(files []string, workingDir string) error {
 			if err != nil {
 				return fmt.Errorf("failed to convert absolute file path %q to relative path: %w", file, err)
 			}
-			logrus.Debugf("absolute file path detected: %q converted to relative path %q\n", file, relativeFilePath)
+			log.Debugf("absolute file path detected: %q converted to relative path %q\n", file, relativeFilePath)
 			file = relativeFilePath
 		}
 
@@ -418,9 +426,6 @@ func (g GoGit) Add(files []string, workingDir string) error {
 	return nil
 }
 
-// pulledBranches holds the "<repository path>\x00<branch>" keys Checkout already pulled.
-var pulledBranches sync.Map
-
 // Checkout create and then uses a temporary git branch.
 func (g *GoGit) Checkout(username, password, basedBranch, newBranch, gitRepositoryPath string, forceReset bool, depth *int) error {
 	return g.checkout(username, password, basedBranch, newBranch, gitRepositoryPath, forceReset, depth, true)
@@ -429,7 +434,7 @@ func (g *GoGit) Checkout(username, password, basedBranch, newBranch, gitReposito
 // checkout implements Checkout. When the new branch doesn't exist locally and fetchMissingBranch
 // is true, it first tries to fetch it from the remote.
 func (g *GoGit) checkout(username, password, basedBranch, newBranch, gitRepositoryPath string, forceReset bool, depth *int, fetchMissingBranch bool) error {
-	logrus.Debugf("checkout git branch %q, based on %q",
+	log.Debugf("checkout git branch %q, based on %q",
 		newBranch,
 		basedBranch)
 
@@ -447,6 +452,11 @@ func (g *GoGit) checkout(username, password, basedBranch, newBranch, gitReposito
 		Username: username, // anything except an empty string
 		Password: password,
 	}
+
+	// Checkout runs before every resource of the repository, but the branch only changes
+	// during an execution through Updatecli's own pushes and API commits, which update
+	// the local branch themselves, so it's pulled once.
+	pulledKey := gitRepositoryPath + "\x00" + newBranch
 
 	// Checkout source branch without creating it yet
 	// If newBranch already exist, use it
@@ -476,14 +486,20 @@ func (g *GoGit) checkout(username, password, basedBranch, newBranch, gitReposito
 			switch {
 			case fetchErr != nil:
 				// Don't fail, a regular clone doesn't need the remote here either.
-				logrus.Warningf("failed fetching new branch %q from the remote, continuing without it: %s", newBranch, fetchErr)
+				log.Warningf("failed fetching new branch %q from the remote, continuing without it: %s", newBranch, fetchErr)
 			case fetched:
-				logrus.Debugf("new branch %q already exists on the remote, using it", newBranch)
+				log.Debugf("new branch %q already exists on the remote, using it", newBranch)
+				// It was just fetched, there is nothing to pull.
+				pulledBranches.Store(pulledKey, true)
 				return g.checkout(username, password, basedBranch, newBranch, gitRepositoryPath, forceReset, depth, false)
 			}
 		}
 
-		logrus.Debugf("new branch %q doesn't exist, creating it from branch %q", newBranch, basedBranch)
+		log.Debugf("new branch %q doesn't exist, creating it from branch %q", newBranch, basedBranch)
+
+		if err := fetchBaseBranch(repository, &auth, basedBranch, gitRepositoryPath, depth); err != nil {
+			return err
+		}
 
 		// First we need to checkout the based branch
 		err = worktree.Checkout(&git.CheckoutOptions{
@@ -507,7 +523,9 @@ func (g *GoGit) checkout(username, password, basedBranch, newBranch, gitReposito
 			return fmt.Errorf("checking out branch %q - %s", newBranch, err)
 		}
 
-		logrus.Debugf("branch %q successfully created", newBranch)
+		log.Debugf("branch %q successfully created", newBranch)
+		// It doesn't exist on the remote, there is nothing to pull.
+		pulledBranches.Store(pulledKey, true)
 
 	case nil:
 		// Means that a local branch named remoteBranch already exist
@@ -531,29 +549,32 @@ func (g *GoGit) checkout(username, password, basedBranch, newBranch, gitReposito
 			pullOptions.Auth = &auth
 		}
 
-		// Checkout runs before every resource of the repository, but the branch only changes
-		// during an execution through Updatecli's own pushes and API commits, which update
-		// the local branch themselves, so it's pulled once.
-		pulledKey := gitRepositoryPath + "\x00" + newBranch
 		if _, pulled := pulledBranches.Load(pulledKey); pulled {
 			err = git.NoErrAlreadyUpToDate
 		} else {
-			err = worktree.Pull(&pullOptions)
+			err = pullCheckedOutBranch(repository, worktree, &pullOptions, newBranch)
 		}
 		if b.String() != "" {
-			logrus.Debugln(b.String())
+			log.Debugln(b.String())
 		}
 		b.Reset()
 		if err != nil &&
 			err != git.ErrNonFastForwardUpdate &&
 			err != git.NoErrAlreadyUpToDate {
-			logrus.Debugln(err)
+			log.Debugln(err)
 			return err
 		}
 		pulledBranches.Store(pulledKey, true)
 
 		if forceReset {
-			logrus.Debugf("Checking if branch %q diverged from %q:", newBranch, basedBranch)
+			// The base branch was pulled above if it's the checked out branch.
+			if newBranch != basedBranch {
+				if err := fetchBaseBranch(repository, &auth, basedBranch, gitRepositoryPath, depth); err != nil {
+					return err
+				}
+			}
+
+			log.Debugf("Checking if branch %q diverged from %q:", newBranch, basedBranch)
 			// If the newBranch diverged from the basedBranch, we need to reset it
 			resetBranch, err := resetNewBranchToBaseBranch(
 				plumbing.NewBranchReferenceName(newBranch),
@@ -565,9 +586,9 @@ func (g *GoGit) checkout(username, password, basedBranch, newBranch, gitReposito
 				return err
 			}
 			if resetBranch {
-				logrus.Debugf("\tbranch %q reset to %q", newBranch, basedBranch)
+				log.Debugf("\tbranch %q reset to %q", newBranch, basedBranch)
 			} else {
-				logrus.Debugf("\tall good,branch %q is ahead of %q", newBranch, basedBranch)
+				log.Debugf("\tall good,branch %q is ahead of %q", newBranch, basedBranch)
 			}
 		}
 
@@ -578,6 +599,69 @@ func (g *GoGit) checkout(username, password, basedBranch, newBranch, gitReposito
 	return nil
 }
 
+// pullCheckedOutBranch pulls the checked out branch from the remote.
+//
+// Without a reference name, a pull resolves the remote HEAD, which is the default branch of the
+// remote. A single branch clone doesn't fetch the default branch if it isn't the configured one,
+// so the pull would fail to find its latest commit. Single branch clones therefore pull the
+// branch itself, temporarily added to the fetched references, like Pull does.
+// Regular clones keep pulling the remote HEAD.
+func pullCheckedOutBranch(repository *git.Repository, worktree *git.Worktree, pullOptions *git.PullOptions, branch string) error {
+	singleBranch, err := isSingleBranchClone(repository)
+	if err != nil {
+		return err
+	}
+
+	if !singleBranch {
+		return worktree.Pull(pullOptions)
+	}
+
+	restore, err := trackBranch(repository, branch)
+	if err != nil {
+		return err
+	}
+	defer restore()
+
+	// go-git fetches the references configured on the remote, which now include the branch,
+	// then resolves this reference name among them.
+	pullOptions.ReferenceName = plumbing.NewBranchReferenceName(branch)
+
+	err = worktree.Pull(pullOptions)
+	if errors.Is(err, git.NoMatchingRefSpecError{}) {
+		// A fetched reference doesn't exist on the remote and go-git aborts the whole fetch.
+		// This is usually the branch, which was never pushed, so there is nothing to pull.
+		// It can also be the configured branch of the clone if it was deleted from the remote.
+		log.Warningf("a reference to fetch for branch %q doesn't exist on the remote, nothing to pull: %s", branch, err)
+		return git.NoErrAlreadyUpToDate
+	}
+	return err
+}
+
+// isSingleBranchClone reports whether the origin remote only fetches specific branches,
+// as configured by a clone done with "singleBranch", instead of every branch.
+//
+// It's detected from the repository configuration rather than from the scm configuration, so it
+// also matches a repository cloned by a previous execution.
+func isSingleBranchClone(repository *git.Repository) (bool, error) {
+	cfg, err := repository.Config()
+	if err != nil {
+		return false, fmt.Errorf("getting repository configuration: %w", err)
+	}
+
+	remote, ok := cfg.Remotes[DefaultRemoteReferenceName]
+	if !ok {
+		return false, nil
+	}
+
+	for _, refSpec := range remote.Fetch {
+		if refSpec.IsWildcard() {
+			return false, nil
+		}
+	}
+
+	return len(remote.Fetch) > 0, nil
+}
+
 func (g *GoGit) IsForceReset() bool {
 	// If ForceReset is set to true, it means that the branch has been reset
 	// to the latest commit of the based branch.
@@ -586,7 +670,7 @@ func (g *GoGit) IsForceReset() bool {
 
 // Commit run `git commit`.
 func (g GoGit) Commit(user, email, message, workingDir string, signingKey string, passphrase string) error {
-	logrus.Debugf("stage: git-commit\n\n")
+	log.Debugf("stage: git-commit\n\n")
 
 	r, err := git.PlainOpen(workingDir)
 	if err != nil {
@@ -615,7 +699,7 @@ func (g GoGit) Commit(user, email, message, workingDir string, signingKey string
 		},
 	}
 
-	logrus.Debugf("status: %q\n", status)
+	log.Debugf("status: %q\n", status)
 
 	if len(signingKey) > 0 {
 		key, err := sign.GetCommitSignKey(signingKey, passphrase)
@@ -633,7 +717,76 @@ func (g GoGit) Commit(user, email, message, workingDir string, signingKey string
 	if err != nil {
 		return fmt.Errorf("getting commit object: %w", err)
 	}
-	logrus.Debugf("git commit object:\n%s\n", obj)
+	log.Debugf("git commit object:\n%s\n", obj)
+
+	return nil
+}
+
+// updateSingleBranchClone updates the configured branch of an existing single branch clone,
+// which may have been made for another branch of the repository, by a previous pipeline or execution.
+//
+// The branch is fetched into the local one, as the refs/heads/* fetch done for regular clones does.
+// If it's checked out, the worktree is reset to it. Otherwise, such as when a previous execution left
+// a working branch checked out, Checkout later creates or resets the working branch from it.
+func updateSingleBranchClone(repository *git.Repository, worktree *git.Worktree, auth *transportHttp.BasicAuth, branch string, depth *int) error {
+	branchRef := plumbing.NewBranchReferenceName(branch)
+
+	fetched, err := fetchBranch(repository, auth, branch, branchRef.String(), depth)
+	if err != nil {
+		return err
+	}
+	if !fetched {
+		return fmt.Errorf("branch %q not found on the remote", branch)
+	}
+
+	head, err := repository.Head()
+	if err != nil {
+		return fmt.Errorf("getting HEAD: %w", err)
+	}
+	if head.Name() != branchRef {
+		return nil
+	}
+
+	ref, err := repository.Reference(branchRef, true)
+	if err != nil {
+		return fmt.Errorf("getting branch %q: %w", branch, err)
+	}
+
+	return worktree.Reset(&git.ResetOptions{
+		Commit: ref.Hash(),
+		Mode:   git.HardReset,
+	})
+}
+
+// fetchBaseBranch updates the local base branch of a single branch clone from the remote, once per
+// execution, as the refs/heads/* fetch done by Clone does for regular clones.
+//
+// A clone is shared by every pipeline using the repository, whatever their base branch, but Clone
+// only runs once per execution, for one of them. A single branch clone doesn't have the base branch
+// of the others, or has the one left by a previous execution.
+func fetchBaseBranch(repository *git.Repository, auth *transportHttp.BasicAuth, branch, gitRepositoryPath string, depth *int) error {
+	// Only try once per execution, whatever the outcome, as Checkout runs before every resource.
+	if _, tried := fetchedBaseBranches.LoadOrStore(gitRepositoryPath+"\x00"+branch, true); tried {
+		return nil
+	}
+
+	singleBranch, err := isSingleBranchClone(repository)
+	if err != nil {
+		return err
+	}
+	if !singleBranch {
+		return nil
+	}
+
+	// Don't fail, a regular clone doesn't need the remote here either: the local base branch is used
+	// if there is one, and Checkout fails if there isn't.
+	fetched, err := fetchBranch(repository, auth, branch, plumbing.NewBranchReferenceName(branch).String(), depth)
+	switch {
+	case err != nil:
+		log.Warningf("failed fetching base branch %q from the remote, using the local one: %s", branch, err)
+	case !fetched:
+		log.Warningf("base branch %q not found on the remote, using the local one", branch)
+	}
 
 	return nil
 }
@@ -679,13 +832,13 @@ func (g GoGit) Clone(username, password, URL, workingDir string, withSubmodules 
 	repo, err := git.PlainClone(workingDir, false, &cloneOptions)
 
 	if b.String() != "" {
-		logrus.Debugln(b.String())
+		log.Debugln(b.String())
 	}
 	b.Reset()
 
 	if err == git.ErrRepositoryAlreadyExists {
 
-		logrus.Debugf("repository already exists, trying to pull changes")
+		log.Debugf("repository already exists, trying to pull changes")
 		b.Reset()
 
 		repo, err = git.PlainOpen(workingDir)
@@ -704,26 +857,30 @@ func (g GoGit) Clone(username, password, URL, workingDir string, withSubmodules 
 		}
 		b.WriteString(status.String())
 
-		pullOptions := git.PullOptions{
-			Force:    true,
-			Progress: &b,
-		}
-
-		if depth != nil {
-			if *depth < 0 {
-				return fmt.Errorf("invalid depth value: %d, depth should be a positive integer", *depth)
+		if singleBranch && branch != "" {
+			err = updateSingleBranchClone(repo, w, &auth, branch, depth)
+		} else {
+			pullOptions := git.PullOptions{
+				Force:    true,
+				Progress: &b,
 			}
-			pullOptions.Depth = *depth
-		}
 
-		if !isAuthEmpty(&auth) {
-			pullOptions.Auth = &auth
-		}
+			if depth != nil {
+				if *depth < 0 {
+					return fmt.Errorf("invalid depth value: %d, depth should be a positive integer", *depth)
+				}
+				pullOptions.Depth = *depth
+			}
 
-		err = w.Pull(&pullOptions)
+			if !isAuthEmpty(&auth) {
+				pullOptions.Auth = &auth
+			}
+
+			err = w.Pull(&pullOptions)
+		}
 
 		if b.String() != "" {
-			logrus.Debugln(b.String())
+			log.Debugln(b.String())
 		}
 		b.Reset()
 
@@ -750,6 +907,10 @@ func (g GoGit) Clone(username, password, URL, workingDir string, withSubmodules 
 	// cloning/fetching the configured branch and can be very expensive on repositories with a
 	// large number of refs.
 	if singleBranch {
+		if branch != "" {
+			// The configured branch was just cloned or updated, Checkout doesn't need to fetch it again.
+			fetchedBaseBranches.Store(workingDir+"\x00"+branch, true)
+		}
 		return nil
 	}
 
@@ -758,7 +919,7 @@ func (g GoGit) Clone(username, password, URL, workingDir string, withSubmodules 
 		return fmt.Errorf("listing remotes: %w", err)
 	}
 
-	logrus.Debugf("Fetching remote branches for resetting local ones")
+	log.Debugf("Fetching remote branches for resetting local ones")
 
 	for _, r := range remotes {
 
@@ -784,7 +945,7 @@ func (g GoGit) Clone(username, password, URL, workingDir string, withSubmodules 
 		err := r.Fetch(&fetchOptions)
 
 		if b.String() != "" {
-			logrus.Debugln(b.String())
+			log.Debugln(b.String())
 		}
 		b.Reset()
 
@@ -802,7 +963,7 @@ func (g GoGit) Clone(username, password, URL, workingDir string, withSubmodules 
 // The function returns a boolean to indicate if the push needed a force push or not.
 // and an error if something went wrong.
 func (g GoGit) Push(username string, password string, workingDir string, force bool) (bool, error) {
-	logrus.Debugf("stage: git-push\n\n")
+	log.Debugf("stage: git-push\n\n")
 
 	auth := transportHttp.BasicAuth{
 		Username: username, // anything excepted an empty string
@@ -851,7 +1012,7 @@ func (g GoGit) Push(username string, password string, workingDir string, force b
 	// Only push one branch at a time
 	err = r.Push(&pushOptions)
 	if b.String() != "" {
-		logrus.Debugln(b.String())
+		log.Debugln(b.String())
 	}
 	b.Reset()
 
@@ -880,7 +1041,7 @@ func (g GoGit) Push(username string, password string, workingDir string, force b
 		err = r.Push(&pushOptions)
 
 		if b.String() != "" {
-			logrus.Debugln(b.String())
+			log.Debugln(b.String())
 		}
 		b.Reset()
 
@@ -890,8 +1051,8 @@ func (g GoGit) Push(username string, password string, workingDir string, force b
 		return true, nil
 	}
 
-	logrus.Errorf("%s", git.ErrNonFastForwardUpdate.Error())
-	logrus.Errorf("push: %s", err)
+	log.Errorf("%s", git.ErrNonFastForwardUpdate.Error())
+	log.Errorf("push: %s", err)
 
 	return false, err
 }
@@ -934,7 +1095,7 @@ func (g GoGit) TagHashes(workingDir string) (hashes []string, err error) {
 		hashes = append(hashes, ref.Hash)
 	}
 
-	logrus.Debugf("got tags: %v", hashes)
+	log.Debugf("got tags: %v", hashes)
 
 	if len(hashes) == 0 {
 		return hashes, fmt.Errorf("%s", ErrNoGitTagFound)
@@ -955,7 +1116,7 @@ func (g GoGit) Tags(workingDir string) (names []string, err error) {
 		names = append(names, ref.Name)
 	}
 
-	logrus.Debugf("got tags: %v", names)
+	log.Debugf("got tags: %v", names)
 
 	if len(names) == 0 {
 		return names, fmt.Errorf("%s", ErrNoGitTagFound)
@@ -1078,7 +1239,7 @@ func (g GoGit) PushTag(tag string, username string, password string, workingDir 
 		return fmt.Errorf("opening %q git directory: %w", workingDir, err)
 	}
 
-	logrus.Debugf("Pushing git Tag: %q", tag)
+	log.Debugf("Pushing git Tag: %q", tag)
 
 	// By default don't force push
 	refspec := config.RefSpec("refs/tags/" + tag + ":refs/tags/" + tag)
@@ -1100,12 +1261,12 @@ func (g GoGit) PushTag(tag string, username string, password string, workingDir 
 
 	err = r.Push(po)
 
-	logrus.Debugln(b.String())
+	log.Debugln(b.String())
 	b.Reset()
 
 	if err != nil {
 		if err == git.NoErrAlreadyUpToDate {
-			logrus.Infof("%q remote was up to date, no push done", DefaultRemoteReferenceName)
+			log.Infof("%q remote was up to date, no push done", DefaultRemoteReferenceName)
 			return nil
 		}
 		return fmt.Errorf("push to remote %q: %s", DefaultRemoteReferenceName, err)
@@ -1118,7 +1279,8 @@ func (g GoGit) PushTag(tag string, username string, password string, workingDir 
 func (g GoGit) RemoteURLs(workingDir string) (map[string]string, error) {
 	remoteList := make(map[string]string)
 
-	gitRepository, err := git.PlainOpenWithOptions(workingDir, &git.PlainOpenOptions{DetectDotGit: true})
+	// The common directory holds the config, and so the remotes, of a linked worktree.
+	gitRepository, err := git.PlainOpenWithOptions(workingDir, &git.PlainOpenOptions{DetectDotGit: true, EnableDotGitCommonDir: true})
 	if err != nil {
 		return remoteList, fmt.Errorf("opening %q git directory: %w", workingDir, err)
 	}
@@ -1129,6 +1291,10 @@ func (g GoGit) RemoteURLs(workingDir string) (map[string]string, error) {
 	}
 
 	for _, r := range list {
+		// A remote section can lack a url, such as one only holding a fetch refspec.
+		if len(r.Config().URLs) == 0 {
+			continue
+		}
 		remoteList[r.Config().Name] = r.Config().URLs[0]
 	}
 
@@ -1213,7 +1379,7 @@ func trackBranch(repository *git.Repository, branch string) (restore func(), err
 	return func() {
 		remote.Fetch = original
 		if err := repository.SetConfig(cfg); err != nil {
-			logrus.Debugf("failed restoring the fetched references of remote %q: %s", DefaultRemoteReferenceName, err)
+			log.Debugf("failed restoring the fetched references of remote %q: %s", DefaultRemoteReferenceName, err)
 		}
 	}, nil
 }
@@ -1230,7 +1396,7 @@ func (g GoGit) Pull(username, password, gitRepositoryPath, branch string, single
 		return fmt.Errorf("get branch head: %s", err)
 	}
 
-	logrus.Debugf("Pulling git branch %q", ref.Name())
+	log.Debugf("Pulling git branch %q", ref.Name())
 
 	worktree, err := repository.Worktree()
 	if err != nil {
@@ -1279,7 +1445,7 @@ func (g GoGit) Pull(username, password, gitRepositoryPath, branch string, single
 
 	err = worktree.Pull(&pullOptions)
 	if b.String() != "" {
-		logrus.Debugln(b.String())
+		log.Debugln(b.String())
 	}
 
 	if err != nil &&
@@ -1293,7 +1459,7 @@ func (g GoGit) Pull(username, password, gitRepositoryPath, branch string, single
 		return fmt.Errorf("get branch head: %s", err)
 	}
 
-	logrus.Debugf("branch %q is now at %s", ref.Name(), ref.Hash())
+	log.Debugf("branch %q is now at %s", ref.Name(), ref.Hash())
 
 	return nil
 }

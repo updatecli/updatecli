@@ -11,8 +11,10 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
+
 	"github.com/Masterminds/semver/v3"
-	"github.com/sirupsen/logrus"
 )
 
 const (
@@ -35,22 +37,16 @@ func searchPackageJsonFiles(rootDir string) ([]string, error) {
 
 	foundFiles := []string{}
 
-	logrus.Debugf("Looking for package.json files in %q", rootDir)
+	log.Debugf("Looking for package.json files in %q", rootDir)
 
-	// To do switch to WalkDir which is more efficient, introduced in 1.16
-	err := filepath.Walk(rootDir, func(path string, info fs.FileInfo, err error) error {
-		if err != nil {
-			fmt.Printf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
-			return err
-		}
-
+	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
 		// Updatecli should ignore all package.json from the directory named "node_modules"
 		// as they are automatically installed by npm
-		if info.IsDir() && info.Name() == "node_modules" {
+		if d.IsDir() && d.Name() == "node_modules" {
 			return filepath.SkipDir
 		}
 
-		if info.Name() == PackageJsonFile {
+		if d.Name() == PackageJsonFile {
 			foundFiles = append(foundFiles, path)
 		}
 
@@ -84,7 +80,7 @@ func isVersionConstraintSupported(packageName, packageVersion string) bool {
 
 	for _, uriPrefix := range uriPrefixes {
 		if strings.HasPrefix(packageVersion, uriPrefix) {
-			logrus.Debugf("Ignoring dependency %q. Updating uri type %q is not supported at this time. Feel free to reach out to suggest an update scenario", packageName, uriPrefix)
+			log.Debugf("Ignoring dependency %q. Updating uri type %q is not supported at this time. Feel free to reach out to suggest an update scenario", packageName, uriPrefix)
 			return false
 		}
 	}
@@ -93,21 +89,21 @@ func isVersionConstraintSupported(packageName, packageVersion string) bool {
 	// https://docs.npmjs.com/cli/v6/configuring-npm/package-json#local-paths
 	for _, localPath := range []string{"../", "./", "~/", "/"} {
 		if strings.HasPrefix(packageVersion, localPath) {
-			logrus.Debugf("Ignoring dependency %q. Updating local path is not supported at this time. Feel free to reach out to suggest an update scenario", packageName)
+			log.Debugf("Ignoring dependency %q. Updating local path is not supported at this time. Feel free to reach out to suggest an update scenario", packageName)
 			return false
 		}
 	}
 
 	if packageVersion == "" || packageVersion == latestVersionIdentifier || packageVersion == "*" {
-		logrus.Debugf("Ignoring dependency %q. It contains a version constraint %q handled by NPM", packageName, packageVersion)
-		logrus.Debugln("You probably want to adopt a better versioning strategy")
+		log.Debugf("Ignoring dependency %q. It contains a version constraint %q handled by NPM", packageName, packageVersion)
+		log.Debugln("You probably want to adopt a better versioning strategy")
 		return true
 	}
 
 	_, err := semver.NewConstraint(packageVersion)
 	if err != nil {
-		logrus.Debugln(err)
-		logrus.Debugf("Semantic versioning constraint %q not supported for package %q", packageVersion, packageName)
+		log.Debugln(err)
+		log.Debugf("Semantic versioning constraint %q not supported for package %q", packageVersion, packageName)
 		return false
 	}
 
@@ -121,8 +117,8 @@ func isVersionConstraintSpecified(packageName, packageVersion string) bool {
 	// version set to an empty string is equivalent to *
 
 	if packageVersion == "" || packageVersion == latestVersionIdentifier || packageVersion == "*" {
-		logrus.Debugf("Ignoring dependency %q. It contains a version constraint %q handled by NPM", packageName, packageVersion)
-		logrus.Debugln("You probably want to adopt a better versioning strategy")
+		log.Debugf("Ignoring dependency %q. It contains a version constraint %q handled by NPM", packageName, packageVersion)
+		log.Debugln("You probably want to adopt a better versioning strategy")
 		return true
 	}
 
@@ -137,7 +133,7 @@ func isVersionConstraintSpecified(packageName, packageVersion string) bool {
 	// https://docs.npmjs.com/cli/v6/configuring-npm/package-json#git-urls-as-dependencies
 	for _, uriPrefix := range []string{"https://", "http://", "ftp://", "file://"} {
 		if strings.HasPrefix(packageVersion, uriPrefix) {
-			logrus.Debugf("Ignoring dependency %q. Updating URL is not supported at this time. Feel free to reach out to suggest an update scenario", packageName)
+			log.Debugf("Ignoring dependency %q. Updating URL is not supported at this time. Feel free to reach out to suggest an update scenario", packageName)
 			return true
 		}
 	}
@@ -146,7 +142,7 @@ func isVersionConstraintSpecified(packageName, packageVersion string) bool {
 	// https://docs.npmjs.com/cli/v6/configuring-npm/package-json#git-urls-as-dependencies
 	for _, gitPrefix := range []string{"git://", "git+ssh://", "git+https://", "git+file://"} {
 		if strings.HasPrefix(packageVersion, gitPrefix) {
-			logrus.Debugf("Ignoring dependency %q. Updating Git URL is not supported at this time. Feel free to reach out to suggest an update scenario", packageName)
+			log.Debugf("Ignoring dependency %q. Updating Git URL is not supported at this time. Feel free to reach out to suggest an update scenario", packageName)
 			return true
 		}
 	}
@@ -155,15 +151,15 @@ func isVersionConstraintSpecified(packageName, packageVersion string) bool {
 	// https://docs.npmjs.com/cli/v6/configuring-npm/package-json#local-paths
 	for _, localPath := range []string{"../", "./", "~/", "/"} {
 		if strings.HasPrefix(packageVersion, localPath) {
-			logrus.Debugf("Ignoring dependency %q. Updating local path is not supported at this time. Feel free to reach out to suggest an update scenario", packageName)
+			log.Debugf("Ignoring dependency %q. Updating local path is not supported at this time. Feel free to reach out to suggest an update scenario", packageName)
 			return true
 		}
 	}
 
 	_, err := semver.StrictNewVersion(packageVersion)
 	if err != nil {
-		logrus.Debugln(err)
-		logrus.Debugf("None strict semantic version detected %s for package %q", packageVersion, packageName)
+		log.Debugln(err)
+		log.Debugf("None strict semantic version detected %s for package %q", packageVersion, packageName)
 		return true
 	}
 
@@ -187,19 +183,19 @@ func isNpmSupportYarnUpdate() bool {
 
 	err := cmd.Run()
 	if err != nil {
-		logrus.Debugf("failed while running npm command - %s", stderr.String())
+		log.Debugf("failed while running npm command - %s", stderr.String())
 		return false
 	}
 
 	currentVersion, err := semver.NewVersion(strings.TrimSuffix(stdout.String(), "\n"))
 	if err != nil {
-		logrus.Debugf("failed verifying current npm version - %s\n%s", err, stdout.String())
+		log.Debugf("failed verifying current npm version - %s\n%s", err, stdout.String())
 		return false
 	}
 
 	c, err := semver.NewConstraint(">= 8.0.0")
 	if err != nil {
-		logrus.Debugln(err)
+		log.Debugln(err)
 	}
 
 	return c.Check(currentVersion)
@@ -222,24 +218,41 @@ func isLockFileDetected(lockfile string) bool {
 	return err == nil
 }
 
-func getTargetCommand(cmd, dependencyName string) string {
+// isExactVersion reports whether a package.json dependency version pins a single version.
+// Only a strict semantic version counts, any other notation is left to the package manager.
+func isExactVersion(version string) bool {
+	_, err := semver.StrictNewVersion(version)
+	return err == nil
+}
+
+// getTargetCommand returns the command updating the lock file of a dependency to the source version.
+// An exact dependency version must stay exact, as package managers otherwise save the new version
+// with their default range prefix, such as "^", which loosens the dependency.
+func getTargetCommand(cmd, dependencyName string, exact bool) string {
 	dryRunVariable := "$DRY_RUN"
 	if runtime.GOOS == "windows" {
 		dryRunVariable = "$env:DRY_RUN"
 	}
 
+	npmExactFlag := ""
+	yarnExactFlag := ""
+	if exact {
+		npmExactFlag = " --save-exact"
+		yarnExactFlag = " --exact"
+	}
+
 	switch cmd {
 	case npmIdentifier:
-		return fmt.Sprintf("npm install --package-lock-only --dry-run=%s %s@{{ source %q }}", dryRunVariable, dependencyName, npmIdentifier)
+		return fmt.Sprintf("npm install --package-lock-only%s --dry-run=%s %s@{{ source %q }}", npmExactFlag, dryRunVariable, dependencyName, npmIdentifier)
 	case "yarn":
 		if isNpmSupportYarnUpdate() {
-			return fmt.Sprintf("npm install --package-lock-only --dry-run=%s %s@{{ source %q }}", dryRunVariable, dependencyName, npmIdentifier)
+			return fmt.Sprintf("npm install --package-lock-only%s --dry-run=%s %s@{{ source %q }}", npmExactFlag, dryRunVariable, dependencyName, npmIdentifier)
 		}
-		logrus.Infof("In the current state, yarn package update do not support dry-run mode")
-		return fmt.Sprintf("yarn add --mode update-lockfile %s@{{ source %q }}", dependencyName, npmIdentifier)
+		log.Infof("In the current state, yarn package update do not support dry-run mode")
+		return fmt.Sprintf("yarn add --mode update-lockfile%s %s@{{ source %q }}", yarnExactFlag, dependencyName, npmIdentifier)
 	case "pnpm":
-		logrus.Infof("In the current state, pnpm package update does not support dry-run mode")
-		return fmt.Sprintf("pnpm add --lockfile-only %s@{{ source %q }}", dependencyName, npmIdentifier)
+		log.Infof("In the current state, pnpm package update does not support dry-run mode")
+		return fmt.Sprintf("pnpm add --lockfile-only%s %s@{{ source %q }}", npmExactFlag, dependencyName, npmIdentifier)
 	}
 
 	return "false"

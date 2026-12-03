@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/drone/go-scm/scm"
 	"github.com/go-viper/mapstructure/v2"
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
+	giteaChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitea"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/gitea/client"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
@@ -215,76 +215,42 @@ func New(spec interface{}) (*Gitea, error) {
 // SearchReleases retrieves the release tags from a remote gitea repository,
 // keeping only the ones published inside the provided age window.
 func (g *Gitea) SearchReleases(ctx context.Context, releaseAge age.Spec) ([]string, error) {
-
-	results := []string{}
-	// Tracks whether the repository publishes releases at all, so that a running
-	// cooldown isn't reported as a repository without any release.
-	foundRelease := false
-	page := 0
-	for {
-		// Timeout api query after 30sec
-		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		releases, resp, err := g.client.Releases.List(
-			ctx,
-			strings.Join([]string{g.spec.Owner, g.spec.Repository}, "/"),
-			scm.ReleaseListOptions{
-				Page:   page,
-				Size:   30,
-				Open:   true,
-				Closed: true,
-			},
-		)
-
-		if err != nil {
-			return nil, err
-		}
-
-		if resp.Status > 400 {
-			logrus.Debugf("Gitea Api Response:\n%+v", resp)
-		}
-
-		for i := len(releases) - 1; i >= 0; i-- {
-			if releases[i].Draft {
-				continue
-			}
-			foundRelease = true
-			date := releaseDate(releases[i])
-			if !releaseAge.Matches(date) {
-				logrus.Debugf("ignoring release %q, dated %s, as outside of the age window", releases[i].Tag, date)
-				continue
-			}
-			results = append(results, releases[i].Tag)
-		}
-
-		if page >= resp.Page.Last {
-			break
-		}
-		page++
-
-	}
-
-	/*
-		The repository does publish releases but the age filter discarded every one of
-		them, which means the release we would have returned is still cooling down.
-		That's not a lookup failure, so the sentinel lets the caller skip rather than
-		fail.
-	*/
-	if foundRelease && len(results) == 0 {
-		return nil, fmt.Errorf("%w for the Gitea releases of %s/%s", age.ErrNoVersionMatchingAge, g.spec.Owner, g.spec.Repository)
-	}
-
-	return results, nil
+	results, _, err := g.searchReleases(ctx, releaseAge)
+	return results, err
 }
 
-// releaseDate returns the date at which a release became public.
-// Gitea leaves the publication date empty for releases created without one, so the
-// creation date is used as a fallback.
-func releaseDate(r *scm.Release) time.Time {
-	if !r.Published.IsZero() {
-		return r.Published
+// searchReleases returns both the release tags published inside the age window and every
+// published release tag, so that callers can tell a release still cooling down from a
+// version filter matching no release.
+func (g *Gitea) searchReleases(ctx context.Context, releaseAge age.Spec) ([]string, []string, error) {
+	releases, err := g.listReleases(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
-	return r.Created
+
+	results := []string{}
+	published := []string{}
+	// The API returns newest first. Reverse all pages together so version filters
+	// receive the oldest releases first.
+	for i := len(releases) - 1; i >= 0; i-- {
+		if releases[i].Draft {
+			continue
+		}
+		published = append(published, releases[i].Tag)
+		date := giteaChangelog.ReleaseDate(releases[i])
+		if !releaseAge.Matches(date) {
+			log.Debugf("ignoring release %q, dated %s, as outside of the age window", releases[i].Tag, date)
+			continue
+		}
+		results = append(results, releases[i].Tag)
+	}
+
+	return results, published, nil
+}
+
+// listReleases retrieves release metadata without applying source filters.
+func (g *Gitea) listReleases(ctx context.Context) ([]*scm.Release, error) {
+	return giteaChangelog.ListReleases(ctx, g.client, g.spec.Owner, g.spec.Repository)
 }
 
 func (s Spec) Validate() error {
@@ -294,7 +260,7 @@ func (s Spec) Validate() error {
 	err := s.Spec.Validate()
 
 	if err != nil {
-		logrus.Errorln(err)
+		log.Errorln(err)
 		gotError = true
 	}
 
@@ -309,12 +275,12 @@ func (s Spec) Validate() error {
 	}
 
 	if err := s.Age.Validate(); err != nil {
-		logrus.Errorln(err)
+		log.Errorln(err)
 		gotError = true
 	}
 
 	if len(missingParameters) > 0 {
-		logrus.Errorf("missing parameter(s) [%s]", strings.Join(missingParameters, ","))
+		log.Errorf("missing parameter(s) [%s]", strings.Join(missingParameters, ","))
 	}
 
 	if gotError {

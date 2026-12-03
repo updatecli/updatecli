@@ -12,9 +12,11 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
+
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
-	goyaml "go.yaml.in/yaml/v3"
+	goyaml "go.yaml.in/yaml/v4"
 )
 
 var (
@@ -68,21 +70,16 @@ type imageInfo struct {
 func searchWorkflowFiles(rootDir string, filePatterns []string) ([]string, error) {
 	workflowFiles := []string{}
 
-	logrus.Debugf("Looking for Woodpecker workflow file(s) in %q", rootDir)
+	log.Debugf("Looking for Woodpecker workflow file(s) in %q", rootDir)
 
-	err := filepath.WalkDir(rootDir, func(filePath string, d fs.DirEntry, err error) error {
-		if err != nil {
-			fmt.Printf("prevent panic by handling failure accessing a path %q: %v\n", filePath, err)
-			return err
-		}
-
+	err := fswalk.WalkDir(rootDir, func(filePath string, d fs.DirEntry) error {
 		if d.IsDir() {
 			return nil
 		}
 
 		relPath, err := filepath.Rel(rootDir, filePath)
 		if err != nil {
-			logrus.Errorln(err)
+			log.Errorln(err)
 			return nil
 		}
 
@@ -90,7 +87,7 @@ func searchWorkflowFiles(rootDir string, filePatterns []string) ([]string, error
 			// Handle patterns with directory separators
 			match, err := filepath.Match(pattern, relPath)
 			if err != nil {
-				logrus.Errorln(err)
+				log.Errorln(err)
 				continue
 			}
 			if match {
@@ -101,7 +98,7 @@ func searchWorkflowFiles(rootDir string, filePatterns []string) ([]string, error
 			// Also try matching just the filename for simple patterns
 			match, err = filepath.Match(pattern, d.Name())
 			if err != nil {
-				logrus.Errorln(err)
+				log.Errorln(err)
 				continue
 			}
 			if match {
@@ -141,7 +138,7 @@ func searchWorkflowFiles(rootDir string, filePatterns []string) ([]string, error
 		}
 	}
 
-	logrus.Debugf("%d potential Woodpecker workflow file(s) found", len(result))
+	log.Debugf("%d potential Woodpecker workflow file(s) found", len(result))
 
 	return result, nil
 }
@@ -233,6 +230,14 @@ func getImagesFromWorkflow(workflow *Workflow) []imageInfo {
 	return images
 }
 
+// targetSourceID returns the ID of the source whose value the target writes after the image name.
+func targetSourceID(sourceID string, digest bool) string {
+	if digest {
+		return sourceID + "-digest"
+	}
+	return sourceID
+}
+
 // discoverWorkflowImageManifests generates Updatecli manifests for Woodpecker workflow files
 func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 	var manifests [][]byte
@@ -251,9 +256,9 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 
 	for _, foundWorkflowFile := range foundWorkflowFiles {
 		relativeWorkflowFile, err := filepath.Rel(w.rootDir, foundWorkflowFile)
-		logrus.Debugf("parsing file %q", foundWorkflowFile)
+		log.Debugf("parsing file %q", foundWorkflowFile)
 		if err != nil {
-			logrus.Debugln(err)
+			log.Debugln(err)
 			continue
 		}
 
@@ -262,7 +267,7 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 
 		workflow, err := loadWorkflow(foundWorkflowFile)
 		if err != nil {
-			logrus.Debugf("loading Woodpecker workflow from %q: %s", foundWorkflowFile, err)
+			log.Debugf("loading Woodpecker workflow from %q: %s", foundWorkflowFile, err)
 			continue
 		}
 
@@ -288,7 +293,7 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 				until a better solution, we don't handle docker image digests without tags.
 			*/
 			if imageDigest != "" && imageTag == "" {
-				logrus.Debugf("docker digest without specified tag is not supported at the moment for %q", img.Image)
+				log.Debugf("docker digest without specified tag is not supported at the moment for %q", img.Image)
 				continue
 			}
 
@@ -299,7 +304,7 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 					relativeWorkflowFile,
 					img.Image,
 				) {
-					logrus.Debugf("Ignoring Woodpecker workflow file %q from %q, as matching ignore rule(s)\n",
+					log.Debugf("Ignoring Woodpecker workflow file %q from %q, as matching ignore rule(s)\n",
 						basename,
 						dirname)
 					continue
@@ -313,14 +318,18 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 					relativeWorkflowFile,
 					img.Image,
 				) {
-					logrus.Debugf("Ignoring Woodpecker workflow file %q from %q, as not matching only rule(s)\n",
+					log.Debugf("Ignoring Woodpecker workflow file %q from %q, as not matching only rule(s)\n",
 						basename,
 						dirname)
 					continue
 				}
 			}
 
-			sourceSpec := dockerimage.NewDockerImageSpecFromImage(imageName, imageTag, w.spec.Auths)
+			// New versions are looked up under the upstream name, while the target keeps
+			// the image name written in the file.
+			sourceImageName := w.spec.RegistryMappings.Resolve(imageName)
+
+			sourceSpec := dockerimage.NewDockerImageSpecFromImage(sourceImageName, imageTag, w.spec.Auths)
 
 			versionFilterKind := w.versionFilter.Kind
 			versionFilterPattern := w.versionFilter.Pattern
@@ -342,19 +351,22 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 				registryToken = sourceSpec.Token
 			}
 
-			// If a versionfilter is specified in the manifest then we want to be sure that it takes precedence
+			// If a versionfilter is specified in the manifest then we want to be sure that it takes precedence.
+			// The tag filter derived from the current tag is kept, so that the image variant such as "alpine"
+			// doesn't change: the autodiscovery spec has no tag filter to override it.
 			if !w.spec.VersionFilter.IsZero() {
 				versionFilterKind = w.versionFilter.Kind
 				versionFilterPattern, err = w.versionFilter.GreaterThanPattern(imageTag)
 				versionFilterRegex = w.versionFilter.Regex
-				tagFilter = ""
 				if err != nil {
-					logrus.Debugf("building version filter pattern: %s", err)
-					if sourceSpec != nil {
-						sourceSpec.VersionFilter.Pattern = "*"
-					}
+					log.Debugf("building version filter pattern: %s", err)
+					versionFilterPattern = "*"
 				}
 			}
+
+			// A mirror may not serve a version found upstream yet, or may serve it under
+			// another digest, so the target only runs once the mirror has what it writes.
+			mirrorCredential, _ := dockerimage.RegistryCredentials(imageName, w.spec.Auths)
 
 			var tmpl *template.Template
 			if w.digest && sourceSpec != nil {
@@ -373,49 +385,61 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 					return nil, err
 				}
 			} else {
-				logrus.Infoln("No source spec detected")
+				log.Infoln("No source spec detected")
 				return nil, nil
 			}
 
 			params := struct {
-				ActionID             string
-				ImageName            string
-				ImageTag             string
-				SourceID             string
-				RegistryUsername     string
-				RegistryPassword     string
-				RegistryToken        string
-				TargetID             string
-				TargetFile           string
-				TargetKey            string
-				TargetPrefix         string
-				TagFilter            string
-				VersionFilterKind    string
-				VersionFilterPattern string
-				VersionFilterRegex   string
-				ScmID                string
+				ActionID                string
+				ImageName               string
+				SourceImageName         string
+				ImageTag                string
+				SourceID                string
+				RegistryUsername        string
+				RegistryPassword        string
+				RegistryToken           string
+				TargetID                string
+				TargetFile              string
+				TargetKey               string
+				TargetPrefix            string
+				TagFilter               string
+				VersionFilterKind       string
+				VersionFilterPattern    string
+				VersionFilterRegex      string
+				ScmID                   string
+				MirrorCondition         bool
+				MirrorConditionSourceID string
+				MirrorUsername          string
+				MirrorPassword          string
+				MirrorToken             string
 			}{
-				ActionID:             w.actionID,
-				ImageName:            imageName,
-				ImageTag:             imageTag,
-				SourceID:             img.Name,
-				RegistryUsername:     registryUsername,
-				RegistryPassword:     registryPassword,
-				RegistryToken:        registryToken,
-				TargetID:             img.Name,
-				TargetFile:           relativeWorkflowFile,
-				TargetKey:            img.Key,
-				TargetPrefix:         imageName + ":",
-				TagFilter:            tagFilter,
-				VersionFilterKind:    versionFilterKind,
-				VersionFilterPattern: versionFilterPattern,
-				VersionFilterRegex:   versionFilterRegex,
-				ScmID:                w.scmID,
+				ActionID:                w.actionID,
+				ImageName:               imageName,
+				SourceImageName:         sourceImageName,
+				ImageTag:                imageTag,
+				SourceID:                img.Name,
+				RegistryUsername:        registryUsername,
+				RegistryPassword:        registryPassword,
+				RegistryToken:           registryToken,
+				TargetID:                img.Name,
+				TargetFile:              relativeWorkflowFile,
+				TargetKey:               img.Key,
+				TargetPrefix:            imageName + ":",
+				TagFilter:               tagFilter,
+				VersionFilterKind:       versionFilterKind,
+				VersionFilterPattern:    versionFilterPattern,
+				VersionFilterRegex:      versionFilterRegex,
+				ScmID:                   w.scmID,
+				MirrorCondition:         sourceImageName != imageName,
+				MirrorConditionSourceID: targetSourceID(img.Name, w.digest),
+				MirrorUsername:          mirrorCredential.Username,
+				MirrorPassword:          mirrorCredential.Password,
+				MirrorToken:             mirrorCredential.Token,
 			}
 
 			manifest := bytes.Buffer{}
 			if err := tmpl.Execute(&manifest, params); err != nil {
-				logrus.Debugln(err)
+				log.Debugln(err)
 				continue
 			}
 

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
 )
 
@@ -45,12 +45,12 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 
 	for _, foundValueFile := range foundValuesFiles {
 
-		logrus.Debugf("parsing file %q", foundValueFile)
+		log.Debugf("parsing file %q", foundValueFile)
 
 		relativeFoundValueFile, err := filepath.Rel(h.rootDir, foundValueFile)
 		if err != nil {
 			// Jump to the next Helm chart if current failed
-			logrus.Errorln(err)
+			log.Errorln(err)
 			continue
 		}
 
@@ -93,7 +93,7 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 			}
 
 			if tag == "" {
-				logrus.Debugf("No tag set for image %q using 'latest' as default", repository)
+				log.Debugf("No tag set for image %q using 'latest' as default", repository)
 				tag = "latest"
 			}
 
@@ -157,7 +157,7 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 			// Test if the ignore rule based on path is respected
 			if len(h.spec.Ignore) > 0 {
 				if h.spec.Ignore.isMatchingRules(h.rootDir, chartRelativeMetadataPath, "", "", imageName, imageTag) {
-					logrus.Debugf("Ignoring container version update from file %q, as matching ignore rule(s)\n", relativeFoundValueFile)
+					log.Debugf("Ignoring container version update from file %q, as matching ignore rule(s)\n", relativeFoundValueFile)
 					continue
 				}
 			}
@@ -165,13 +165,18 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 			// Test if the only rule based on path is respected
 			if len(h.spec.Only) > 0 {
 				if !h.spec.Only.isMatchingRules(h.rootDir, chartRelativeMetadataPath, "", "", imageName, imageTag) {
-					logrus.Debugf("Ignoring container version update from %q, as not matching only rule(s)\n", relativeFoundValueFile)
+					log.Debugf("Ignoring container version update from %q, as not matching only rule(s)\n", relativeFoundValueFile)
 					continue
 				}
 			}
 
+			// New versions are looked up under the upstream name, while the target keeps
+			// the image name written in the values file. When registry and repository
+			// are separate keys, the mapping applies to the image name made of both.
+			sourceImageName := h.spec.RegistryMappings.Resolve(imageName)
+
 			// Try to be smart by detecting the best versionfilter
-			sourceSpec := dockerimage.NewDockerImageSpecFromImage(imageName, imageTag, h.spec.Auths)
+			sourceSpec := dockerimage.NewDockerImageSpecFromImage(sourceImageName, imageTag, h.spec.Auths)
 
 			versionFilterKind := h.versionFilter.Kind
 			versionFilterPattern := h.versionFilter.Pattern
@@ -187,27 +192,33 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 				versionFilterPattern = sourceSpec.VersionFilter.Pattern
 				versionFilterRegex = sourceSpec.VersionFilter.Regex
 				tagFilter = sourceSpec.TagFilter
-				imageName = sourceSpec.Image
-				imageTag = sourceSpec.Tag
 
 				registryPassword = sourceSpec.Password
 				registryUsername = sourceSpec.Username
 				registryToken = sourceSpec.Token
 			}
 
-			// If a versionfilter is specified in the manifest then we want to be sure that it takes precedence
+			// If a versionfilter is specified in the manifest then we want to be sure that it takes precedence.
+			// The tag filter derived from the current tag is kept, so that the image variant such as "alpine"
+			// doesn't change: the autodiscovery spec has no tag filter to override it.
 			if !h.spec.VersionFilter.IsZero() {
 				versionFilterKind = h.versionFilter.Kind
 				versionFilterPattern, err = h.versionFilter.GreaterThanPattern(image.tag)
 				versionFilterRegex = h.versionFilter.Regex
-				tagFilter = ""
 				if err != nil {
-					logrus.Debugf("building version filter pattern: %s", err)
-					if sourceSpec != nil {
-						sourceSpec.VersionFilter.Pattern = "*"
-					}
+					log.Debugf("building version filter pattern: %s", err)
+					versionFilterPattern = "*"
 				}
 			}
+
+			// A mirror may not serve a version found upstream yet, or may serve it under
+			// another digest, so the target only runs once the mirror has what it writes.
+			mirrorCondition := sourceImageName != imageName
+			mirrorConditionSourceID := "image"
+			if h.digest {
+				mirrorConditionSourceID = "image-digest"
+			}
+			mirrorCredential, _ := dockerimage.RegistryCredentials(imageName, h.spec.Auths)
 
 			var tmpl *template.Template
 			if h.digest && sourceSpec != nil {
@@ -226,7 +237,7 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 					return nil, err
 				}
 			} else {
-				logrus.Infoln("No source spec detected")
+				log.Infoln("No source spec detected")
 				return nil, nil
 			}
 
@@ -260,6 +271,11 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 				TargetChartVersionIncrement string
 				File                        string
 				ScmID                       string
+				MirrorCondition             bool
+				MirrorConditionSourceID     string
+				MirrorUsername              string
+				MirrorPassword              string
+				MirrorToken                 string
 			}{
 				ActionID:                    h.actionID,
 				ImageName:                   imageName,
@@ -277,7 +293,7 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 				SourceVersionFilterKind:     versionFilterKind,
 				SourceVersionFilterPattern:  versionFilterPattern,
 				SourceVersionFilterRegex:    versionFilterRegex,
-				SourceImageName:             imageName,
+				SourceImageName:             sourceImageName,
 				SourceTagFilter:             tagFilter,
 				RegistryUsername:            registryUsername,
 				RegistryPassword:            registryPassword,
@@ -290,6 +306,11 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 				TargetFile:                  filepath.Base(foundValueFile),
 				File:                        relativeFoundValueFile,
 				ScmID:                       h.scmID,
+				MirrorCondition:             mirrorCondition,
+				MirrorConditionSourceID:     mirrorConditionSourceID,
+				MirrorUsername:              mirrorCredential.Username,
+				MirrorPassword:              mirrorCredential.Password,
+				MirrorToken:                 mirrorCredential.Token,
 			}
 
 			manifest := bytes.Buffer{}

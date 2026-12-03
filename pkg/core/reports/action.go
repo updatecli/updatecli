@@ -3,13 +3,13 @@ package reports
 import (
 	"bytes"
 	"encoding/xml"
-	"fmt"
 	"sort"
 	"strings"
 	"text/template"
 
+	"github.com/updatecli/updatecli/pkg/core/log"
+
 	"github.com/Masterminds/semver/v3"
-	"github.com/sirupsen/logrus"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/ci"
 )
 
@@ -31,6 +31,8 @@ type Action struct {
 	Link string `xml:"link,omitempty" json:"actionUrl,omitempty"`
 	// CreatedLabels is the list of SCM labels that were created because they didn't already exist
 	CreatedLabels []string `xml:"-" json:"createdLabels,omitempty"`
+	// DryRun is true when the action was not published because Updatecli ran without pushing changes
+	DryRun bool `xml:"-" json:"-"`
 }
 
 // ActionTargetChangelog is a struct used to store a target changelog
@@ -54,7 +56,7 @@ func (a *Action) String() string {
 	a.sort()
 	output, err := xml.MarshalIndent(a, "", "    ")
 	if err != nil {
-		fmt.Printf("error: %v\n", err)
+		log.Errorf("%v", err)
 	}
 
 	return string(output[:])
@@ -148,7 +150,7 @@ func (a Action) ToActionsString() string {
 			},
 		}, "", "    ")
 	if err != nil {
-		logrus.Errorf("error: %v\n", err)
+		log.Errorf("error: %v\n", err)
 	}
 
 	return string(output[:])
@@ -160,13 +162,13 @@ func (a Action) ToActionsMarkdownString() string {
 
 	tmpl, err := template.New("actions").Parse(markdownReportTemplate)
 	if err != nil {
-		logrus.Errorf("error: %v\n", err)
+		log.Errorf("error: %v\n", err)
 	}
 
 	manifest := bytes.Buffer{}
 	if err := tmpl.Execute(&manifest, a); err != nil {
-		logrus.Debugln(err)
-		logrus.Errorf("error: %v\n", err)
+		log.Debugln(err)
+		log.Errorf("error: %v\n", err)
 	}
 	return manifest.String()
 }
@@ -175,7 +177,7 @@ func (a Action) ToActionsMarkdownString() string {
 func (a *Action) UpdatePipelineURL() {
 	detectedCi, err := ci.New()
 	if err != nil {
-		logrus.Debugf("No CI pipeline detected (%s)\n", err)
+		log.Debugf("No CI pipeline detected (%s)\n", err)
 	}
 
 	if detectedCi == nil {

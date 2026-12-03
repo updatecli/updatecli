@@ -8,7 +8,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/sirupsen/logrus"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
 )
 
@@ -32,6 +32,7 @@ type dockerComposeService struct {
 
 type dockercomposeServicesList []dockerComposeService
 
+//nolint:funlen // Let's refactor this function later on
 func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 	var manifests [][]byte
 
@@ -49,10 +50,10 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 
 	for _, foundDockerComposefile := range foundDockerComposeFiles {
 		relativeFoundDockerComposeFile, err := filepath.Rel(d.rootDir, foundDockerComposefile)
-		logrus.Debugf("parsing file %q", foundDockerComposefile)
+		log.Debugf("parsing file %q", foundDockerComposefile)
 		if err != nil {
 			// Let's try the next one if it fails
-			logrus.Debugln(err)
+			log.Debugln(err)
 			continue
 		}
 
@@ -62,7 +63,7 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 		// Retrieve chart dependencies for each chart
 		svcList, err := getDockerComposeSpecFromFile(foundDockerComposefile)
 		if err != nil {
-			logrus.Debugln(err)
+			log.Debugln(err)
 			continue
 		}
 
@@ -75,7 +76,7 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 			if svc.Spec.Image == "" {
 				continue
 			} else if (strings.Contains(svc.Spec.Image, "${")) && (strings.Contains(svc.Spec.Image, "}")) {
-				logrus.Debugf("Skipping image %q as it contains environment variable, which is not supported at the moment", svc.Spec.Image)
+				log.Debugf("Skipping image %q as it contains environment variable, which is not supported at the moment", svc.Spec.Image)
 				continue
 			}
 
@@ -91,7 +92,7 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 				until a better solution, we don't handle docker image digest
 			*/
 			if imageDigest != "" && imageTag == "" {
-				logrus.Debugf("docker digest without specified tag is not supported at the moment for %q", svc.Spec.Image)
+				log.Debugf("docker digest without specified tag is not supported at the moment for %q", svc.Spec.Image)
 				continue
 			}
 
@@ -106,7 +107,7 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 					svc.Spec.Image,
 					arch) {
 
-					logrus.Debugf("Ignoring Docker Compose file %q from %q, as not matching ignore rule(s)\n",
+					log.Debugf("Ignoring Docker Compose file %q from %q, as not matching ignore rule(s)\n",
 						basename,
 						dirname)
 					continue
@@ -122,14 +123,18 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 					svc.Spec.Image,
 					arch) {
 
-					logrus.Debugf("Ignoring Docker Compose file %q from %q, as not matching only rule(s)\n",
+					log.Debugf("Ignoring Docker Compose file %q from %q, as not matching only rule(s)\n",
 						basename,
 						dirname)
 					continue
 				}
 			}
 
-			sourceSpec := dockerimage.NewDockerImageSpecFromImage(imageName, imageTag, d.spec.Auths)
+			// New versions are looked up under the upstream name, while the target keeps
+			// the image name written in the file.
+			sourceImageName := d.spec.RegistryMappings.Resolve(imageName)
+
+			sourceSpec := dockerimage.NewDockerImageSpecFromImage(sourceImageName, imageTag, d.spec.Auths)
 
 			versionFilterKind := d.versionFilter.Kind
 			versionFilterPattern := d.versionFilter.Pattern
@@ -153,14 +158,15 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 				registryToken = sourceSpec.Token
 			}
 
-			// If a versionfilter is specified in the manifest then we want to be sure that it takes precedence
+			// If a versionfilter is specified in the manifest then we want to be sure that it takes precedence.
+			// The tag filter derived from the current tag is kept, so that the image variant such as "alpine"
+			// doesn't change: the autodiscovery spec has no tag filter to override it.
 			if !d.spec.VersionFilter.IsZero() {
 				versionFilterKind = d.versionFilter.Kind
 				versionFilterPattern, err = d.versionFilter.GreaterThanPattern(imageTag)
 				versionFilterRegex = d.versionFilter.Regex
-				tagFilter = ""
 				if err != nil {
-					logrus.Debugf("building version filter pattern: %s", err)
+					log.Debugf("building version filter pattern: %s", err)
 					versionFilterPattern = "*"
 				}
 			}
@@ -168,6 +174,15 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 			if arch != "" {
 				architecture = arch
 			}
+
+			// A mirror may not serve a version found upstream yet, or may serve it under
+			// another digest, so the target only runs once the mirror has what it writes.
+			mirrorCondition := sourceImageName != imageName
+			mirrorConditionSourceID := svc.Name
+			if d.digest {
+				mirrorConditionSourceID = svc.Name + "-digest"
+			}
+			mirrorCredential, _ := dockerimage.RegistryCredentials(imageName, d.spec.Auths)
 
 			var tmpl *template.Template
 			if d.digest && sourceSpec != nil {
@@ -186,51 +201,63 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 					return nil, err
 				}
 			} else {
-				logrus.Infoln("No source spec detected")
+				log.Infoln("No source spec detected")
 				continue
 			}
 
 			params := struct {
-				ActionID             string
-				ImageName            string
-				ImageTag             string
-				ImageArchitecture    string
-				SourceID             string
-				RegistryUsername     string
-				RegistryPassword     string
-				RegistryToken        string
-				TargetID             string
-				TargetFile           string
-				TargetKey            string
-				TargetPrefix         string
-				TagFilter            string
-				VersionFilterKind    string
-				VersionFilterPattern string
-				VersionFilterRegex   string
-				ScmID                string
+				ActionID                string
+				ImageName               string
+				SourceImageName         string
+				ImageTag                string
+				ImageArchitecture       string
+				SourceID                string
+				RegistryUsername        string
+				RegistryPassword        string
+				RegistryToken           string
+				TargetID                string
+				TargetFile              string
+				TargetKey               string
+				TargetPrefix            string
+				TagFilter               string
+				VersionFilterKind       string
+				VersionFilterPattern    string
+				VersionFilterRegex      string
+				ScmID                   string
+				MirrorCondition         bool
+				MirrorConditionSourceID string
+				MirrorUsername          string
+				MirrorPassword          string
+				MirrorToken             string
 			}{
-				ActionID:             d.actionID,
-				ImageName:            imageName,
-				ImageTag:             imageTag,
-				ImageArchitecture:    architecture,
-				RegistryUsername:     registryUsername,
-				RegistryPassword:     registryPassword,
-				RegistryToken:        registryToken,
-				SourceID:             svc.Name,
-				TargetID:             svc.Name,
-				TargetFile:           relativeFoundDockerComposeFile,
-				TargetKey:            fmt.Sprintf("$.services.%s.image", svc.Name),
-				TargetPrefix:         imageName + ":",
-				TagFilter:            tagFilter,
-				VersionFilterKind:    versionFilterKind,
-				VersionFilterPattern: versionFilterPattern,
-				VersionFilterRegex:   versionFilterRegex,
-				ScmID:                d.scmID,
+				ActionID:                d.actionID,
+				ImageName:               imageName,
+				SourceImageName:         sourceImageName,
+				ImageTag:                imageTag,
+				ImageArchitecture:       architecture,
+				RegistryUsername:        registryUsername,
+				RegistryPassword:        registryPassword,
+				RegistryToken:           registryToken,
+				SourceID:                svc.Name,
+				TargetID:                svc.Name,
+				TargetFile:              relativeFoundDockerComposeFile,
+				TargetKey:               fmt.Sprintf("$.services.%s.image", svc.Name),
+				TargetPrefix:            imageName + ":",
+				TagFilter:               tagFilter,
+				VersionFilterKind:       versionFilterKind,
+				VersionFilterPattern:    versionFilterPattern,
+				VersionFilterRegex:      versionFilterRegex,
+				ScmID:                   d.scmID,
+				MirrorCondition:         mirrorCondition,
+				MirrorConditionSourceID: mirrorConditionSourceID,
+				MirrorUsername:          mirrorCredential.Username,
+				MirrorPassword:          mirrorCredential.Password,
+				MirrorToken:             mirrorCredential.Token,
 			}
 
 			manifest := bytes.Buffer{}
 			if err := tmpl.Execute(&manifest, params); err != nil {
-				logrus.Debugln(err)
+				log.Debugln(err)
 				continue
 			}
 

@@ -803,7 +803,7 @@ func TestFile_TargetMultiples(t *testing.T) {
 			}
 
 			gotResultTarget := result.Target{}
-			gotErr := f.Target(context.Background(), tt.inputSourceValue, mockSCM, pathresolver.New(mockSCM, ""), tt.dryRun, &gotResultTarget)
+			gotErr := f.Target(context.Background(), tt.inputSourceValue, mockSCM, pathresolver.New(mockSCM, "", pathresolver.ManifestAssets{}), tt.dryRun, &gotResultTarget)
 
 			if tt.wantedErr {
 				assert.Error(t, gotErr)
@@ -978,7 +978,7 @@ func TestFile_TargetFromSCM(t *testing.T) {
 
 			gotResultTarget := result.Target{}
 
-			gotErr := f.Target(context.Background(), tt.inputSourceValue, tt.scm, pathresolver.New(tt.scm, ""), tt.dryRun, &gotResultTarget)
+			gotErr := f.Target(context.Background(), tt.inputSourceValue, tt.scm, pathresolver.New(tt.scm, "", pathresolver.ManifestAssets{}), tt.dryRun, &gotResultTarget)
 
 			if tt.wantedErr {
 				assert.Error(t, gotErr)
@@ -1123,4 +1123,20 @@ jdk_version = "11.0.12"`,
 				"Changed field should be %t", tt.wantedResult)
 		})
 	}
+}
+
+// TestFile_TargetSearchPatternIgnoresMissingFile covers spec.searchpattern matching
+// no file at all, which used to report every content as up to date because the
+// target counted zero unchanged files out of zero.
+func TestFile_TargetSearchPatternIgnoresMissingFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	f, err := New(Spec{Files: []string{".github/workflows/*"}, SearchPattern: true})
+	require.NoError(t, err)
+
+	gotResult := result.Target{}
+	require.NoError(t, f.Target(context.Background(), "v1", nil, pathresolver.Resolver{}, false, &gotResult))
+
+	assert.False(t, gotResult.Changed)
+	assert.Equal(t, result.SKIPPED, gotResult.Result)
 }
