@@ -21,6 +21,7 @@ sources:
         {{- if or (eq .SourceVersionFilterKind "regex/semver") (eq .SourceVersionFilterKind "regex/time") }}
         regex: '{{ .SourceVersionFilterRegex }}'
         {{- end }}
+{{- template "age" .SourceAge }}
 {{- if .WithRegistry }}
       registry:
         url: '{{ .RegistryURL }}'
