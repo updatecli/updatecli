@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/updatecli/updatecli/pkg/plugins/scms/stash"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/gitgeneric"
 )
 
@@ -30,6 +31,9 @@ type LocalCheckout struct {
 	Directory string
 	// remotes maps the repository key of each remote, see repositoryKey, to the remote name.
 	remotes map[string]string
+	// stashRemotes maps the same keys, reduced by stashKey, to the remote name. Only stash
+	// scms are compared with them.
+	stashRemotes map[string]string
 }
 
 // NewLocalCheckout reads the remotes of the git repository whose root is directory. It fails
@@ -48,10 +52,17 @@ func NewLocalCheckout(directory string, gitHandler gitgeneric.GitHandler) (*Loca
 	}
 
 	keys := map[string]string{}
+	stashKeys := map[string]string{}
 	for _, name := range names {
 		key := repositoryKey(remotes[name])
-		if _, found := keys[key]; key != "" && !found {
+		if key == "" {
+			continue
+		}
+		if _, found := keys[key]; !found {
 			keys[key] = name
+		}
+		if _, found := stashKeys[stashKey(key)]; !found {
+			stashKeys[stashKey(key)] = name
 		}
 	}
 
@@ -59,7 +70,7 @@ func NewLocalCheckout(directory string, gitHandler gitgeneric.GitHandler) (*Loca
 		return nil, fmt.Errorf("the git repository %q has no remote, so no scm can describe it", directory)
 	}
 
-	return &LocalCheckout{Directory: directory, remotes: keys}, nil
+	return &LocalCheckout{Directory: directory, remotes: keys, stashRemotes: stashKeys}, nil
 }
 
 // Match reports whether handler describes the repository of the local checkout, and through
@@ -72,6 +83,11 @@ func (l *LocalCheckout) Match(handler ScmHandler) (remote string, ok bool) {
 	key := repositoryKey(handler.GetURL())
 	if key == "" {
 		return "", false
+	}
+
+	if _, isStash := Unwrap(handler).(*stash.Stash); isStash {
+		remote, ok = l.stashRemotes[stashKey(key)]
+		return remote, ok
 	}
 
 	remote, ok = l.remotes[key]
@@ -225,13 +241,6 @@ func repositoryKey(rawURL string) string {
 
 	path = strings.Trim(strings.TrimSuffix(strings.TrimSuffix(path, "/"), ".git"), "/")
 
-	// Bitbucket Server, the stash scm, spells the same repository
-	// "host/<context path>/scm/project/repo" over https and "host:7999/project/repo" over ssh.
-	// A path of two segments, as on GitHub, never has this shape.
-	if segments := strings.Split(path, "/"); len(segments) >= 3 && segments[len(segments)-3] == "scm" {
-		path = strings.Join(segments[len(segments)-2:], "/")
-	}
-
 	// Azure DevOps spells the same repository "dev.azure.com/org/project/_git/repo" over https
 	// and "ssh.dev.azure.com:v3/org/project/repo" over ssh.
 	switch strings.ToLower(host) {
@@ -247,4 +256,17 @@ func repositoryKey(rawURL string) string {
 	}
 
 	return strings.ToLower(host + "/" + path)
+}
+
+// stashKey reduces the repository key of a Bitbucket Server repository to "host/project/repo".
+// Bitbucket Server spells the same repository "host/<context path>/scm/project/repo" over
+// https and "host:7999/project/repo" over ssh. It only applies to stash scms: on another host,
+// such as GitLab, a group named "scm" is part of the repository path.
+func stashKey(key string) string {
+	segments := strings.Split(key, "/")
+	if len(segments) >= 4 && segments[len(segments)-3] == "scm" {
+		return strings.Join([]string{segments[0], segments[len(segments)-2], segments[len(segments)-1]}, "/")
+	}
+
+	return key
 }

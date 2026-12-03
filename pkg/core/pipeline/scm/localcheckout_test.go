@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/updatecli/updatecli/pkg/plugins/scms/stash"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/gitgeneric"
 )
 
@@ -49,16 +50,47 @@ func TestRepositoryKey(t *testing.T) {
 		assert.Equal(t, "dev.azure.com/org/project/repo", repositoryKey(url), url)
 	}
 
+	assert.Equal(t, "gitlab.com/acme/scm/tools/repo", repositoryKey("git@gitlab.com:acme/scm/tools/repo.git"),
+		"a nested path keeps all its segments, even a group named scm")
+}
+
+func TestStashKey(t *testing.T) {
 	for _, url := range []string{
 		"https://bitbucket.example.com/scm/project/repo.git",
 		"https://bitbucket.example.com/bitbucket/scm/project/repo.git",
 		"ssh://git@bitbucket.example.com:7999/project/repo.git",
 	} {
-		assert.Equal(t, "bitbucket.example.com/project/repo", repositoryKey(url), url)
+		assert.Equal(t, "bitbucket.example.com/project/repo", stashKey(repositoryKey(url)), url)
 	}
+}
 
-	assert.Equal(t, "gitlab.com/group/subgroup/repo", repositoryKey("git@gitlab.com:group/subgroup/repo.git"),
-		"a nested path keeps all its segments")
+// TestLocalCheckoutMatchStash checks that a stash scm matches its ssh remote, while a group
+// named "scm" on another host never shortens the repository path.
+func TestLocalCheckoutMatchStash(t *testing.T) {
+	checkout, err := NewLocalCheckout("/repo", gitgeneric.MockGit{Remotes: map[string]string{
+		"origin": "ssh://git@bitbucket.example.com:7999/project/repo.git",
+		"gitlab": "https://gitlab.com/tools/repo.git",
+	}})
+	require.NoError(t, err)
+
+	bitbucket, err := stash.New(map[string]interface{}{
+		"url":        "https://bitbucket.example.com/bitbucket",
+		"owner":      "project",
+		"repository": "repo",
+		"token":      "token",
+	}, "pipeline-id")
+	require.NoError(t, err)
+
+	remote, ok := checkout.Match(bitbucket)
+	assert.True(t, ok, "the https url of a stash scm matches its ssh remote")
+	assert.Equal(t, "origin", remote)
+
+	remote, ok = checkout.Match(checkout.Wrap(bitbucket))
+	assert.True(t, ok, "once read from the local checkout too")
+	assert.Equal(t, "origin", remote)
+
+	_, ok = checkout.Match(urlScm{url: "https://gitlab.com/acme/scm/tools/repo.git"})
+	assert.False(t, ok, "a GitLab group named scm is another repository")
 }
 
 func TestNewLocalCheckout(t *testing.T) {
