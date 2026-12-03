@@ -16,6 +16,10 @@ var (
 	// checkout or a remote. A local checkout is only read, by updatecli diff.
 	ErrLocalCheckoutReadOnly = errors.New("the local checkout is read only")
 
+	// ErrLocalCheckoutRemoteUnknown is returned when asked about the remote state of a
+	// working branch: the local checkout never fetches it.
+	ErrLocalCheckoutRemoteUnknown = errors.New("the local checkout can't tell the state of the remote working branch")
+
 	_ ScmHandler = (*localCheckoutHandler)(nil)
 )
 
@@ -140,10 +144,11 @@ func (l *localCheckoutHandler) GetChangedFiles(_ string) ([]string, error) {
 	return nil, nil
 }
 
-// IsRemoteWorkingBranchExist reports that no working branch exists: the local checkout never
-// creates one.
+// IsRemoteWorkingBranchExist fails, as the answer is unknown: reporting the branch as absent
+// would let a later autodiscovery track run where updatecli apply would make it wait. The
+// engine treats a failed lookup as a pending update.
 func (l *localCheckoutHandler) IsRemoteWorkingBranchExist() (bool, error) {
-	return false, nil
+	return false, ErrLocalCheckoutRemoteUnknown
 }
 
 // IsRemoteBranchUpToDate fails: it is only needed before pushing.

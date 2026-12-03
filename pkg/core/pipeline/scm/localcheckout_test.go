@@ -110,9 +110,8 @@ func TestLocalCheckoutHandler(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, files, "every change in the local checkout belongs to its author")
 
-	exists, err := handler.IsRemoteWorkingBranchExist()
-	require.NoError(t, err)
-	assert.False(t, exists)
+	_, err = handler.IsRemoteWorkingBranchExist()
+	assert.ErrorIs(t, err, ErrLocalCheckoutRemoteUnknown, "the remote state is unknown, not absent")
 
 	cleaned, err := handler.CleanWorkingBranch()
 	require.NoError(t, err)
