@@ -1,12 +1,10 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/updatecli/updatecli/pkg/core/cmdoptions"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/gitgeneric"
@@ -14,16 +12,9 @@ import (
 
 const (
 	// localCheckoutUsage describes --local-checkout in the command help.
-	localCheckoutUsage = "[Experimental, requires --experimental] Every scm describing the git repository of the current directory, " +
+	localCheckoutUsage = "Every scm describing the git repository of the current directory, " +
 		"as one of its git remotes tells, reads its local checkout, uncommitted changes included, instead of a fresh clone. " +
-		"The branch is ignored. Other scms are cloned as usual. No report is published to Udash. " +
-		"Its behavior may change in any release"
-)
-
-var (
-	// errLocalCheckoutNeedsExperimental is returned when --local-checkout is used without
-	// --experimental.
-	errLocalCheckoutNeedsExperimental = errors.New("--local-checkout is experimental: add --experimental to use it")
+		"The branch is ignored. Other scms are cloned as usual. No report is published to Udash"
 )
 
 // addLocalCheckoutFlag registers the --local-checkout flag on a diff command. It is never
@@ -37,10 +28,6 @@ func addLocalCheckoutFlag(cmd *cobra.Command) {
 func applyLocalCheckoutFlag() error {
 	if !localCheckout {
 		return nil
-	}
-
-	if !cmdoptions.Experimental {
-		return errLocalCheckoutNeedsExperimental
 	}
 
 	workingDir, err := os.Getwd()

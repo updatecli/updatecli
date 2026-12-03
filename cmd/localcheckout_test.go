@@ -3,7 +3,6 @@ package cmd
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/go-git/go-git/v5"
@@ -11,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/updatecli/updatecli/pkg/core/cmdoptions"
 )
 
 func TestAddLocalCheckoutFlag(t *testing.T) {
@@ -21,7 +19,7 @@ func TestAddLocalCheckoutFlag(t *testing.T) {
 	flag := cmd.Flags().Lookup("local-checkout")
 	require.NotNil(t, flag)
 	assert.Equal(t, "false", flag.DefValue)
-	assert.True(t, strings.HasPrefix(flag.Usage, "[Experimental"), "the help marks the flag experimental")
+	assert.NotContains(t, flag.Usage, "Experimental")
 
 	for _, c := range []*cobra.Command{diffCmd, composeDiffCmd, pipelineDiffCmd} {
 		assert.NotNil(t, c.Flags().Lookup("local-checkout"), c.CommandPath())
@@ -32,10 +30,10 @@ func TestAddLocalCheckoutFlag(t *testing.T) {
 }
 
 func TestApplyLocalCheckoutFlag(t *testing.T) {
-	previousFlag, previousExperimental := localCheckout, cmdoptions.Experimental
+	previousFlag := localCheckout
 	previousCheckout, previousUdash := e.Options.Pipeline.LocalCheckout, e.Options.DisableUdashReport
 	t.Cleanup(func() {
-		localCheckout, cmdoptions.Experimental = previousFlag, previousExperimental
+		localCheckout = previousFlag
 		e.Options.Pipeline.LocalCheckout, e.Options.DisableUdashReport = previousCheckout, previousUdash
 	})
 
@@ -47,15 +45,11 @@ func TestApplyLocalCheckoutFlag(t *testing.T) {
 	e.Options.Pipeline.LocalCheckout = nil
 	e.Options.DisableUdashReport = false
 
-	localCheckout, cmdoptions.Experimental = false, false
+	localCheckout = false
 	require.NoError(t, applyLocalCheckoutFlag())
 	assert.Nil(t, e.Options.Pipeline.LocalCheckout, "without the flag, scms are cloned")
 
-	localCheckout, cmdoptions.Experimental = true, false
-	require.ErrorIs(t, applyLocalCheckoutFlag(), errLocalCheckoutNeedsExperimental)
-	assert.Nil(t, e.Options.Pipeline.LocalCheckout)
-
-	cmdoptions.Experimental = true
+	localCheckout = true
 
 	notARepository := filepath.Join(base, "plain")
 	require.NoError(t, os.Mkdir(notARepository, 0o750))
