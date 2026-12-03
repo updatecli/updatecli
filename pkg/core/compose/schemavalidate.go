@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 
@@ -8,7 +9,7 @@ import (
 	validator "github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/updatecli/updatecli/pkg/core/jsonschema"
 	"github.com/updatecli/updatecli/pkg/core/log"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // composeSchemaID identifies the compiled compose schema. It is never fetched, the
@@ -40,19 +41,30 @@ var getComposeSchema = sync.OnceValues(func() (*validator.Schema, error) {
 // when the schema disagrees.
 func validateSchema(filename string, content []byte) {
 
-	schema, err := getComposeSchema()
-	if err != nil {
-		log.Debugf("building the compose schema: %s", err)
-		return
-	}
-
 	var document interface{}
 	if err := yaml.Unmarshal(content, &document); err != nil {
 		// The caller fails on it already.
 		return
 	}
 
-	for _, problem := range jsonschema.Validate(schema, document) {
+	problems, err := schemaProblems(document)
+	if err != nil {
+		log.Debugf("%s", err)
+		return
+	}
+
+	for _, problem := range problems {
 		log.Warningf("%s %s", filename, problem.String())
 	}
+}
+
+// schemaProblems returns where a decoded compose file does not match the Updatecli schema.
+func schemaProblems(document interface{}) ([]jsonschema.Problem, error) {
+
+	schema, err := getComposeSchema()
+	if err != nil {
+		return nil, fmt.Errorf("building the compose schema: %w", err)
+	}
+
+	return jsonschema.Validate(schema, document), nil
 }

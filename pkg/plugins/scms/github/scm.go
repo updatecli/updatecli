@@ -271,10 +271,47 @@ func (g *Github) CreateCommit(ctx context.Context, workingDir string, commitMess
 		return "", err
 	}
 
-	if g.nativeGitHandler.IsForceReset() {
-		// Ensure that locally reset branch is pushed to remote branch
-		// before continuing with commit creation as that will otherwise
-		// be lost.
+	repositoryName := fmt.Sprintf("%s/%s", g.Spec.Owner, g.Spec.Repository)
+
+	fileChanges := &githubv4.FileChanges{Additions: &additions}
+	if len(deletions) > 0 {
+		fileChanges.Deletions = &deletions
+	}
+
+	if g.nativeGitHandler.IsForceReset() && !g.resetCommitted {
+		// The local branch was reset to the source branch. Pushing that reset
+		// before the commit would leave the remote working branch with no
+		// commits ahead of the source branch for a moment, and GitHub closes
+		// an open pull request in that state. So while the local branch is
+		// still the commit it was reset to, the commit is created on top of
+		// it first and the working branch is then moved to it in a single ref
+		// update. That commit came from the remote source branch, so it is on
+		// GitHub even if the source branch moved on since, and it is the
+		// snapshot the changed files were computed against.
+		resetOnly, err := g.nativeGitHandler.IsSimilarBranch(sourceBranch, workingBranch, workingDir)
+		if err != nil {
+			return "", err
+		}
+		if resetOnly {
+			localHead, err := g.nativeGitHandler.GetLatestCommitHash(workingDir)
+			if err != nil {
+				return "", err
+			}
+			repositoryID, _, _, err := g.queryRef(ctx, sourceBranch, 0)
+			if err != nil {
+				return "", err
+			}
+			log.Debugf("local branch %q was reset, creating the commit on top of %q", workingBranch, localHead)
+			oid, err := g.commitOnSourceBranch(ctx, repositoryID, localHead, workingBranch, repositoryName, commitMessage, fileChanges)
+			if err != nil {
+				return "", err
+			}
+			g.resetCommitted = true
+			return oid, nil
+		}
+
+		// A target committed on top of the reset. Push the local branch so
+		// those commits aren't lost.
 		log.Debugf("local branch %q was reset, pushing to remote to ensure correct state", workingBranch)
 		if _, err = g.Push(); err != nil {
 			return "", fmt.Errorf("failed to push branch %q before creating commit: %w", workingBranch, err)
@@ -300,34 +337,17 @@ func (g *Github) CreateCommit(ctx context.Context, workingDir string, commitMess
 		}
 	}
 
-	repositoryName := fmt.Sprintf("%s/%s", g.Spec.Owner, g.Spec.Repository)
-
-	fileChanges := &githubv4.FileChanges{Additions: &additions}
-	if len(deletions) > 0 {
-		fileChanges.Deletions = &deletions
-	}
-
 	log.Debugf("creating commit with %d addition(s) and %d deletion(s)", len(additions), len(deletions))
 
-	input := githubv4.CreateCommitOnBranchInput{
-		Branch: githubv4.CommittableBranch{
-			RepositoryNameWithOwner: githubv4.NewString(githubv4.String(repositoryName)),
-			BranchName:              githubv4.NewString(githubv4.String(fmt.Sprintf("refs/heads/%s", workingBranch))),
-		},
-		ExpectedHeadOid: githubv4.GitObjectID(headOid),
-		Message: githubv4.CommitMessage{
-			Headline: githubv4.String(commitMessage),
-		},
-		FileChanges: fileChanges,
-	}
+	input := commitOnBranchInput(repositoryName, workingBranch, headOid, commitMessage, fileChanges)
 
 	rateLimit, err := queryRateLimit(g.client, ctx)
 	log.Debugln(rateLimit)
 	if err != nil {
-		if strings.Contains(err.Error(), ErrAPIRateLimitExceeded) {
+		if client.IsRateLimitError(err) {
 			if retry < client.MaxRetry {
 				log.Warningf("GitHub API rate limit exceeded. Retrying... (%d/%d)", retry+1, client.MaxRetry)
-				rateLimit.Pause()
+				rateLimit.Pause(ctx)
 				return g.CreateCommit(ctx, workingDir, commitMessage, retry+1)
 			}
 			return "", errors.New(ErrAPIRateLimitExceededFinalAttempt)
@@ -400,6 +420,10 @@ func (g *Github) GetLatestCommitHash(ctx context.Context, workingBranch string) 
 // Checkout create and then uses a temporary git branch.
 func (g *Github) Checkout() error {
 	sourceBranch, workingBranch, _ := g.GetBranches()
+
+	// Checkout decides again whether the working branch must be reset, so a
+	// reset handled by an earlier commit no longer applies.
+	g.resetCommitted = false
 
 	accessToken, err := token.GetAccessToken(g.token)
 	if err != nil {

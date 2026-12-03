@@ -234,6 +234,7 @@ func run(command string) error {
 		err := e.Prepare(ctx)
 		if err != nil {
 			log.Errorf("%s %s", result.FAILURE, err)
+			return err
 		}
 
 	case "manifest/init":
@@ -252,6 +253,13 @@ func run(command string) error {
 
 	case "manifest/validate":
 		err := e.ValidateManifests(manifestValidateStrict)
+		if err != nil {
+			log.Errorf("%s %s", result.FAILURE, err)
+			return err
+		}
+
+	case "compose/validate":
+		err := e.ValidateCompose(composeValidateOptions())
 		if err != nil {
 			log.Errorf("%s %s", result.FAILURE, err)
 			return err

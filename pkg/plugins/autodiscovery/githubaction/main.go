@@ -31,6 +31,13 @@ var (
 "github/action" defines the specification for the GitHub Action autodiscovery crawler.
 It searches workflow files and composite actions, and generates manifests to update the actions and Docker images they use.
 The "gitea/action" crawler uses the same specification.
+
+When the GitHub Actions lockfile ".github/workflows/actions.lock" lists a workflow, the manifests
+updating the actions of that workflow also run "gh actions-lock" to update the lockfile. The command
+uses the GitHub token Updatecli resolves, so "UPDATECLI_GITHUB_TOKEN" and the GitHub App settings take
+precedence over the gh login. When the "gh actions-lock" extension isn't installed, the actions of
+locked workflows are skipped, since bumping them without updating the lockfile would stop the workflow
+from running.
 */
 type Spec struct {
 	// "files" defines the workflow file name patterns the crawler searches for.
@@ -46,7 +53,8 @@ type Spec struct {
 	//   * the pattern is matched against the file name only, not against its path, so a
 	//     pattern such as ".github/workflows/*.yaml" never matches.
 	//   * a workflow file must sit directly inside a "workflows" directory whose parent is
-	//     ".github", ".gitea", or ".forgejo".
+	//     ".github". For Gitea and Forgejo, the crawler also searches workflow subdirectories
+	//     when "rootdir" is unset or relative to the checkout.
 	//
 	Files []string `yaml:",omitempty"`
 	// "actions" defines the composite action name patterns the crawler searches for.
@@ -121,6 +129,10 @@ type Spec struct {
 	//
 	// remark:
 	//   * it accepts a duration string, such as "24h", "7d", "3w" or "1y".
+	//   * a semver reference such as "v4.2.1" is never updated to a lower version, unless the
+	//     "versionfilter" kind isn't semver, such as "latest". While every newer release is
+	//     too recent, the update is skipped. Set "allowdowngrade" to true to fall back to the
+	//     newest release old enough instead.
 	//   * the age filter is not applied to the Docker images referenced by a workflow.
 	//
 	// example:
@@ -132,11 +144,11 @@ type Spec struct {
 	//           minimum: '7d'
 	//   ```
 	//
-	Age age.Spec `yaml:",omitempty"`
+	Age age.AutodiscoverySpec `yaml:",omitempty"`
 	// "credentials" defines the credentials used to authenticate with each git provider, keyed by git provider domain.
 	//
 	// remark:
-	//   * without an entry, "gitea.com", "codeberg.org" and "code.forgejo.org" use kind "gitea",
+	//   * without an entry, "gitea.com", "codeberg.org", "code.forgejo.org" and "data.forgejo.org" use kind "gitea",
 	//     and any other domain uses kind "github" with the "github.com" credentials.
 	//
 	// example:
@@ -145,7 +157,7 @@ type Spec struct {
 	//     crawlers:
 	//       github/action:
 	//         credentials:
-	//           "code.forgejo.com":
+	//           "code.forgejo.org":
 	//             kind: gitea
 	//             token: xxx
 	//           "github.com":
@@ -170,14 +182,49 @@ type Spec struct {
 	//   ```
 	//
 	CredentialsDocker map[string]docker.InlineKeyChain `yaml:",omitempty"`
+	// "registrymappings" maps an image name prefix, as written in the workflow files,
+	// to the image name prefix where Updatecli looks up new tags and digests.
+	//
+	// default:
+	//   empty, new versions are looked up under the image name written in the files.
+	//
+	// remark:
+	//   * it applies to Docker images, such as "docker://" step images and job container images,
+	//     not to actions.
+	//   * use it for images pulled through a mirror, so new versions are looked up upstream
+	//     while the files keep the mirror name.
+	//   * a prefix matches whole path segments only: "my-registry.com/docker-io" matches
+	//     "my-registry.com/docker-io/nginx" but not "my-registry.com/docker-iox/nginx".
+	//   * when several prefixes match, the longest one wins.
+	//   * a prefix can be a full image name, to map a single image, for instance
+	//     when one mirror holds images from several upstream registries.
+	//   * "credentialsdocker" credentials for the mirror registry are set on the condition.
+	//   * "ignore" and "only" rules match the image name written in the files.
+	//   * a condition checks the mirror already serves the new tag, or the new tag
+	//     and digest with "digest" enabled, so the files are only updated once the
+	//     mirror has caught up. With "digest" enabled, the mirror must serve the
+	//     image unchanged for its digest to match the upstream one.
+	//
+	// example:
+	//   ```
+	//   registrymappings:
+	//     "my-registry.com/docker-io/": "docker.io/"
+	//     "my-registry.com/ghcr-io/": "ghcr.io/"
+	//     # a single image mirrored under another name
+	//     "my-registry.com/tools/updatecli": "ghcr.io/updatecli/updatecli"
+	//   ```
+	//
+	RegistryMappings docker.RegistryMappings `yaml:",omitempty"`
 	// "digest" defines whether the generated manifests pin the digest instead of the branch or tag.
 	//
 	// default:
 	//   true
 	//
 	// remark:
-	//   * digest pinning is supported for GitHub actions and Docker images, not yet for Gitea and Forgejo actions.
+	//   * digest pinning is supported for GitHub, Gitea and Forgejo actions, and Docker images.
 	//   * when false, actions referenced by "main", "master" or "latest" are skipped.
+	//   * when unset, the actions of a workflow listed in ".github/workflows/actions.lock" are not
+	//     pinned, since the lockfile records their commit. An action already pinned stays pinned.
 	//
 	Digest *bool `yaml:",omitempty"`
 }
@@ -206,6 +253,14 @@ type GitHubAction struct {
 	compositeActionFiles []string
 	// digest holds the value of the digest parameter
 	digest bool
+	// lockedWorkflows holds the workflows onboarded in the GitHub Actions lockfile, nil without lockfile
+	lockedWorkflows map[string]bool
+	// lockfileInvalid reports whether the GitHub Actions lockfile exists but can't be read
+	lockfileInvalid bool
+	// lockAvailable reports whether "gh actions-lock" can update the lockfile
+	lockAvailable bool
+	// lockEnvironments holds the environment variables of the "gh actions-lock" command
+	lockEnvironments []lockEnvironment
 }
 
 // gitProviderToken defines the credentials used to authenticate with a git provider.
@@ -259,6 +314,10 @@ func New(spec interface{}, rootDir, scmID, actionID string) (GitHubAction, error
 
 	if err := s.Age.Validate(); err != nil {
 		return GitHubAction{}, fmt.Errorf("invalid age spec: %w", err)
+	}
+
+	if err := s.RegistryMappings.Validate(); err != nil {
+		return GitHubAction{}, err
 	}
 
 	dir := rootDir
@@ -331,6 +390,18 @@ func (g GitHubAction) DiscoverManifests() ([][]byte, error) {
 	err = g.searchCompositeActionFiles(searchFromDir)
 	if err != nil {
 		return nil, err
+	}
+
+	g.lockedWorkflows, err = lockedWorkflows(g.rootDir)
+	if err != nil {
+		// Without a readable lockfile, any workflow next to it may be locked, so none of their actions is bumped
+		log.Warningf("skipping the actions of the workflows in %q: %s", path.Dir(actionsLockFile), err)
+		g.lockfileInvalid = true
+		err = nil
+	}
+
+	if len(g.lockedWorkflows) > 0 {
+		g.lockAvailable, g.lockEnvironments = g.lockSetup()
 	}
 
 	manifests := g.discoverManifests()

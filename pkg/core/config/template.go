@@ -15,7 +15,7 @@ import (
 	"dario.cat/mergo"
 	"github.com/Masterminds/sprig/v3"
 	"github.com/getsops/sops/v3/decrypt"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 
 	"cuelang.org/go/cue"
 	cueast "cuelang.org/go/cue/ast"
@@ -176,12 +176,15 @@ func (t *Template) readFile(filename string, values *map[string]interface{}, enc
 
 	// I am struggling to find a way to mock the file system for the unit test
 	// when file is not in the current directory
-	// So I am using a condition to make sure that the unit test work
+	// So I am using a condition to make sure that the unit test work.
+	// The directory filesystem is kept local so a file read from another
+	// directory doesn't change where the next bare filename is looked up.
+	fsys := t.fs
 	if filename != baseFilename {
-		t.fs = os.DirFS(filepath.Dir(filename))
+		fsys = os.DirFS(filepath.Dir(filename))
 	}
 
-	v, err := t.fs.Open((baseFilename))
+	v, err := fsys.Open(baseFilename)
 	if err != nil {
 		return err
 	}
