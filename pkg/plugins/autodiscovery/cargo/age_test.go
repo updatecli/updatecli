@@ -151,3 +151,73 @@ version = "0.1.0"
 	assert.Nil(t, getLockedVersions(""))
 	assert.Nil(t, getLockedVersions(filepath.Join(t.TempDir(), "missing.lock")))
 }
+
+func TestRequirementLowerBound(t *testing.T) {
+	tests := []struct {
+		requirement   string
+		expected      string
+		expectedError bool
+	}{
+		{requirement: "0.8.5", expected: "0.8.5"},
+		{requirement: "^0.8.5", expected: "0.8.5"},
+		{requirement: "~1.2", expected: "1.2.0"},
+		{requirement: "=1.2.3", expected: "1.2.3"},
+		{requirement: "1.2", expected: "1.2.0"},
+		{requirement: "1", expected: "1.0.0"},
+		{requirement: ">=1.0, <2", expected: "1.0.0"},
+		{requirement: "<2, >= 1.5", expected: "1.5.0"},
+		{requirement: "^1.0.0-beta.1", expected: "1.0.0-beta.1"},
+		{requirement: "<2", expectedError: true},
+		{requirement: ">1.2", expectedError: true},
+		{requirement: "1.*", expectedError: true},
+		{requirement: "*", expectedError: true},
+		{requirement: "^latest", expectedError: true},
+		{requirement: "", expectedError: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.requirement, func(t *testing.T) {
+			got, err := requirementLowerBound(tt.requirement)
+			if tt.expectedError {
+				assert.Error(t, err)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, got)
+		})
+	}
+}
+
+func TestDiscoverManifestsWithAgeAndRequirements(t *testing.T) {
+	rootDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "Cargo.toml"), []byte(`[package]
+edition = "2024"
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+rand = { version = "^0.8.5" }
+serde = { version = ">=1.0, <2" }
+itoa = { version = "<2" }
+`), 0o600))
+
+	spec := Spec{Age: age.AutodiscoverySpec{Spec: age.Spec{Minimum: "7d"}}}
+
+	assert.Contains(t, discoverSource(t, spec, rootDir, "rand"), "        pattern: '>=0.8.5'\n")
+	assert.Contains(t, discoverSource(t, spec, rootDir, "serde"), "        pattern: '>=1.0.0'\n")
+
+	// A requirement without a lower bound could let the update fall back, so it's skipped
+	c, err := New(spec, rootDir, "", "")
+	require.NoError(t, err)
+	c.cargoAvailable = true
+	manifests, err := c.DiscoverManifests()
+	require.NoError(t, err)
+	for _, manifest := range manifests {
+		assert.NotContains(t, string(manifest), "      package: 'itoa'\n")
+	}
+
+	// allowdowngrade doesn't need a lower bound
+	spec.Age.AllowDowngrade = boolPtr(true)
+	assert.Contains(t, discoverSource(t, spec, rootDir, "itoa"), "        pattern: '*'\n")
+}

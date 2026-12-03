@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 	"github.com/updatecli/updatecli/pkg/core/log"
@@ -175,6 +176,61 @@ func getCrateMetadata(rootDir string) (crateMetadata, error) {
 	}
 
 	return crate, nil
+}
+
+// requirementLowerBound returns the lowest version a Cargo version requirement accepts, such as
+// 0.8.5 for "^0.8.5", "~0.8.5", "=0.8.5" or "0.8.5", and 1.0.0 for ">=1.0, <2". Partial versions,
+// such as "1.2", are completed with zeros. It returns an error for a requirement without an
+// inclusive lower bound, such as "<2", ">1.2" or "1.*".
+func requirementLowerBound(requirement string) (string, error) {
+	for _, comparator := range strings.Split(requirement, ",") {
+		comparator = strings.TrimSpace(comparator)
+
+		switch {
+		case strings.HasPrefix(comparator, ">="):
+			comparator = strings.TrimPrefix(comparator, ">=")
+		case strings.HasPrefix(comparator, "<"), strings.HasPrefix(comparator, ">"):
+			continue
+		default:
+			comparator = strings.TrimLeft(comparator, "^~=")
+		}
+
+		comparator = strings.TrimSpace(comparator)
+		if comparator == "" || strings.Contains(comparator, "*") {
+			continue
+		}
+
+		bound, err := completeVersion(comparator)
+		if err != nil {
+			return "", fmt.Errorf("version requirement %q: %w", requirement, err)
+		}
+		return bound, nil
+	}
+
+	return "", fmt.Errorf("version requirement %q has no lower bound", requirement)
+}
+
+// completeVersion completes a partial version, such as "1" or "1.2", with zeros and returns it
+// if it's then a valid semantic version.
+func completeVersion(v string) (string, error) {
+	core, suffix := v, ""
+	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		core, suffix = v[:i], v[i:]
+	}
+
+	switch strings.Count(core, ".") {
+	case 0:
+		core += ".0.0"
+	case 1:
+		core += ".0"
+	}
+
+	completed := core + suffix
+	if _, err := sv.StrictNewVersion(completed); err != nil {
+		return "", fmt.Errorf("%q isn't a version", v)
+	}
+
+	return completed, nil
 }
 
 func isStrictSemver(version string) bool {
