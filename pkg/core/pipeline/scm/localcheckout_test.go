@@ -48,6 +48,17 @@ func TestRepositoryKey(t *testing.T) {
 	} {
 		assert.Equal(t, "dev.azure.com/org/project/repo", repositoryKey(url), url)
 	}
+
+	for _, url := range []string{
+		"https://bitbucket.example.com/scm/project/repo.git",
+		"https://bitbucket.example.com/bitbucket/scm/project/repo.git",
+		"ssh://git@bitbucket.example.com:7999/project/repo.git",
+	} {
+		assert.Equal(t, "bitbucket.example.com/project/repo", repositoryKey(url), url)
+	}
+
+	assert.Equal(t, "gitlab.com/group/subgroup/repo", repositoryKey("git@gitlab.com:group/subgroup/repo.git"),
+		"a nested path keeps all its segments")
 }
 
 func TestNewLocalCheckout(t *testing.T) {

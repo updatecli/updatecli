@@ -225,6 +225,13 @@ func repositoryKey(rawURL string) string {
 
 	path = strings.Trim(strings.TrimSuffix(strings.TrimSuffix(path, "/"), ".git"), "/")
 
+	// Bitbucket Server, the stash scm, spells the same repository
+	// "host/<context path>/scm/project/repo" over https and "host:7999/project/repo" over ssh.
+	// A path of two segments, as on GitHub, never has this shape.
+	if segments := strings.Split(path, "/"); len(segments) >= 3 && segments[len(segments)-3] == "scm" {
+		path = strings.Join(segments[len(segments)-2:], "/")
+	}
+
 	// Azure DevOps spells the same repository "dev.azure.com/org/project/_git/repo" over https
 	// and "ssh.dev.azure.com:v3/org/project/repo" over ssh.
 	switch strings.ToLower(host) {
