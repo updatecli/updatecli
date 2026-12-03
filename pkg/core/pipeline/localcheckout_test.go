@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"bytes"
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,7 +10,10 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/config"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/action"
+	"github.com/updatecli/updatecli/pkg/core/pipeline/resource"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
+	"github.com/updatecli/updatecli/pkg/core/pipeline/target"
+	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/gitgeneric"
 )
 
@@ -107,4 +111,53 @@ func TestLocalCheckoutKeepsActions(t *testing.T) {
 
 	require.NoError(t, p.Update())
 	assert.NotNil(t, p.Actions["default"].Handler)
+}
+
+// TestLocalCheckoutSkipsShellTargets checks that a shell target never runs its command in the
+// local checkout, and warns about it, while a shell target of a cloned scm still runs.
+func TestLocalCheckoutSkipsShellTargets(t *testing.T) {
+	localCheckout, err := scm.NewLocalCheckout("/work/updatecli", gitgeneric.MockGit{Remotes: map[string]string{
+		"origin": "git@github.com:updatecli/updatecli.git",
+	}})
+	require.NoError(t, err)
+
+	shellTarget := func(scmID string) target.Config {
+		return target.Config{ResourceConfig: resource.ResourceConfig{
+			Name:  "go mod tidy",
+			Kind:  "shell",
+			SCMID: scmID,
+			Spec:  map[string]interface{}{"command": "touch should-not-exist"},
+		}}
+	}
+
+	manifest := &config.Config{
+		Spec: config.Spec{
+			PipelineID: "pipeline-id",
+			SCMs: map[string]scm.Config{
+				"local":  gitScm("https://github.com/updatecli/updatecli.git", "main"),
+				"cloned": gitScm("https://github.com/updatecli/website.git", "main"),
+			},
+			Targets: map[string]target.Config{
+				"local":  shellTarget("local"),
+				"cloned": shellTarget("cloned"),
+			},
+		},
+	}
+
+	var out bytes.Buffer
+	previous := log.SetOutput(&out)
+	t.Cleanup(func() { log.SetOutput(previous) })
+
+	p := Pipeline{}
+	require.NoError(t, p.Init(manifest, Options{LocalCheckout: localCheckout, Target: target.Options{DryRun: true}}))
+
+	r, changed, err := p.RunTarget(context.Background(), "local", nil)
+	require.NoError(t, err)
+	assert.Equal(t, result.SKIPPED, r)
+	assert.False(t, changed)
+	assert.Contains(t, p.Targets["local"].Result.Description, "local checkout")
+	assert.Contains(t, out.String(), `shell target "local" skipped`)
+
+	cloned := p.Targets["cloned"]
+	assert.False(t, skipLocalCheckoutShellTarget("cloned", &cloned), "a cloned scm is not the local checkout")
 }

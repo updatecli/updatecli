@@ -134,7 +134,8 @@ func (l *localCheckoutHandler) CleanWorkingBranch() (bool, error) {
 }
 
 // GetChangedFiles returns no file. Every file git sees as changed in the local checkout was
-// changed by its author, as updatecli diff changes nothing.
+// changed by its author: updatecli diff writes no file, and skips the shell targets of a local
+// checkout, as their command could.
 func (l *localCheckoutHandler) GetChangedFiles(_ string) ([]string, error) {
 	return nil, nil
 }
