@@ -139,22 +139,23 @@ type ActionSpec struct {
 	//   empty
 	//
 	// remark:
-	//   * by default, the labels must already exist on the repository. Other labels are ignored.
-	//   * use "forcelabelcreation" to create missing labels on the repository instead of ignoring them.
+	//   * labels missing from the repository are created, unless "forcelabelcreation" is false,
+	//     in which case they are ignored.
 	//
 	Labels []string `yaml:",omitempty"`
 	// "forcelabelcreation" defines whether labels listed in "labels" are created on the repository when they don't already exist.
 	//
 	// default:
-	//   false
+	//   true
 	//
 	// remark:
+	//   * set it to false to only add labels that already exist on the repository.
 	//   * created labels get a neutral color and a description saying Updatecli created them,
 	//     both can be changed on GitHub afterwards.
 	//   * the token must be allowed to create labels on the repository,
 	//     otherwise the missing labels are skipped with a warning.
 	//
-	ForceLabelCreation bool `yaml:",omitempty"`
+	ForceLabelCreation *bool `yaml:",omitempty"`
 	// "draft" defines whether the pull request is opened as a draft.
 	//
 	// default:
@@ -648,11 +649,13 @@ func (p *PullRequest) updatePullRequest(ctx context.Context, retry int) error {
 
 	matchingLabels, missingLabels := matchLabels(p.spec.Labels, repositoryLabels)
 
-	if len(missingLabels) > 0 && !p.spec.ForceLabelCreation {
+	createMissingLabels := p.spec.ForceLabelCreation == nil || *p.spec.ForceLabelCreation
+
+	if len(missingLabels) > 0 && !createMissingLabels {
 		log.Debugf("Label(s) %q do not exist on repository %s/%s, skipping them", missingLabels, p.gh.Spec.Owner, p.gh.Spec.Repository)
 	}
 
-	if p.spec.ForceLabelCreation {
+	if createMissingLabels {
 		for _, l := range missingLabels {
 			createdLabel, err := p.gh.createLabel(ctx, p.repository.ID, l, 0)
 			if err != nil {
