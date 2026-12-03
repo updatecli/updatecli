@@ -15,7 +15,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
@@ -33,9 +32,6 @@ const (
 	MergeStrategyManual     string = "manual"
 	DefaultMergeClientAfter string = "24h"
 )
-
-// hexColorPattern validates the 6 character hex color code expected by "labelcolor"
-var hexColorPattern = regexp.MustCompile(`^[0-9a-fA-F]{6}$`)
 
 var (
 	// ErrAutomergeNotAllowOnRepository is returned when automerge is not allowed on the repository
@@ -153,18 +149,12 @@ type ActionSpec struct {
 	//   false
 	//
 	// remark:
-	//   * created labels use a default color as GitHub requires one.
+	//   * created labels get a neutral color and a description saying Updatecli created them,
+	//     both can be changed on GitHub afterwards.
+	//   * the token must be allowed to create labels on the repository,
+	//     otherwise the missing labels are skipped with a warning.
 	//
 	ForceLabelCreation bool `yaml:",omitempty"`
-	// "labelcolor" defines the color used for labels created via "forcelabelcreation".
-	//
-	// default:
-	//   ededed
-	//
-	// remark:
-	//   * the value is a 6 character hex color code, without the leading "#".
-	//
-	LabelColor string `yaml:",omitempty"`
 	// "draft" defines whether the pull request is opened as a draft.
 	//
 	// default:
@@ -283,10 +273,6 @@ func (s *ActionSpec) Validate() error {
 		// valid
 	default:
 		return fmt.Errorf("invalid merge strategy %q, accepting one of '%s', '%s', '%s', or ''", s.Merge.Strategy, MergeStrategyClient, MergeStrategyAuto, MergeStrategyManual)
-	}
-
-	if s.LabelColor != "" && !hexColorPattern.MatchString(s.LabelColor) {
-		return fmt.Errorf("invalid labelcolor %q, expecting a 6 character hex color code without the leading '#'", s.LabelColor)
 	}
 
 	return nil
@@ -505,7 +491,7 @@ func (p *PullRequest) CreateAction(ctx context.Context, report *reports.Action, 
 
 	// Once the remote Pull Request exists, we can than update it with additional information such as
 	// tags,assignee,etc.
-	if err := p.updatePullRequest(ctx, report, 0); err != nil {
+	if err := p.updatePullRequest(ctx, 0); err != nil {
 		return err
 	}
 
@@ -602,7 +588,7 @@ func (p *PullRequest) closePullRequest(ctx context.Context, retry int) error {
 }
 
 // updatePullRequest updates an existing Pull Request.
-func (p *PullRequest) updatePullRequest(ctx context.Context, report *reports.Action, retry int) error {
+func (p *PullRequest) updatePullRequest(ctx context.Context, retry int) error {
 
 	rateLimit, err := queryRateLimit(p.gh.client, ctx)
 	if err != nil {
@@ -611,7 +597,7 @@ func (p *PullRequest) updatePullRequest(ctx context.Context, report *reports.Act
 			if retry < client.MaxRetry {
 				log.Warningf("GitHub API rate limit exceeded. Retrying... (%d/%d)", retry+1, client.MaxRetry)
 				rateLimit.Pause(ctx)
-				return p.updatePullRequest(ctx, report, retry+1)
+				return p.updatePullRequest(ctx, retry+1)
 			}
 			return errors.New(ErrAPIRateLimitExceededFinalAttempt)
 		}
@@ -668,17 +654,14 @@ func (p *PullRequest) updatePullRequest(ctx context.Context, report *reports.Act
 
 	if p.spec.ForceLabelCreation {
 		for _, l := range missingLabels {
-			createdLabel, err := p.gh.createLabel(ctx, p.repository.ID, l, p.spec.LabelColor, 0)
+			createdLabel, err := p.gh.createLabel(ctx, p.repository.ID, l, 0)
 			if err != nil {
-				log.Errorf("Error creating label %q: %s", l, err.Error())
+				log.Warningf("Skipping label %q, unable to create it on repository %s/%s: %s", l, p.gh.Spec.Owner, p.gh.Spec.Repository, err)
 				continue
 			}
 
 			log.Infof("Label %q created on repository %s/%s", l, p.gh.Spec.Owner, p.gh.Spec.Repository)
 			matchingLabels = append(matchingLabels, createdLabel)
-			if report != nil {
-				report.CreatedLabels = append(report.CreatedLabels, l)
-			}
 		}
 	}
 
@@ -732,7 +715,7 @@ func (p *PullRequest) updatePullRequest(ctx context.Context, report *reports.Act
 	err = p.gh.client.Mutate(ctx, &mutation, input, nil)
 	if err != nil {
 		if client.IsRateLimitError(err) && retry < client.MaxRetry {
-			return p.updatePullRequest(ctx, report, retry+1)
+			return p.updatePullRequest(ctx, retry+1)
 		}
 		return fmt.Errorf("updating pull request: %w", err)
 	}

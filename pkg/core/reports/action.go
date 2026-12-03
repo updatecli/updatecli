@@ -29,8 +29,6 @@ type Action struct {
 	PipelineURL *PipelineURL `xml:"a,omitempty" json:"pipelineURL,omitempty"`
 	// Link is the URL of the action
 	Link string `xml:"link,omitempty" json:"actionUrl,omitempty"`
-	// CreatedLabels is the list of SCM labels that were created because they didn't already exist
-	CreatedLabels []string `xml:"-" json:"createdLabels,omitempty"`
 	// DryRun is true when the action was not published because Updatecli ran without pushing changes
 	DryRun bool `xml:"-" json:"-"`
 }

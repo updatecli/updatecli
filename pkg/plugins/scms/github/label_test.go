@@ -1,10 +1,75 @@
 package github
 
 import (
+	"context"
+	"errors"
+	"reflect"
 	"testing"
 
+	"github.com/shurcooL/githubv4"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+// labelCreatingClient records the createLabel mutations it receives
+// and answers them with the created label, or with err when set.
+type labelCreatingClient struct {
+	inputs []githubv4.CreateLabelInput
+	err    error
+}
+
+func (c *labelCreatingClient) Query(ctx context.Context, q interface{}, variables map[string]interface{}) error {
+	return nil
+}
+
+func (c *labelCreatingClient) Mutate(ctx context.Context, m interface{}, input githubv4.Input, variables map[string]interface{}) error {
+	in, ok := input.(githubv4.CreateLabelInput)
+	if !ok {
+		return errors.New("unexpected mutation input")
+	}
+	c.inputs = append(c.inputs, in)
+	if c.err != nil {
+		return c.err
+	}
+
+	label := reflect.ValueOf(m).Elem().FieldByName("CreateLabel").FieldByName("Label")
+	label.FieldByName("ID").SetString("label-id")
+	label.FieldByName("Name").SetString(string(in.Name))
+	label.FieldByName("Description").SetString(string(*in.Description))
+
+	return nil
+}
+
+func TestCreateLabel(t *testing.T) {
+	t.Run("label is created with the Updatecli color and description", func(t *testing.T) {
+		c := &labelCreatingClient{}
+		g := &Github{client: c}
+
+		label, err := g.createLabel(context.Background(), "repo-id", "dependencies", 0)
+		require.NoError(t, err)
+
+		assert.Equal(t, repositoryLabelApi{
+			ID:          "label-id",
+			Name:        "dependencies",
+			Description: createdLabelDescription,
+		}, label)
+
+		require.Len(t, c.inputs, 1)
+		assert.Equal(t, githubv4.ID("repo-id"), c.inputs[0].RepositoryID)
+		assert.Equal(t, githubv4.String("dependencies"), c.inputs[0].Name)
+		assert.Equal(t, githubv4.String(createdLabelColor), c.inputs[0].Color)
+	})
+
+	t.Run("an error other than the rate limit is returned without retry", func(t *testing.T) {
+		c := &labelCreatingClient{err: errors.New("Resource not accessible by integration")}
+		g := &Github{client: c}
+
+		_, err := g.createLabel(context.Background(), "repo-id", "dependencies", 0)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), `creating label "dependencies"`)
+		assert.Len(t, c.inputs, 1)
+	})
+}
 
 func TestMatchLabels(t *testing.T) {
 	repositoryLabels := []repositoryLabelApi{

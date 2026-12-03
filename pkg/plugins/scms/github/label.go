@@ -10,6 +10,13 @@ import (
 	"github.com/updatecli/updatecli/pkg/plugins/scms/github/client"
 )
 
+const (
+	// createdLabelColor is the color of the labels Updatecli creates, GitHub requires one
+	createdLabelColor = "ededed"
+	// createdLabelDescription is the description of the labels Updatecli creates
+	createdLabelDescription = "Created by Updatecli"
+)
+
 // labelsQuery defines a github v4 API query to retrieve a list of labels defined for the repository with their name and descriptions
 /*
 https://developer.github.com/v4/explorer/
@@ -67,25 +74,19 @@ type repositoryLabelApi struct {
 	Description string
 }
 
-// defaultLabelColor is the color assigned to new labels
-const defaultLabelColor = "ededed"
-
 // createLabel creates a new label on the repository identified by repositoryID
-func (g *Github) createLabel(ctx context.Context, repositoryID, name, color string, retry int) (repositoryLabelApi, error) {
+func (g *Github) createLabel(ctx context.Context, repositoryID, name string, retry int) (repositoryLabelApi, error) {
 	var mutation struct {
 		CreateLabel struct {
 			Label labelNode
 		} `graphql:"createLabel(input: $input)"`
 	}
 
-	if color == "" {
-		color = defaultLabelColor
-	}
-
 	input := githubv4.CreateLabelInput{
 		RepositoryID: githubv4.ID(repositoryID),
 		Name:         githubv4.String(name),
-		Color:        githubv4.String(color),
+		Color:        githubv4.String(createdLabelColor),
+		Description:  githubv4.NewString(createdLabelDescription),
 	}
 
 	err := g.client.Mutate(ctx, &mutation, input, nil)
@@ -100,7 +101,7 @@ func (g *Github) createLabel(ctx context.Context, repositoryID, name, color stri
 			if retry < client.MaxRetry {
 				log.Warningf("GitHub API rate limit exceeded. Retrying... (%d/%d)", retry+1, client.MaxRetry)
 				rateLimit.Pause(ctx)
-				return g.createLabel(ctx, repositoryID, name, color, retry+1)
+				return g.createLabel(ctx, repositoryID, name, retry+1)
 			}
 			return repositoryLabelApi{}, errors.New(ErrAPIRateLimitExceededFinalAttempt)
 		}
