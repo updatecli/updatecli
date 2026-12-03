@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/updatecli/updatecli/pkg/core/config"
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/core/pipeline/action"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/gitgeneric"
 )
@@ -78,4 +79,32 @@ func TestWithoutLocalCheckout(t *testing.T) {
 
 	assert.False(t, scm.IsLocalCheckout(p.SCMs["main"].Handler))
 	assert.False(t, p.UsesLocalCheckout())
+}
+
+// TestLocalCheckoutKeepsActions checks that an action still reaches the scm kind it needs,
+// such as github for a pull request, when that scm reads the local checkout.
+func TestLocalCheckoutKeepsActions(t *testing.T) {
+	localCheckout, err := scm.NewLocalCheckout("/work/updatecli", gitgeneric.MockGit{Remotes: map[string]string{
+		"origin": "git@github.com:updatecli/updatecli.git",
+	}})
+	require.NoError(t, err)
+
+	manifest := &config.Config{
+		Spec: config.Spec{
+			PipelineID: "pipeline-id",
+			SCMs:       map[string]scm.Config{"default": typedGithubSpec("")},
+			Actions: map[string]action.Config{"default": {
+				Kind:  "github/pullrequest",
+				ScmID: "default",
+			}},
+		},
+	}
+
+	p := Pipeline{}
+	require.NoError(t, p.Init(manifest, Options{LocalCheckout: localCheckout}))
+	require.True(t, scm.IsLocalCheckout(p.SCMs["default"].Handler))
+	assert.NotNil(t, p.Actions["default"].Handler)
+
+	require.NoError(t, p.Update())
+	assert.NotNil(t, p.Actions["default"].Handler)
 }

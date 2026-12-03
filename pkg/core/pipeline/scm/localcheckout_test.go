@@ -91,6 +91,8 @@ func TestLocalCheckoutHandler(t *testing.T) {
 
 	assert.True(t, IsLocalCheckout(handler))
 	assert.False(t, IsLocalCheckout(inner))
+	assert.Equal(t, inner, Unwrap(handler), "actions reach the scm kind they need")
+	assert.Equal(t, inner, Unwrap(inner))
 
 	assert.Equal(t, "/repo", handler.GetDirectory())
 	assert.Equal(t, inner.GetURL(), handler.GetURL())

@@ -174,6 +174,9 @@ func (a *Action) Update() error {
 }
 
 func (a *Action) generateActionHandler() error {
+	// A local checkout hides the scm kind each action needs.
+	scmHandler := scm.Unwrap(a.Scm.Handler)
+
 	// Don't forget to update the JSONSchema() method when adding/updating/removing a case
 	switch a.Config.Kind {
 	case azureDevopsPullRequestIdentifier:
@@ -183,7 +186,7 @@ func (a *Action) generateActionHandler() error {
 				a.Config.Kind)
 		}
 
-		ge, ok := a.Scm.Handler.(*azuredevopsscm.AzureDevOps)
+		ge, ok := scmHandler.(*azuredevopsscm.AzureDevOps)
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'azuredevops'")
 		}
@@ -202,7 +205,7 @@ func (a *Action) generateActionHandler() error {
 				a.Config.Kind)
 		}
 
-		ge, ok := a.Scm.Handler.(*bitbucketscm.Bitbucket)
+		ge, ok := scmHandler.(*bitbucketscm.Bitbucket)
 
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'bitbucket'")
@@ -222,7 +225,7 @@ func (a *Action) generateActionHandler() error {
 				a.Config.Kind)
 		}
 
-		ge, ok := a.Scm.Handler.(*giteascm.Gitea)
+		ge, ok := scmHandler.(*giteascm.Gitea)
 
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'gitea'")
@@ -242,7 +245,7 @@ func (a *Action) generateActionHandler() error {
 				a.Config.Kind)
 		}
 
-		ge, ok := a.Scm.Handler.(*gitlabscm.Gitlab)
+		ge, ok := scmHandler.(*gitlabscm.Gitlab)
 
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'gitlab'")
@@ -269,7 +272,7 @@ func (a *Action) generateActionHandler() error {
 			return err
 		}
 
-		gh, ok := a.Scm.Handler.(*github.Github)
+		gh, ok := scmHandler.(*github.Github)
 
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'github'")
@@ -289,7 +292,7 @@ func (a *Action) generateActionHandler() error {
 				a.Config.Kind)
 		}
 
-		ge, ok := a.Scm.Handler.(*stashscm.Stash)
+		ge, ok := scmHandler.(*stashscm.Stash)
 
 		if !ok {
 			return fmt.Errorf("scm is not of kind 'stash'")

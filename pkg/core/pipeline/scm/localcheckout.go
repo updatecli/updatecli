@@ -88,6 +88,18 @@ func IsLocalCheckout(handler ScmHandler) bool {
 	return ok
 }
 
+// Unwrap returns the scm handler a local checkout handler reads in place of, or handler
+// itself. Actions use it to reach their scm kind, such as github, which only describes the
+// repository to them: no action changes anything in updatecli diff, the only command reading
+// a local checkout.
+func Unwrap(handler ScmHandler) ScmHandler {
+	if l, ok := handler.(*localCheckoutHandler); ok {
+		return l.inner
+	}
+
+	return handler
+}
+
 // localCheckoutHandler reads the local checkout in place of a clone. It never changes the git
 // state of the checkout nor any remote: there is no clone, checkout, commit, push or cleanup.
 type localCheckoutHandler struct {
