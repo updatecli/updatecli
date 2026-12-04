@@ -182,16 +182,27 @@ func getCrateMetadata(rootDir string) (crateMetadata, error) {
 // 0.8.5 for "^0.8.5", "~0.8.5", "=0.8.5" or "0.8.5", 1.0.0 for ">=1.0, <2" or "1.*", and 1.5.0 for
 // ">=1.0, >=1.5". Partial versions, such as "1.2", are completed with zeros. As Cargo requires every
 // comparator to hold, the highest lower bound wins. It returns an error for a requirement without
-// an inclusive lower bound, such as "<2", ">1.2" or "*".
+// an inclusive lower bound, such as "<2", ">1.2" or "*", or whose highest lower bound is exclusive,
+// such as ">=1.0, >1.5.0", since the generated pattern can't express it.
 func requirementLowerBound(requirement string) (string, error) {
-	var lowest *sv.Version
+	var lowest, exclusive *sv.Version
 	for _, comparator := range strings.Split(requirement, ",") {
 		comparator = strings.TrimSpace(comparator)
 
 		switch {
 		case strings.HasPrefix(comparator, ">="):
 			comparator = strings.TrimPrefix(comparator, ">=")
-		case strings.HasPrefix(comparator, "<"), strings.HasPrefix(comparator, ">"):
+		case strings.HasPrefix(comparator, ">"):
+			// An exclusive bound can't be written as an inclusive one, so remember the highest
+			bound, err := completeVersion(trimWildcard(strings.TrimSpace(strings.TrimPrefix(comparator, ">"))))
+			if err != nil {
+				return "", fmt.Errorf("version requirement %q: %w", requirement, err)
+			}
+			if v := sv.MustParse(bound); exclusive == nil || v.GreaterThan(exclusive) {
+				exclusive = v
+			}
+			continue
+		case strings.HasPrefix(comparator, "<"):
 			continue
 		default:
 			comparator = strings.TrimLeft(comparator, "^~=")
@@ -214,7 +225,11 @@ func requirementLowerBound(requirement string) (string, error) {
 	}
 
 	if lowest == nil {
-		return "", fmt.Errorf("version requirement %q has no lower bound", requirement)
+		return "", fmt.Errorf("version requirement %q has no inclusive lower bound", requirement)
+	}
+
+	if exclusive != nil && !lowest.GreaterThan(exclusive) {
+		return "", fmt.Errorf("version requirement %q has an exclusive lower bound above %s", requirement, lowest.Original())
 	}
 
 	return lowest.Original(), nil
