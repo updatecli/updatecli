@@ -179,10 +179,12 @@ func getCrateMetadata(rootDir string) (crateMetadata, error) {
 }
 
 // requirementLowerBound returns the lowest version a Cargo version requirement accepts, such as
-// 0.8.5 for "^0.8.5", "~0.8.5", "=0.8.5" or "0.8.5", and 1.0.0 for ">=1.0, <2". Partial versions,
-// such as "1.2", are completed with zeros. It returns an error for a requirement without an
-// inclusive lower bound, such as "<2", ">1.2" or "1.*".
+// 0.8.5 for "^0.8.5", "~0.8.5", "=0.8.5" or "0.8.5", 1.0.0 for ">=1.0, <2" or "1.*", and 1.5.0 for
+// ">=1.0, >=1.5". Partial versions, such as "1.2", are completed with zeros. As Cargo requires every
+// comparator to hold, the highest lower bound wins. It returns an error for a requirement without
+// an inclusive lower bound, such as "<2", ">1.2" or "*".
 func requirementLowerBound(requirement string) (string, error) {
+	var lowest *sv.Version
 	for _, comparator := range strings.Split(requirement, ",") {
 		comparator = strings.TrimSpace(comparator)
 
@@ -195,8 +197,8 @@ func requirementLowerBound(requirement string) (string, error) {
 			comparator = strings.TrimLeft(comparator, "^~=")
 		}
 
-		comparator = strings.TrimSpace(comparator)
-		if comparator == "" || strings.Contains(comparator, "*") {
+		comparator = trimWildcard(strings.TrimSpace(comparator))
+		if comparator == "" {
 			continue
 		}
 
@@ -204,10 +206,30 @@ func requirementLowerBound(requirement string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("version requirement %q: %w", requirement, err)
 		}
-		return bound, nil
+
+		v := sv.MustParse(bound)
+		if lowest == nil || v.GreaterThan(lowest) {
+			lowest = v
+		}
 	}
 
-	return "", fmt.Errorf("version requirement %q has no lower bound", requirement)
+	if lowest == nil {
+		return "", fmt.Errorf("version requirement %q has no lower bound", requirement)
+	}
+
+	return lowest.Original(), nil
+}
+
+// trimWildcard drops the wildcard parts of a version, so "1.*" becomes "1" and "1.2.x" becomes
+// "1.2". A bare wildcard, such as "*", becomes "".
+func trimWildcard(v string) string {
+	parts := strings.Split(v, ".")
+	for i, part := range parts {
+		if part == "*" || part == "x" || part == "X" {
+			return strings.Join(parts[:i], ".")
+		}
+	}
+	return v
 }
 
 // completeVersion completes a partial version, such as "1" or "1.2", with zeros and returns it
