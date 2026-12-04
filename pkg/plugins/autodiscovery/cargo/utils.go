@@ -182,8 +182,9 @@ func getCrateMetadata(rootDir string) (crateMetadata, error) {
 // 0.8.5 for "^0.8.5", "~0.8.5", "=0.8.5" or "0.8.5", 1.0.0 for ">=1.0, <2" or "1.*", and 1.5.0 for
 // ">=1.0, >=1.5". Partial versions, such as "1.2", are completed with zeros. As Cargo requires every
 // comparator to hold, the highest lower bound wins. It returns an error for a requirement without
-// an inclusive lower bound, such as "<2", ">1.2" or "*", or whose highest lower bound is exclusive,
-// such as ">=1.0, >1.5.0", since the generated pattern can't express it.
+// an inclusive lower bound, such as "<2", ">1.2.3" or "*", or whose highest lower bound is
+// exclusive, such as ">=1.0, >1.5.0", since the generated pattern can't express it. A partial
+// exclusive bound is inclusive in disguise, so ">1.2" gives 1.3.0.
 func requirementLowerBound(requirement string) (string, error) {
 	var lowest, exclusive *sv.Version
 	for _, comparator := range strings.Split(requirement, ",") {
@@ -193,13 +194,32 @@ func requirementLowerBound(requirement string) (string, error) {
 		case strings.HasPrefix(comparator, ">="):
 			comparator = strings.TrimPrefix(comparator, ">=")
 		case strings.HasPrefix(comparator, ">"):
-			// An exclusive bound can't be written as an inclusive one, so remember the highest
-			bound, err := completeVersion(trimWildcard(strings.TrimSpace(strings.TrimPrefix(comparator, ">"))))
+			partial := trimWildcard(strings.TrimSpace(strings.TrimPrefix(comparator, ">")))
+			bound, err := completeVersion(partial)
 			if err != nil {
 				return "", fmt.Errorf("version requirement %q: %w", requirement, err)
 			}
-			if v := sv.MustParse(bound); exclusive == nil || v.GreaterThan(exclusive) {
-				exclusive = v
+
+			v := sv.MustParse(bound)
+			// Cargo reads a partial exclusive bound as the next version of that precision,
+			// so ">1" is ">=2.0.0" and ">1.2" is ">=1.3.0"
+			switch strings.Count(partial, ".") {
+			case 0:
+				next := v.IncMajor()
+				v = &next
+			case 1:
+				next := v.IncMinor()
+				v = &next
+			default:
+				// A full exclusive bound can't be written as an inclusive one, so remember the highest
+				if exclusive == nil || v.GreaterThan(exclusive) {
+					exclusive = v
+				}
+				continue
+			}
+
+			if lowest == nil || v.GreaterThan(lowest) {
+				lowest = v
 			}
 			continue
 		case strings.HasPrefix(comparator, "<"):
