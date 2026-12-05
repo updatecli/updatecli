@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
+	"github.com/BurntSushi/toml"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 
@@ -176,9 +178,172 @@ func getCrateMetadata(rootDir string) (crateMetadata, error) {
 	return crate, nil
 }
 
+// requirementLowerBound returns the lowest version a Cargo version requirement accepts, such as
+// 0.8.5 for "^0.8.5", "~0.8.5", "=0.8.5" or "0.8.5", 1.0.0 for ">=1.0, <2" or "1.*", and 1.5.0 for
+// ">=1.0, >=1.5". Partial versions, such as "1.2", are completed with zeros. As Cargo requires every
+// comparator to hold, the highest lower bound wins. It returns an error for a requirement without
+// an inclusive lower bound, such as "<2", ">1.2.3" or "*", or whose highest lower bound is
+// exclusive, such as ">=1.0, >1.5.0", since the generated pattern can't express it. A partial
+// exclusive bound is inclusive in disguise, so ">1.2" gives 1.3.0.
+func requirementLowerBound(requirement string) (string, error) {
+	var lowest, exclusive *sv.Version
+	for _, comparator := range strings.Split(requirement, ",") {
+		comparator = strings.TrimSpace(comparator)
+
+		switch {
+		case strings.HasPrefix(comparator, ">="):
+			comparator = strings.TrimPrefix(comparator, ">=")
+		case strings.HasPrefix(comparator, ">"):
+			partial := trimWildcard(strings.TrimSpace(strings.TrimPrefix(comparator, ">")))
+			bound, err := completeVersion(partial)
+			if err != nil {
+				return "", fmt.Errorf("version requirement %q: %w", requirement, err)
+			}
+
+			v := sv.MustParse(bound)
+			// Cargo reads a partial exclusive bound as the next version of that precision,
+			// so ">1" is ">=2.0.0" and ">1.2" is ">=1.3.0"
+			switch strings.Count(partial, ".") {
+			case 0:
+				next := v.IncMajor()
+				v = &next
+			case 1:
+				next := v.IncMinor()
+				v = &next
+			default:
+				// A full exclusive bound can't be written as an inclusive one, so remember the highest
+				if exclusive == nil || v.GreaterThan(exclusive) {
+					exclusive = v
+				}
+				continue
+			}
+
+			if lowest == nil || v.GreaterThan(lowest) {
+				lowest = v
+			}
+			continue
+		case strings.HasPrefix(comparator, "<"):
+			continue
+		default:
+			comparator = strings.TrimLeft(comparator, "^~=")
+		}
+
+		comparator = trimWildcard(strings.TrimSpace(comparator))
+		if comparator == "" {
+			continue
+		}
+
+		bound, err := completeVersion(comparator)
+		if err != nil {
+			return "", fmt.Errorf("version requirement %q: %w", requirement, err)
+		}
+
+		v := sv.MustParse(bound)
+		if lowest == nil || v.GreaterThan(lowest) {
+			lowest = v
+		}
+	}
+
+	if lowest == nil {
+		return "", fmt.Errorf("version requirement %q has no inclusive lower bound", requirement)
+	}
+
+	if exclusive != nil && !lowest.GreaterThan(exclusive) {
+		return "", fmt.Errorf("version requirement %q has an exclusive lower bound above %s", requirement, lowest.Original())
+	}
+
+	return lowest.Original(), nil
+}
+
+// trimWildcard drops the wildcard parts of a version, so "1.*" becomes "1" and "1.2.x" becomes
+// "1.2". A bare wildcard, such as "*", becomes "".
+func trimWildcard(v string) string {
+	parts := strings.Split(v, ".")
+	for i, part := range parts {
+		if part == "*" || part == "x" || part == "X" {
+			return strings.Join(parts[:i], ".")
+		}
+	}
+	return v
+}
+
+// completeVersion completes a partial version, such as "1" or "1.2", with zeros and returns it
+// if it's then a valid semantic version.
+func completeVersion(v string) (string, error) {
+	core, suffix := v, ""
+	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		core, suffix = v[:i], v[i:]
+	}
+
+	switch strings.Count(core, ".") {
+	case 0:
+		core += ".0.0"
+	case 1:
+		core += ".0"
+	}
+
+	completed := core + suffix
+	if _, err := sv.StrictNewVersion(completed); err != nil {
+		return "", fmt.Errorf("%q isn't a version", v)
+	}
+
+	return completed, nil
+}
+
 func isStrictSemver(version string) bool {
 	if _, err := sv.StrictNewVersion(version); err != nil {
 		return false
 	}
 	return true
+}
+
+// lockedVersions returns the versions a Cargo.lock file resolves, see getLockedVersions.
+// A lock file is only read once, as it's shared by the crates of a workspace.
+func (c Cargo) lockedVersions(lockPath string) map[string]string {
+	if locked, found := c.lockFiles[lockPath]; found {
+		return locked
+	}
+
+	locked := getLockedVersions(lockPath)
+	if c.lockFiles != nil {
+		c.lockFiles[lockPath] = locked
+	}
+
+	return locked
+}
+
+// getLockedVersions returns the version Cargo.lock resolves for each crate, keyed by crate name.
+// A crate resolved to several versions, such as by different dependents, is left out, as the
+// version a dependency uses can't be told apart.
+func getLockedVersions(lockPath string) map[string]string {
+	if lockPath == "" {
+		return nil
+	}
+
+	var lock struct {
+		Package []struct {
+			Name    string `toml:"name"`
+			Version string `toml:"version"`
+		} `toml:"package"`
+	}
+
+	if _, err := toml.DecodeFile(lockPath, &lock); err != nil {
+		log.Debugf("ignoring Cargo lock file %q: %s", lockPath, err)
+		return nil
+	}
+
+	locked := map[string]string{}
+	ambiguous := map[string]bool{}
+	for _, p := range lock.Package {
+		if existing, found := locked[p.Name]; found && existing != p.Version {
+			ambiguous[p.Name] = true
+		}
+		locked[p.Name] = p.Version
+	}
+
+	for name := range ambiguous {
+		delete(locked, name)
+	}
+
+	return locked
 }
