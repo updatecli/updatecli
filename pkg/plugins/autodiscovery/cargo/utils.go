@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -17,6 +18,12 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/text"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/dasel"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
+)
+
+var (
+	// crateNameRegex matches a valid crate or dependency name. The names read from Cargo.toml go
+	// into the generated manifests, including shell commands, so any other name is rejected.
+	crateNameRegex = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 )
 
 func isCargoUpgradeAvailable() bool {
@@ -64,6 +71,11 @@ func getDependencies(fc *dasel.FileContent, dependencyType string) ([]crateDepen
 		return dependencies, err
 	}
 	for _, pkg := range packages {
+		if !crateNameRegex.MatchString(pkg) {
+			log.Debugf("skipping %s %q, as it isn't a valid dependency name", dependencyType, pkg)
+			continue
+		}
+
 		cd := crateDependency{
 			Name: pkg,
 		}
@@ -94,6 +106,15 @@ func getDependencies(fc *dasel.FileContent, dependencyType string) ([]crateDepen
 			cd.Inlined = true
 		} else {
 			cd.Version = version.String()
+		}
+		if !cd.Inlined {
+			if packageName, err := fc.DaselNode.Query(fmt.Sprintf(".%s.%s.package", dependencyType, pkg)); err == nil && packageName != nil {
+				cd.Package = packageName.String()
+				if !crateNameRegex.MatchString(cd.Package) {
+					log.Debugf("skipping %s %q, as its package %q isn't a valid crate name", dependencyType, pkg, cd.Package)
+					continue
+				}
+			}
 		}
 		registry, _ := fc.DaselNode.Query(fmt.Sprintf(".%s.%s.registry", dependencyType, pkg))
 		if err == nil && registry != nil {

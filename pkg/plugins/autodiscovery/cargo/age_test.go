@@ -265,6 +265,66 @@ version = "1.0.190"
 	assert.Contains(t, discoverSource(t, spec, rootDir, "rand"), "        pattern: '>=0.8.5'\n")
 }
 
+func TestDiscoverManifestsWithAgeAndRenamedDependency(t *testing.T) {
+	rootDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "Cargo.toml"), []byte(`[package]
+edition = "2024"
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+my_rand = { package = "rand", version = "0.8" }
+`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "Cargo.lock"), []byte(`version = 4
+
+[[package]]
+name = "my_rand"
+version = "2.0.0"
+
+[[package]]
+name = "rand"
+version = "0.8.5"
+`), 0o600))
+
+	spec := Spec{Age: age.AutodiscoverySpec{Spec: age.Spec{Minimum: "7d"}}}
+
+	// Cargo.lock lists a renamed dependency under its crate name
+	assert.Contains(t, discoverSource(t, spec, rootDir, "rand"), "        pattern: '>=0.8.5'\n")
+}
+
+func TestDiscoverManifestsWithRenamedDependency(t *testing.T) {
+	rootDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "Cargo.toml"), []byte(`[package]
+edition = "2024"
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+my_rand = { package = "rand", version = "0.8" }
+`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "Cargo.lock"), []byte(`version = 4
+
+[[package]]
+name = "rand"
+version = "0.8.5"
+`), 0o600))
+
+	// The registry and the cargo commands know the dependency by its crate name, while
+	// Cargo.toml still knows it by its own name
+	manifest := discoverSource(t, Spec{}, rootDir, "rand")
+	assert.Contains(t, manifest, "cargo update $ARGS --manifest-path Cargo.toml rand@")
+	assert.Contains(t, manifest, `key: 'get("dependencies").get("my_rand").version'`)
+	assert.NotContains(t, manifest, "my_rand@")
+
+	c, err := New(Spec{}, rootDir, "", "")
+	require.NoError(t, err)
+	c.cargoUpgradeAvailable = true
+	manifests, err := c.DiscoverManifests()
+	require.NoError(t, err)
+	require.Len(t, manifests, 1)
+	assert.Contains(t, string(manifests[0]), "--package rand@")
+}
+
 func TestDiscoverManifestsWithAgeBuildsPatternFromVersionInUse(t *testing.T) {
 	rootDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "Cargo.toml"), []byte(`[package]
@@ -292,6 +352,48 @@ version = "1.4.0"
 	// A prerelease in use keeps accepting newer prereleases, as the release may not exist yet
 	assert.Contains(t, discoverSource(t, Spec{Age: ageSpec}, rootDir, "tokio"), "        pattern: '>=2.0.0-rc.1'\n")
 	assert.Contains(t, discoverSource(t, patch, rootDir, "tokio"), "        pattern: '>=2.0.0-rc.1, 2.0.x-0'\n")
+}
+
+func TestDiscoverManifestsWithCrateUsedUnderSeveralNames(t *testing.T) {
+	rootDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "Cargo.toml"), []byte(`[package]
+edition = "2024"
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+rand = "0.8"
+itoa = "1.0"
+
+[dev-dependencies]
+rand07 = { package = "rand", version = "0.7" }
+`), 0o600))
+
+	// discover returns the number of manifests generated, and whether one updates rand07
+	discover := func(cargoUpgradeAvailable bool) (manifestCount int, rand07 bool) {
+		c, err := New(Spec{}, rootDir, "", "")
+		require.NoError(t, err)
+		c.cargoUpgradeAvailable = cargoUpgradeAvailable
+		manifests, err := c.DiscoverManifests()
+		require.NoError(t, err)
+
+		for _, manifest := range manifests {
+			if strings.Contains(string(manifest), `get("rand07")`) {
+				rand07 = true
+			}
+		}
+		return len(manifests), rand07
+	}
+
+	// cargo upgrade would also change rand to the version of rand07, so rand07 is skipped
+	count, rand07 := discover(true)
+	assert.Equal(t, 2, count)
+	assert.False(t, rand07)
+
+	// A toml target only changes its own entry, so every entry is updated
+	count, rand07 = discover(false)
+	assert.Equal(t, 3, count)
+	assert.True(t, rand07)
 }
 
 func TestLockedVersion(t *testing.T) {
@@ -351,4 +453,62 @@ version = "2.0.50"
 
 	// The version in use is the one the requirement accepts, not the requirement lower bound
 	assert.Contains(t, discoverSource(t, spec, rootDir, "syn"), "        pattern: '>=2.0.50'\n")
+}
+
+func TestDiscoverManifestsWithCrateUsedUnderSeveralNamesInWorkspace(t *testing.T) {
+	rootDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "Cargo.toml"), []byte(`[workspace]
+resolver = "2"
+members = ["a", "b"]
+`), 0o600))
+	for member, dependency := range map[string]string{
+		"a": `rand07 = { package = "rand", version = "0.7" }`,
+		"b": `rand = "0.8"`,
+	} {
+		require.NoError(t, os.MkdirAll(filepath.Join(rootDir, member), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(rootDir, member, "Cargo.toml"), []byte(`[package]
+edition = "2024"
+name = "`+member+`"
+version = "0.1.0"
+
+[dependencies]
+`+dependency+"\n"), 0o600))
+	}
+
+	c, err := New(Spec{}, rootDir, "", "")
+	require.NoError(t, err)
+	c.cargoUpgradeAvailable = true
+	manifests, err := c.DiscoverManifests()
+	require.NoError(t, err)
+
+	// cargo upgrade would also change rand in member b to the version of rand07 in member a
+	require.Len(t, manifests, 1)
+	assert.Contains(t, string(manifests[0]), `get("rand")`)
+}
+
+func TestDiscoverManifestsRejectsInvalidCrateNames(t *testing.T) {
+	rootDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "Cargo.toml"), []byte(`[package]
+edition = "2024"
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+rand = "0.8"
+renamed = { package = "rand?a=$(touch pwned)", version = "0.8" }
+quoted = { package = "rand' injected: 'x", version = "0.8" }
+"key$(touch pwned)" = "1.0"
+`), 0o600))
+
+	c, err := New(Spec{}, rootDir, "", "")
+	require.NoError(t, err)
+	c.cargoUpgradeAvailable = true
+	manifests, err := c.DiscoverManifests()
+	require.NoError(t, err)
+
+	// The names go into shell commands and YAML strings, so only valid crate names are kept
+	require.Len(t, manifests, 1)
+	assert.Contains(t, string(manifests[0]), "      package: 'rand'\n")
+	assert.NotContains(t, string(manifests[0]), "pwned")
+	assert.NotContains(t, string(manifests[0]), "injected")
 }

@@ -21,7 +21,9 @@ var (
 )
 
 type crateDependency struct {
-	Name     string
+	Name string
+	// Package is the crate name of a dependency renamed in Cargo.toml, under which Cargo.lock lists it
+	Package  string
 	Registry string
 	Version  string
 	Inlined  bool
@@ -39,6 +41,15 @@ type crateMetadata struct {
 	Dependencies               []crateDependency
 	BuildDependencies          []crateDependency
 	DevDependencies            []crateDependency
+}
+
+// crateName returns the name of the crate, which differs from the dependency name in Cargo.toml
+// when the dependency is renamed. The registry, Cargo.lock and cargo commands know it by that name.
+func (d crateDependency) crateName() string {
+	if d.Package != "" {
+		return d.Package
+	}
+	return d.Name
 }
 
 func (c Cargo) generateManifest(
@@ -111,7 +122,7 @@ func (c Cargo) generateManifest(
 			When Cargo.lock resolves several versions of the crate and can't tell which one the
 			dependency uses, the version in use is unknown, so the dependency is skipped.
 		*/
-		locked, err := lockedVersion(c.lockedVersions(crate.CargoLockFile)[dependency.Name], dependency.Version)
+		locked, err := lockedVersion(c.lockedVersions(crate.CargoLockFile)[dependency.crateName()], dependency.Version)
 		if err != nil {
 			return manifest, fmt.Errorf("skipping %s %q of crate %q: %w", dependencyTypeLabel, dependency.Name, crate.Name, err)
 		}
@@ -168,6 +179,7 @@ func (c Cargo) generateManifest(
 		ActionID                   string
 		ManifestName               string
 		DependencyName             string
+		CrateName                  string
 		SourceID                   string
 		SourceName                 string
 		SourceVersionFilterKind    string
@@ -197,6 +209,7 @@ func (c Cargo) generateManifest(
 		ActionID:                   c.actionID,
 		ManifestName:               manifestName,
 		DependencyName:             dependency.Name,
+		CrateName:                  dependency.crateName(),
 		SourceID:                   dependency.Name,
 		SourceName:                 fmt.Sprintf("Get latest %q crate version", dependency.Name),
 		SourceVersionFilterKind:    sourceVersionFilterKind,
@@ -260,9 +273,14 @@ func (c Cargo) discoverCargoDependenciesManifests() ([][]byte, error) {
 			log.Debugln(err)
 			continue
 		}
-		c.processCrateMetadata(&manifests, crate)
+		/*
+			cargo upgrade selects dependencies by crate name across the whole workspace, so the
+			crates used under several names are counted over the root and every member.
+		*/
+		shared := sharedCrateNames(append([]crateMetadata{crate}, crate.WorkspaceMembers...)...)
+		c.processCrateMetadata(&manifests, crate, shared)
 		for _, member := range crate.WorkspaceMembers {
-			c.processCrateMetadata(&manifests, member)
+			c.processCrateMetadata(&manifests, member, shared)
 		}
 	}
 
@@ -272,6 +290,7 @@ func (c Cargo) discoverCargoDependenciesManifests() ([][]byte, error) {
 func (c Cargo) processCrateMetadata(
 	manifests *[][]byte,
 	crate crateMetadata,
+	shared map[string]bool,
 ) {
 
 	if crate.Name == "" && len(crate.WorkspaceMembers) == 0 {
@@ -313,12 +332,12 @@ func (c Cargo) processCrateMetadata(
 		return workspaceDevDependencies[i].Name < workspaceDevDependencies[j].Name
 	})
 
-	c.processDependencies(manifests, &crate, dependencies, "dependencies", "dependency")
-	c.processDependencies(manifests, &crate, buildDependencies, "build-dependencies", "build dependency")
-	c.processDependencies(manifests, &crate, devDependencies, "dev-dependencies", "dev dependency")
-	c.processDependencies(manifests, &crate, workspaceDependencies, "workspace.dependencies", "workspace dependency")
-	c.processDependencies(manifests, &crate, workspaceBuildDependencies, "workspace.build-dependencies", "workspace build dependency")
-	c.processDependencies(manifests, &crate, workspaceDevDependencies, "workspace.dev-dependencies", "workspace dev dependency")
+	c.processDependencies(manifests, &crate, dependencies, "dependencies", "dependency", shared)
+	c.processDependencies(manifests, &crate, buildDependencies, "build-dependencies", "build dependency", shared)
+	c.processDependencies(manifests, &crate, devDependencies, "dev-dependencies", "dev dependency", shared)
+	c.processDependencies(manifests, &crate, workspaceDependencies, "workspace.dependencies", "workspace dependency", shared)
+	c.processDependencies(manifests, &crate, workspaceBuildDependencies, "workspace.build-dependencies", "workspace build dependency", shared)
+	c.processDependencies(manifests, &crate, workspaceDevDependencies, "workspace.dev-dependencies", "workspace dev dependency", shared)
 }
 
 func (c Cargo) processDependencies(
@@ -327,8 +346,22 @@ func (c Cargo) processDependencies(
 	dependencies []crateDependency,
 	depType string,
 	depTypeLabel string,
+	shared map[string]bool,
 ) {
+
 	for _, dependency := range dependencies {
+		/*
+			cargo upgrade selects a dependency by crate name across the workspace, so it would update
+			every entry of a crate used under several names, such as downgrading "rand" to the version
+			of a renamed "rand07", even in another member. The renamed entries are skipped, while the update of the others only gives
+			them a compatible bump.
+		*/
+		if c.cargoUpgradeAvailable && dependency.Package != "" && shared[dependency.crateName()] {
+			log.Debugf("skipping %s %q of %q, as its crate %q is used under several names, which cargo upgrade can't tell apart",
+				depTypeLabel, dependency.Name, crate.CargoFile, dependency.crateName())
+			continue
+		}
+
 		relativeFoundCargoFile, err := filepath.Rel(c.rootDir, crate.CargoFile)
 
 		if err != nil {
@@ -353,4 +386,32 @@ func (c Cargo) processDependencies(
 		}
 		*manifests = append(*manifests, manifest.Bytes())
 	}
+}
+
+// sharedCrateNames returns the crates that several dependencies of the given Cargo.toml files
+// use, such as "rand" for rand = "0.8" and rand07 = { package = "rand", version = "0.7" }.
+func sharedCrateNames(crates ...crateMetadata) map[string]bool {
+	count := map[string]int{}
+	for _, crate := range crates {
+		for _, dependencies := range [][]crateDependency{
+			crate.Dependencies,
+			crate.BuildDependencies,
+			crate.DevDependencies,
+			crate.WorkspaceDependencies,
+			crate.WorkspaceBuildDependencies,
+			crate.WorkspaceDevDependencies,
+		} {
+			for _, dependency := range dependencies {
+				count[dependency.crateName()]++
+			}
+		}
+	}
+
+	shared := map[string]bool{}
+	for name, n := range count {
+		if n > 1 {
+			shared[name] = true
+		}
+	}
+	return shared
 }
