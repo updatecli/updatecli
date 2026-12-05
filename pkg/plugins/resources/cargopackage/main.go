@@ -13,6 +13,7 @@ import (
 	"sort"
 	"time"
 
+	sv "github.com/Masterminds/semver/v3"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/cargo"
 
 	"github.com/go-viper/mapstructure/v2"
@@ -141,7 +142,7 @@ func (cp *CargoPackage) getVersions(ctx context.Context) (v string, versions []s
 		return cp.versionMatchingAge(published, versions)
 	}
 
-	sort.Strings(versions)
+	sortVersions(versions)
 	cp.foundVersion, err = cp.versionFilter.Search(versions)
 	if err != nil {
 		return "", nil, err
@@ -164,8 +165,8 @@ func (cp *CargoPackage) versionMatchingAge(published []PackageVersion, versions 
 		return "", kept, fmt.Errorf("%w for the cargo package %q: the registry reports no release date", age.ErrNoVersionMatchingAge, cp.spec.Package)
 	}
 
-	sort.Strings(kept)
-	sort.Strings(dated)
+	sortVersions(kept)
+	sortVersions(dated)
 
 	found, err := age.Search(&cp.versionFilter, dated, kept)
 	if err != nil {
@@ -185,6 +186,30 @@ func (cp *CargoPackage) versionMatchingAge(published []PackageVersion, versions 
 
 	cp.foundVersion = found
 	return found.GetVersion(), kept, nil
+}
+
+// sortVersions sorts versions from the lowest to the highest, as the latest version filter kind
+// picks the last one. Sorting them as text would put 0.10.0 before 0.9.0. A version that isn't
+// semantic, which a registry shouldn't publish, is sorted as text before the others.
+func sortVersions(versions []string) {
+	parsed := make(map[string]*sv.Version, len(versions))
+	for _, v := range versions {
+		if p, err := sv.NewVersion(v); err == nil {
+			parsed[v] = p
+		}
+	}
+
+	sort.SliceStable(versions, func(i, j int) bool {
+		vi, vj := parsed[versions[i]], parsed[versions[j]]
+		switch {
+		case vi != nil && vj != nil:
+			return vi.LessThan(vj)
+		case vi == nil && vj == nil:
+			return versions[i] < versions[j]
+		default:
+			return vi == nil
+		}
+	})
 }
 
 func getPackageFileDir(packageName string) (string, error) {

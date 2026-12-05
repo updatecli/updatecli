@@ -208,6 +208,27 @@ func TestSourceAge(t *testing.T) {
 	}
 }
 
+func TestSourceLatestSortsSemantically(t *testing.T) {
+	daysAgo := func(days int) string {
+		return time.Now().Add(-time.Duration(days) * 24 * time.Hour).UTC().Format(time.RFC3339Nano)
+	}
+	body := fmt.Sprintf(`{
+  "crate": {"name": "crate-test"},
+  "versions": [
+    {"num": "0.10.0", "yanked": false, "created_at": %q},
+    {"num": "0.9.0", "yanked": false, "created_at": %q}
+  ]
+}`, daysAgo(10), daysAgo(30))
+
+	for _, releaseAge := range []age.Spec{{}, {Minimum: "7d"}} {
+		cp := newMockedCargoPackage(t, Spec{Package: "crate-test", Age: releaseAge}, body)
+
+		gotResult := result.Source{}
+		require.NoError(t, cp.Source(context.Background(), pathresolver.Resolver{}, &gotResult))
+		assert.Equal(t, "0.10.0", gotResult.Information, "age %+v", releaseAge)
+	}
+}
+
 func TestSourceAgeWithRegistryIndex(t *testing.T) {
 	dir, err := CreateDummyIndex()
 	require.NoError(t, err)
