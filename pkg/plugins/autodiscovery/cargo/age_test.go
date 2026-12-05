@@ -143,9 +143,10 @@ name = "test-crate"
 version = "0.1.0"
 `), 0o600))
 
-	assert.Equal(t, map[string]string{
-		"rand":       "0.8.5",
-		"test-crate": "0.1.0",
+	assert.Equal(t, map[string][]string{
+		"rand":       {"0.8.5"},
+		"syn":        {"1.0.109", "2.0.90"},
+		"test-crate": {"0.1.0"},
 	}, getLockedVersions(lockPath))
 
 	assert.Nil(t, getLockedVersions(""))
@@ -232,4 +233,122 @@ itoa = { version = "<2" }
 	// allowdowngrade doesn't need a lower bound
 	spec.Age.AllowDowngrade = boolPtr(true)
 	assert.Contains(t, discoverSource(t, spec, rootDir, "itoa"), "        pattern: '*'\n")
+}
+
+func TestDiscoverManifestsWithAgeAndStaleLock(t *testing.T) {
+	rootDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "Cargo.toml"), []byte(`[package]
+edition = "2024"
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+serde = "1.0.200"
+rand = "0.8"
+`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "Cargo.lock"), []byte(`version = 4
+
+[[package]]
+name = "rand"
+version = "0.8.5"
+
+[[package]]
+name = "serde"
+version = "1.0.190"
+`), 0o600))
+
+	spec := Spec{Age: age.AutodiscoverySpec{Spec: age.Spec{Minimum: "7d"}}}
+
+	// A requirement raised above a stale Cargo.lock bounds the update
+	assert.Contains(t, discoverSource(t, spec, rootDir, "serde"), "        pattern: '>=1.0.200'\n")
+	// Cargo.lock resolving above the requirement bounds the update
+	assert.Contains(t, discoverSource(t, spec, rootDir, "rand"), "        pattern: '>=0.8.5'\n")
+}
+
+func TestDiscoverManifestsWithAgeBuildsPatternFromVersionInUse(t *testing.T) {
+	rootDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "Cargo.toml"), []byte(`[package]
+edition = "2024"
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+serde = "1.2.3"
+tokio = "2.0.0-rc.1"
+`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "Cargo.lock"), []byte(`version = 4
+
+[[package]]
+name = "serde"
+version = "1.4.0"
+`), 0o600))
+
+	ageSpec := age.AutodiscoverySpec{Spec: age.Spec{Minimum: "7d"}}
+
+	// A patch pattern follows the version Cargo.lock resolves, so that it can match it
+	patch := Spec{Age: ageSpec, VersionFilter: version.Filter{Kind: "semver", Pattern: "patch"}}
+	assert.Contains(t, discoverSource(t, patch, rootDir, "serde"), "        pattern: '>=1.4.0, 1.4.x'\n")
+
+	// A prerelease in use keeps accepting newer prereleases, as the release may not exist yet
+	assert.Contains(t, discoverSource(t, Spec{Age: ageSpec}, rootDir, "tokio"), "        pattern: '>=2.0.0-rc.1'\n")
+	assert.Contains(t, discoverSource(t, patch, rootDir, "tokio"), "        pattern: '>=2.0.0-rc.1, 2.0.x-0'\n")
+}
+
+func TestLockedVersion(t *testing.T) {
+	tests := []struct {
+		name          string
+		versions      []string
+		requirement   string
+		expected      string
+		expectedError bool
+	}{
+		{name: "not locked", requirement: "2", expected: ""},
+		{name: "locked once", versions: []string{"2.0.90"}, requirement: "2", expected: "2.0.90"},
+		{name: "a bare requirement is a caret one", versions: []string{"1.0.109", "2.0.90"}, requirement: "2", expected: "2.0.90"},
+		{name: "the older major", versions: []string{"1.0.109", "2.0.90"}, requirement: "1.0.100", expected: "1.0.109"},
+		{name: "a range", versions: []string{"1.0.109", "2.0.90"}, requirement: ">=1.0, <2", expected: "1.0.109"},
+		{name: "an exact requirement", versions: []string{"1.0.109", "2.0.90"}, requirement: "=2.0.90", expected: "2.0.90"},
+		{name: "the highest accepted", versions: []string{"0.7.3", "1.0.109", "2.0.90"}, requirement: ">=1", expected: "2.0.90"},
+		{name: "none accepted", versions: []string{"1.0.109", "2.0.90"}, requirement: "3", expectedError: true},
+		{name: "a requirement that isn't one", versions: []string{"1.0.109", "2.0.90"}, requirement: "not-a-version", expectedError: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := lockedVersion(tt.versions, tt.requirement)
+			if tt.expectedError {
+				assert.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, got)
+		})
+	}
+}
+
+func TestDiscoverManifestsWithAgeAndCrateLockedSeveralTimes(t *testing.T) {
+	rootDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "Cargo.toml"), []byte(`[package]
+edition = "2024"
+name = "test-crate"
+version = "0.1.0"
+
+[dependencies]
+syn = "2"
+`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "Cargo.lock"), []byte(`version = 4
+
+[[package]]
+name = "syn"
+version = "1.0.109"
+
+[[package]]
+name = "syn"
+version = "2.0.50"
+`), 0o600))
+
+	spec := Spec{Age: age.AutodiscoverySpec{Spec: age.Spec{Minimum: "7d"}}}
+
+	// The version in use is the one the requirement accepts, not the requirement lower bound
+	assert.Contains(t, discoverSource(t, spec, rootDir, "syn"), "        pattern: '>=2.0.50'\n")
 }

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -297,9 +298,23 @@ func isStrictSemver(version string) bool {
 	return true
 }
 
+// isHigherVersion reports whether a is a higher version than b. A version that can't be parsed
+// is never higher, and any version is higher than one that can't be parsed.
+func isHigherVersion(a, b string) bool {
+	va, err := sv.NewVersion(a)
+	if err != nil {
+		return false
+	}
+	vb, err := sv.NewVersion(b)
+	if err != nil {
+		return true
+	}
+	return va.GreaterThan(vb)
+}
+
 // lockedVersions returns the versions a Cargo.lock file resolves, see getLockedVersions.
 // A lock file is only read once, as it's shared by the crates of a workspace.
-func (c Cargo) lockedVersions(lockPath string) map[string]string {
+func (c Cargo) lockedVersions(lockPath string) map[string][]string {
 	if locked, found := c.lockFiles[lockPath]; found {
 		return locked
 	}
@@ -312,10 +327,9 @@ func (c Cargo) lockedVersions(lockPath string) map[string]string {
 	return locked
 }
 
-// getLockedVersions returns the version Cargo.lock resolves for each crate, keyed by crate name.
-// A crate resolved to several versions, such as by different dependents, is left out, as the
-// version a dependency uses can't be told apart.
-func getLockedVersions(lockPath string) map[string]string {
+// getLockedVersions returns the versions Cargo.lock resolves for each crate, keyed by crate name.
+// A crate may be resolved to several versions, such as syn 1 and syn 2 by different dependents.
+func getLockedVersions(lockPath string) map[string][]string {
 	if lockPath == "" {
 		return nil
 	}
@@ -332,18 +346,68 @@ func getLockedVersions(lockPath string) map[string]string {
 		return nil
 	}
 
-	locked := map[string]string{}
-	ambiguous := map[string]bool{}
+	locked := map[string][]string{}
 	for _, p := range lock.Package {
-		if existing, found := locked[p.Name]; found && existing != p.Version {
-			ambiguous[p.Name] = true
+		if !slices.Contains(locked[p.Name], p.Version) {
+			locked[p.Name] = append(locked[p.Name], p.Version)
 		}
-		locked[p.Name] = p.Version
-	}
-
-	for name := range ambiguous {
-		delete(locked, name)
 	}
 
 	return locked
+}
+
+// lockedVersion returns the version Cargo.lock resolves for a dependency, among the versions
+// it resolves for its crate, or "" when it resolves none. When the crate is locked at several
+// versions, it's the highest one the dependency's requirement accepts. It returns an error when
+// it can't tell which one the dependency uses.
+func lockedVersion(versions []string, requirement string) (string, error) {
+	switch len(versions) {
+	case 0:
+		return "", nil
+	case 1:
+		return versions[0], nil
+	}
+
+	constraint, err := cargoRequirementConstraint(requirement)
+	if err != nil {
+		return "", fmt.Errorf("several versions are locked (%s) and the version requirement can't tell them apart: %w",
+			strings.Join(versions, ", "), err)
+	}
+
+	var highest *sv.Version
+	for _, v := range versions {
+		parsed, err := sv.NewVersion(v)
+		if err != nil || !constraint.Check(parsed) {
+			continue
+		}
+		if highest == nil || parsed.GreaterThan(highest) {
+			highest = parsed
+		}
+	}
+
+	if highest == nil {
+		return "", fmt.Errorf("several versions are locked (%s), none accepted by the version requirement %q",
+			strings.Join(versions, ", "), requirement)
+	}
+
+	return highest.Original(), nil
+}
+
+// cargoRequirementConstraint returns the semver constraint of a Cargo version requirement.
+// Cargo reads a bare version, such as "1.2.3", as a caret requirement, "^1.2.3", while a
+// semver constraint reads it as an exact one, so a caret is added to it.
+func cargoRequirementConstraint(requirement string) (*sv.Constraints, error) {
+	var comparators []string
+	for _, comparator := range strings.Split(requirement, ",") {
+		comparator = strings.TrimSpace(comparator)
+		if comparator == "" {
+			continue
+		}
+		if comparator[0] >= '0' && comparator[0] <= '9' {
+			comparator = "^" + comparator
+		}
+		comparators = append(comparators, comparator)
+	}
+
+	return sv.NewConstraint(strings.Join(comparators, ", "))
 }

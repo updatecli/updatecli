@@ -109,7 +109,7 @@ type Cargo struct {
 	// cargoUpgradeAvailable tells if `cargo upgrade` (from cargo-edits) is available
 	cargoUpgradeAvailable bool
 	// lockFiles caches the versions resolved by each Cargo.lock file read, keyed by path
-	lockFiles map[string]map[string]string
+	lockFiles map[string]map[string][]string
 }
 
 // New return a new valid Cargo object.
@@ -165,7 +165,7 @@ func New(spec interface{}, rootDir, scmID, actionID string) (Cargo, error) {
 		versionFilter:         newFilter,
 		cargoAvailable:        isCargoAvailable(),
 		cargoUpgradeAvailable: isCargoUpgradeAvailable(),
-		lockFiles:             map[string]map[string]string{},
+		lockFiles:             map[string]map[string][]string{},
 	}, nil
 
 }

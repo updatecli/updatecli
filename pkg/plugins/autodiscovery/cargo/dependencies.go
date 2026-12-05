@@ -107,18 +107,39 @@ func (c Cargo) generateManifest(
 		version lower than the one in use, which is the one Cargo.lock resolves when known.
 	*/
 	if filter.Kind == version.SEMVERVERSIONKIND && c.spec.Age.NeverDowngrade() {
+		/*
+			When Cargo.lock resolves several versions of the crate and can't tell which one the
+			dependency uses, the version in use is unknown, so the dependency is skipped.
+		*/
+		locked, err := lockedVersion(c.lockedVersions(crate.CargoLockFile)[dependency.Name], dependency.Version)
+		if err != nil {
+			return manifest, fmt.Errorf("skipping %s %q of crate %q: %w", dependencyTypeLabel, dependency.Name, crate.Name, err)
+		}
+
 		currentVersion, err := requirementLowerBound(dependency.Version)
-		if locked, found := c.lockedVersions(crate.CargoLockFile)[dependency.Name]; found {
+		/*
+			Cargo.lock usually resolves a version above the requirement, but a stale one may
+			resolve below a requirement raised in Cargo.toml, so the higher one bounds the update.
+		*/
+		if locked != "" && (err != nil || isHigherVersion(locked, currentVersion)) {
 			currentVersion, err = locked, nil
 		}
 		/*
 			Without a lower bound, the update could fall back below the version in use, so the
-			dependency is skipped, as when it can't be told apart in Cargo.lock.
+			dependency is skipped.
 		*/
 		if err != nil {
 			return manifest, fmt.Errorf("skipping %s %q of crate %q: %w", dependencyTypeLabel, dependency.Name, crate.Name, err)
 		}
-		sourceVersionFilterPattern = version.BoundPattern(sourceVersionFilterPattern, currentVersion)
+		/*
+			The pattern is built from the version in use rather than from the requirement, as
+			Cargo.lock may resolve a higher one, which a patch or minor pattern built from the
+			requirement wouldn't match. A prerelease in use also keeps accepting newer prereleases.
+		*/
+		sourceVersionFilterPattern, err = c.spec.Age.GreaterThanPattern(&c.versionFilter, currentVersion)
+		if err != nil {
+			return manifest, fmt.Errorf("skipping %s %q of crate %q: building version filter pattern: %w", dependencyTypeLabel, dependency.Name, crate.Name, err)
+		}
 	}
 
 	cargoFile, err := filepath.Rel(c.rootDir, crate.CargoFile)
