@@ -1,10 +1,17 @@
 package cargopackage
 
 import (
+	"errors"
 	"time"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+)
+
+var (
+	// errNoReleaseDate is returned, with age.ErrNoVersionMatchingAge, when the registry doesn't
+	// date the versions the age filter would have to check, so that waiting won't help.
+	errNoReleaseDate = errors.New("the registry reports no release date")
 )
 
 // releaseDate returns the publication date of a version, from the "created_at" field

@@ -36,6 +36,10 @@ func (cp CargoPackage) Source(ctx context.Context, pathResolver pathresolver.Res
 			log.Debugln(err)
 			resultSource.Result = result.SKIPPED
 			resultSource.Description = fmt.Sprintf("no version of the cargo package %q matches the age filter yet", cp.spec.Package)
+			// Without release dates, the age filter can't be applied, however long it waits
+			if errors.Is(err, errNoReleaseDate) {
+				resultSource.Description = fmt.Sprintf("the registry reports no release date for the versions of the cargo package %q matching the version filter, so the age filter can't be applied", cp.spec.Package)
+			}
 			return nil
 		}
 

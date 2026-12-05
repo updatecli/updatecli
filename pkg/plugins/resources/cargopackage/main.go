@@ -162,7 +162,7 @@ func (cp *CargoPackage) versionMatchingAge(published []PackageVersion, versions 
 	kept, dated := filterVersionsByAge(published, cp.spec.Age)
 
 	if len(dated) == 0 {
-		return "", kept, fmt.Errorf("%w for the cargo package %q: the registry reports no release date", age.ErrNoVersionMatchingAge, cp.spec.Package)
+		return "", kept, fmt.Errorf("%w for the cargo package %q: %w", age.ErrNoVersionMatchingAge, cp.spec.Package, errNoReleaseDate)
 	}
 
 	sortVersions(kept)
@@ -177,8 +177,8 @@ func (cp *CargoPackage) versionMatchingAge(published []PackageVersion, versions 
 		// While no version passes the age filter, a version the filter matches may only lack a
 		// release date, which the age filter can't check
 		if len(kept) == 0 && age.MatchesUndated(&cp.versionFilter, versions, dated) {
-			return "", kept, fmt.Errorf("%w for the cargo package %q: the registry reports no release date for the versions matching %q",
-				age.ErrNoVersionMatchingAge, cp.spec.Package, cp.versionFilter.Pattern)
+			return "", kept, fmt.Errorf("%w for the cargo package %q: %w for the versions matching %q",
+				age.ErrNoVersionMatchingAge, cp.spec.Package, errNoReleaseDate, cp.versionFilter.Pattern)
 		}
 
 		return "", nil, err

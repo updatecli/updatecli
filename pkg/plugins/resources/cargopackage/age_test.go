@@ -244,6 +244,18 @@ func TestSourceAgeWithRegistryIndex(t *testing.T) {
 	gotResult := result.Source{}
 	require.NoError(t, cp.Source(context.Background(), pathresolver.Resolver{}, &gotResult))
 	assert.Equal(t, result.SKIPPED, gotResult.Result)
+	// Waiting won't help, so the description mustn't say "yet"
+	assert.Contains(t, gotResult.Description, "no release date")
+	assert.NotContains(t, gotResult.Description, "yet")
+}
+
+func TestSourceAgeCoolingDownDescription(t *testing.T) {
+	cp := newMockedCargoPackage(t, Spec{Package: "crate-test", Age: age.Spec{Minimum: "60d"}}, packageDataWithDates())
+
+	gotResult := result.Source{}
+	require.NoError(t, cp.Source(context.Background(), pathresolver.Resolver{}, &gotResult))
+	assert.Equal(t, result.SKIPPED, gotResult.Result)
+	assert.Contains(t, gotResult.Description, "matches the age filter yet")
 }
 
 func TestConditionAge(t *testing.T) {
