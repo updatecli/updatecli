@@ -227,26 +227,42 @@ func TestSourceAgeWithRegistryIndex(t *testing.T) {
 
 func TestConditionAge(t *testing.T) {
 	tests := []struct {
-		name     string
-		version  string
-		body     string
-		expected bool
+		name            string
+		version         string
+		body            string
+		expected        bool
+		expectedMessage string
 	}{
 		{
-			name:     "a version old enough passes",
-			version:  "1.1.0",
-			body:     packageDataWithDates(),
-			expected: true,
+			name:            "a version old enough passes",
+			version:         "1.1.0",
+			body:            packageDataWithDates(),
+			expected:        true,
+			expectedMessage: "matching the age filter",
 		},
 		{
-			name:    "a version still cooling down fails",
-			version: "1.2.0",
-			body:    packageDataWithDates(),
+			name:            "a version still cooling down fails without being reported missing",
+			version:         "1.2.0",
+			body:            packageDataWithDates(),
+			expectedMessage: "doesn't match the age filter",
 		},
 		{
-			name:    "a registry reporting no release date fails without error",
-			version: "1.1.0",
-			body:    packageDataWithoutDates,
+			name:            "a registry reporting no release date fails without error",
+			version:         "1.1.0",
+			body:            packageDataWithoutDates,
+			expectedMessage: "no release date",
+		},
+		{
+			name:            "a yanked version doesn't exist",
+			version:         "1.3.0",
+			body:            packageDataWithDates(),
+			expectedMessage: "doesn't exist",
+		},
+		{
+			name:            "a version never published doesn't exist",
+			version:         "9.9.9",
+			body:            packageDataWithDates(),
+			expectedMessage: "doesn't exist",
 		},
 	}
 
@@ -258,11 +274,31 @@ func TestConditionAge(t *testing.T) {
 				Age:     age.Spec{Minimum: "7d"},
 			}, tt.body)
 
-			pass, _, err := cp.Condition(context.Background(), "", nil, pathresolver.Resolver{})
+			pass, message, err := cp.Condition(context.Background(), "", nil, pathresolver.Resolver{})
 			require.NoError(t, err)
 			assert.Equal(t, tt.expected, pass)
+			assert.Contains(t, message, tt.expectedMessage)
 		})
 	}
+}
+
+func TestConditionAgeWithRegistryIndex(t *testing.T) {
+	dir, err := CreateDummyIndex()
+	require.NoError(t, err)
+	defer os.RemoveAll(dir)
+
+	cp, err := New(Spec{
+		Registry: cargo.Registry{RootDir: dir},
+		Package:  "crate-test",
+		Version:  "0.1.0",
+		Age:      age.Spec{Minimum: "7d"},
+	}, false)
+	require.NoError(t, err)
+
+	pass, message, err := cp.Condition(context.Background(), "", nil, pathresolver.Resolver{})
+	require.NoError(t, err)
+	assert.False(t, pass)
+	assert.Contains(t, message, "no release date")
 }
 
 func TestNewInvalidAge(t *testing.T) {
