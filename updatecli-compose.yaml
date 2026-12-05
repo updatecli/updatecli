@@ -76,7 +76,7 @@ policies:
 
   - name: Sync Updatecli workflows
     id: updatecli
-    policy: ghcr.io/updatecli/policies/updatecli/githubaction/scaffold:0.3.0@sha256:fd4a504b762f5b6493947985759f8be93f9bfc22175cddbdd4a41e77fc03b414
+    policy: ghcr.io/updatecli/policies/updatecli/githubaction/scaffold:0.4.0@sha256:78139ef8eeda3440ee96840f597f9716f3aadea894b348ce0a19f6cae389a387
     valuesinline:
       gha:
         golang:
