@@ -59,7 +59,7 @@ policies:
               "github.com/Masterminds/*": ""
   - name: Module from github.com/shurcooL
     id: golang_major_shurcooL
-    policy: ghcr.io/updatecli/policies/autodiscovery/golang:0.14.0@sha256:dcca03ce07083bd34140d85ad2e1317ef6f40ea258f2b3c67edf3823a25d303f
+    policy: ghcr.io/updatecli/policies/autodiscovery/golang:0.15.0@sha256:5adf7d6361895c0452f248d2b823ae56c4c44e4c2bb3bc0edd011c2fd5abd61b
     valuesinline:
       name: "deps(golang): Bump Major version for github.com/shurcooL module"
       pipelineid: "golang/gomod/major/github/com/shurcooL"
