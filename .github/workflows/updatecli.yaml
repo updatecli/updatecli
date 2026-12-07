@@ -2,10 +2,15 @@
 name: Updatecli
 on:
   release:
+    types: [published]
   workflow_dispatch:
   schedule:
     - cron: "0 12 */14 * *"
 permissions: {}
+# Apply and update runs push to the same Updatecli branches: run one at a time.
+concurrency:
+  group: updatecli
+  cancel-in-progress: false
 jobs:
   updatecli:
     runs-on: ubuntu-latest

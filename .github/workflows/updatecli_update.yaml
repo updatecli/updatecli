@@ -4,10 +4,14 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - main
+      - "main"
   schedule:
     - cron: "0 3 * * *"
 permissions: {}
+# Apply and update runs push to the same Updatecli branches: run one at a time.
+concurrency:
+  group: updatecli
+  cancel-in-progress: false
 jobs:
   updatecli:
     name: "Updatecli - ${{ matrix.target_name }}"
