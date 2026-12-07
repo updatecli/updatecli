@@ -15,7 +15,7 @@ policies:
 
   - name: Update Updatecli policies
     id: root_updatecli_policies
-    policy: ghcr.io/updatecli/policies/updatecli/autodiscovery:0.9.0@sha256:67026697434a99f6e01a662caa662e8ed02e39e8abf8f7399ab673d113abb360
+    policy: ghcr.io/updatecli/policies/updatecli/autodiscovery:0.10.0@sha256:c5e2e144aeb8132741c208c77fa0aaae80eb6e1e608c78f618dc29ee8cc582a1
     valuesinline:
       spec:
         files:
