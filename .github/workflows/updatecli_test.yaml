@@ -22,8 +22,15 @@ jobs:
           go-version-file: "go.mod"
           cache: false
         id: go
+      # Catch unknown keys, missing files and invalid manifests before the dry run.
+      - name: "Validate updatecli configuration"
+        run: "updatecli compose validate"
+        env:
+          # This step is executed in untrusted context. We use a token with minimal permissions.
+          UPDATECLI_GITHUB_USERNAME: ${{ github.actor }}
+          UPDATECLI_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: "Test updatecli in dry-run mode"
-        run: "updatecli compose diff"
+        run: "updatecli compose diff --disable-changelog"
         env:
           # This step is executed in untrusted context. We use a token with minimal permissions.
           UPDATECLI_GITHUB_USERNAME: ${{ github.actor }}
