@@ -341,7 +341,10 @@ func (g *Github) CreateCommit(ctx context.Context, workingDir string, commitMess
 			return "", err
 		}
 		if localHead != headOid {
-			headOid = g.fastForwardWorkingBranch(ctx, workingBranch, headOid, localHead)
+			headOid, err = g.fastForwardWorkingBranch(ctx, workingDir, workingBranch, headOid, localHead)
+			if err != nil {
+				return "", err
+			}
 		}
 	}
 

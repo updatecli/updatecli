@@ -178,8 +178,10 @@ func TestFastForwardWorkingBranch(t *testing.T) {
 	tests := []struct {
 		name         string
 		refs         map[string]string
+		ahead        bool
 		updateRefErr error
 		wantOid      string
+		wantErr      bool
 		wantOps      []string
 	}{
 		{
@@ -187,32 +189,37 @@ func TestFastForwardWorkingBranch(t *testing.T) {
 			refs: map[string]string{
 				"refs/heads/updatecli_42": "stale-oid",
 			},
+			ahead:   true,
 			wantOid: "local-oid",
 			wantOps: []string{
 				"updateRef id:refs/heads/updatecli_42 to local-oid force=false",
 			},
 		},
 		{
-			name: "refused fast-forward keeps the remote head",
+			name: "failed fast-forward is an error",
 			refs: map[string]string{
 				"refs/heads/updatecli_42": "stale-oid",
 			},
-			updateRefErr: errors.New("Update is not a fast forward"),
-			wantOid:      "stale-oid",
+			ahead:        true,
+			updateRefErr: errors.New("boom"),
+			wantErr:      true,
 			wantOps: []string{
 				"updateRef id:refs/heads/updatecli_42 to local-oid force=false",
 			},
+		},
+		{
+			name: "local head not ahead of the working branch keeps the remote head",
+			refs: map[string]string{
+				"refs/heads/updatecli_42": "stale-oid",
+			},
+			wantOid: "stale-oid",
 		},
 		{
 			name: "working branch moved since it was read is left alone",
 			refs: map[string]string{
 				"refs/heads/updatecli_42": "other-oid",
 			},
-			wantOid: "stale-oid",
-		},
-		{
-			name:    "missing working branch is left alone",
-			refs:    map[string]string{},
+			ahead:   true,
 			wantOid: "stale-oid",
 		},
 	}
@@ -221,12 +228,18 @@ func TestFastForwardWorkingBranch(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := &refRecordingClient{refs: tt.refs, updateRefErr: tt.updateRefErr}
 			g := &Github{
-				Spec:   Spec{Owner: "updatecli", Repository: "updatecli"},
-				client: c,
+				Spec:             Spec{Owner: "updatecli", Repository: "updatecli"},
+				client:           c,
+				nativeGitHandler: &localGitHandler{head: "local-oid", ahead: tt.ahead},
 			}
 
-			oid := g.fastForwardWorkingBranch(context.Background(), "updatecli_42", "stale-oid", "local-oid")
+			oid, err := g.fastForwardWorkingBranch(context.Background(), t.TempDir(), "updatecli_42", "stale-oid", "local-oid")
 
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
 			assert.Equal(t, tt.wantOid, oid)
 			assert.Equal(t, tt.wantOps, c.ops)
 		})
@@ -234,11 +247,17 @@ func TestFastForwardWorkingBranch(t *testing.T) {
 }
 
 // localGitHandler reports a local working branch at head with files changed,
-// and no branch reset.
+// and no branch reset. ahead tells whether the remote head is an ancestor of
+// head.
 type localGitHandler struct {
 	gitgeneric.GitHandler
 	head  string
+	ahead bool
 	files []string
+}
+
+func (h *localGitHandler) IsAncestor(ancestor, descendant, workingDir string) (bool, error) {
+	return h.ahead, nil
 }
 
 func (h *localGitHandler) GetChangedFiles(workingDir string) ([]string, error) {
@@ -257,7 +276,9 @@ func TestCreateCommitOnLocalHead(t *testing.T) {
 	tests := []struct {
 		name         string
 		localHead    string
+		ahead        bool
 		updateRefErr error
+		wantErr      bool
 		wantOps      []string
 	}{
 		{
@@ -265,6 +286,7 @@ func TestCreateCommitOnLocalHead(t *testing.T) {
 			// branch, the remote one is still at its stale head.
 			name:      "remote working branch behind the local one",
 			localHead: "main-oid",
+			ahead:     true,
 			wantOps: []string{
 				"updateRef id:refs/heads/updatecli_42 to main-oid force=false",
 				"commit on refs/heads/updatecli_42 expecting main-oid",
@@ -273,17 +295,28 @@ func TestCreateCommitOnLocalHead(t *testing.T) {
 		{
 			name:      "remote working branch at the local head",
 			localHead: "stale-oid",
+			ahead:     true,
 			wantOps: []string{
 				"commit on refs/heads/updatecli_42 expecting stale-oid",
 			},
 		},
 		{
-			name:         "fast-forward refused",
+			// For instance, the local branch hasn't caught up with a commit
+			// created just before.
+			name:      "local head not ahead of the remote working branch",
+			localHead: "older-oid",
+			wantOps: []string{
+				"commit on refs/heads/updatecli_42 expecting stale-oid",
+			},
+		},
+		{
+			name:         "failed fast-forward creates no commit",
 			localHead:    "main-oid",
-			updateRefErr: errors.New("Update is not a fast forward"),
+			ahead:        true,
+			updateRefErr: errors.New("boom"),
+			wantErr:      true,
 			wantOps: []string{
 				"updateRef id:refs/heads/updatecli_42 to main-oid force=false",
-				"commit on refs/heads/updatecli_42 expecting stale-oid",
 			},
 		},
 	}
@@ -298,15 +331,23 @@ func TestCreateCommitOnLocalHead(t *testing.T) {
 				updateRefErr: tt.updateRefErr,
 			}
 			g := &Github{
-				Spec:             Spec{Owner: "updatecli", Repository: "updatecli", Branch: "updatecli_42"},
-				client:           c,
-				nativeGitHandler: &localGitHandler{head: tt.localHead, files: []string{"a.yaml"}},
+				Spec:   Spec{Owner: "updatecli", Repository: "updatecli", Branch: "updatecli_42"},
+				client: c,
+				nativeGitHandler: &localGitHandler{
+					head:  tt.localHead,
+					ahead: tt.ahead,
+					files: []string{"a.yaml"},
+				},
 			}
 
 			oid, err := g.CreateCommit(context.Background(), dir, "bump", 0)
 
-			require.NoError(t, err)
-			assert.Equal(t, "new-oid", oid)
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, "new-oid", oid)
+			}
 			assert.Equal(t, tt.wantOps, c.ops)
 		})
 	}
