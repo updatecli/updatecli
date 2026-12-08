@@ -93,6 +93,46 @@ func (g *Github) queryRef(ctx context.Context, branch string, retry int) (reposi
 	return q.Repository.ID, q.Repository.Ref.ID, q.Repository.Ref.Target.Oid, nil
 }
 
+// fastForwardWorkingBranch moves workingBranch on GitHub from remoteOid to
+// localOid, the head of the local working branch, and returns the commit the
+// next commit must be created on top of.
+//
+// The local working branch can be ahead of the remote one without any local
+// commit. Checkout pulls the source branch into it, so a working branch left
+// behind the source branch, for instance by an earlier pull request merged
+// without deleting its branch, is only fast-forwarded locally. Committing on
+// remoteOid would then apply files compared against the local tree to another
+// tree, and the next push would force the local branch over that commit.
+//
+// The ref update isn't forced, so GitHub refuses it unless remoteOid is an
+// ancestor of localOid, and no remote commit can be lost. When it's refused,
+// for example because the local branch hasn't caught up with a commit created
+// just before, the commit is created on remoteOid as before.
+func (g *Github) fastForwardWorkingBranch(ctx context.Context, workingBranch, remoteOid, localOid string) string {
+	_, refID, headOid, err := g.queryRef(ctx, workingBranch, 0)
+	if err != nil {
+		log.Warningf("failed to look up branch %q, creating the commit on top of %q: %s", workingBranch, remoteOid, err)
+		return remoteOid
+	}
+	if refID == "" || headOid != remoteOid {
+		return remoteOid
+	}
+
+	var updated updateRefMutation
+	if err := g.client.Mutate(ctx, &updated, githubv4.UpdateRefInput{
+		RefID: refID,
+		Oid:   githubv4.GitObjectID(localOid),
+		Force: githubv4.NewBoolean(false),
+	}, nil); err != nil {
+		log.Debugf("branch %q can't be fast-forwarded from %q to the local head %q, creating the commit on top of %q: %s",
+			workingBranch, remoteOid, localOid, remoteOid, err)
+		return remoteOid
+	}
+
+	log.Debugf("branch %q fast-forwarded from %q to the local head %q", workingBranch, remoteOid, localOid)
+	return localOid
+}
+
 // commitOnSourceBranch creates a commit with fileChanges whose parent is
 // sourceOid, the source branch commit the working branch was reset to, then
 // points workingBranch at it.
