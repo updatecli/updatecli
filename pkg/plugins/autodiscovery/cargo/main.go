@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/cargo"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
@@ -69,6 +70,26 @@ type Spec struct {
 	//   ```
 	//
 	VersionFilter version.Filter `yaml:",omitempty"`
+	// "age" defines the minimum or maximum age of a release to be considered valid.
+	//
+	// remark:
+	//   * it accepts a duration string, such as "24h", "7d", "3w" or "1y".
+	//   * it is propagated to the generated cargopackage sources.
+	//   * a release's age is the publication date the crates.io API reports. A registry index,
+	//     such as one set with "registries", holds no dates, so the generated sources are skipped.
+	//   * by default, the age filter doesn't make an update fall back to a version lower than
+	//     the one Cargo.lock resolves, or the one in Cargo.toml without Cargo.lock. While every
+	//     newer release is too recent, the update is skipped. Set "allowdowngrade" to true to
+	//     fall back to the newest release old enough instead. Kinds other than "semver", such
+	//     as "latest", can't exclude lower versions.
+	//
+	// example:
+	//   ```
+	//   age:
+	//     minimum: 7d
+	//   ```
+	//
+	Age age.AutodiscoverySpec `yaml:",omitempty"`
 }
 
 // Cargo struct holds all information needed to generate cargo manifest.
@@ -87,6 +108,8 @@ type Cargo struct {
 	cargoAvailable bool
 	// cargoUpgradeAvailable tells if `cargo upgrade` (from cargo-edits) is available
 	cargoUpgradeAvailable bool
+	// lockFiles caches the versions resolved by each Cargo.lock file read, keyed by path
+	lockFiles map[string]map[string][]string
 }
 
 // New return a new valid Cargo object.
@@ -106,6 +129,10 @@ func New(spec interface{}, rootDir, scmID, actionID string) (Cargo, error) {
 	// Validate only rules
 	if err := s.Only.Validate(); err != nil {
 		return Cargo{}, fmt.Errorf("invalid only spec: %w", err)
+	}
+
+	if err := s.Age.Validate(); err != nil {
+		return Cargo{}, fmt.Errorf("wrong age spec: %w", err)
 	}
 
 	dir := rootDir
@@ -138,6 +165,7 @@ func New(spec interface{}, rootDir, scmID, actionID string) (Cargo, error) {
 		versionFilter:         newFilter,
 		cargoAvailable:        isCargoAvailable(),
 		cargoUpgradeAvailable: isCargoUpgradeAvailable(),
+		lockFiles:             map[string]map[string][]string{},
 	}, nil
 
 }
