@@ -16,7 +16,19 @@ import (
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
-const mockedRegistryURL = "https://crates.io/api/v1/crates"
+const (
+	mockedRegistryURL = "https://crates.io/api/v1/crates"
+
+	// packageDataWithoutDates is a crates.io API response listing 1.0.0 and 1.1.0, without
+	// any release date.
+	packageDataWithoutDates = `{
+  "crate": {"name": "crate-test"},
+  "versions": [
+    {"num": "1.1.0", "yanked": false},
+    {"num": "1.0.0", "yanked": false}
+  ]
+}`
+)
 
 // packageDataWithDates returns a crates.io API response listing 1.0.0, released 30 days ago,
 // 1.1.0, released 10 days ago, 1.2.0, released 2 days ago, and 1.3.0 released 2 days ago but yanked.
@@ -47,14 +59,6 @@ func packageDataPartiallyDated() string {
   ]
 }`, time.Now().Add(-30*24*time.Hour).UTC().Format(time.RFC3339Nano))
 }
-
-const packageDataWithoutDates = `{
-  "crate": {"name": "crate-test"},
-  "versions": [
-    {"num": "1.1.0", "yanked": false},
-    {"num": "1.0.0", "yanked": false}
-  ]
-}`
 
 func newMockedCargoPackage(t *testing.T, spec Spec, body string) *CargoPackage {
 	t.Helper()
