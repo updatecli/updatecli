@@ -183,3 +183,9 @@ func TestRegistrySettings(t *testing.T) {
 		})
 	}
 }
+
+func TestSortVersions(t *testing.T) {
+	versions := []string{"0.10.0", "1.0.0-beta.1", "0.9.0", "not-a-version", "1.0.0", "0.2.0"}
+	sortVersions(versions)
+	assert.Equal(t, []string{"not-a-version", "0.2.0", "0.9.0", "0.10.0", "1.0.0-beta.1", "1.0.0"}, versions)
+}
