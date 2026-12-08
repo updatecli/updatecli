@@ -94,8 +94,9 @@ func (g *Github) queryRef(ctx context.Context, branch string, retry int) (reposi
 }
 
 // fastForwardWorkingBranch moves workingBranch on GitHub from remoteOid to
-// localOid, the head of the local working branch, and returns the commit the
-// next commit must be created on top of.
+// localOid, the head of the local working branch, when the local branch is
+// ahead of it, and returns the commit the next commit must be created on top
+// of.
 //
 // The local working branch can be ahead of the remote one without any local
 // commit. Checkout pulls the source branch into it, so a working branch left
@@ -104,18 +105,29 @@ func (g *Github) queryRef(ctx context.Context, branch string, retry int) (reposi
 // remoteOid would then apply files compared against the local tree to another
 // tree, and the next push would force the local branch over that commit.
 //
-// The ref update isn't forced, so GitHub refuses it unless remoteOid is an
-// ancestor of localOid, and no remote commit can be lost. When it's refused,
-// for example because the local branch hasn't caught up with a commit created
-// just before, the commit is created on remoteOid as before.
-func (g *Github) fastForwardWorkingBranch(ctx context.Context, workingBranch, remoteOid, localOid string) string {
+// If remoteOid isn't an ancestor of localOid in the local repository, the
+// local branch isn't ahead: it hasn't caught up with a commit created just
+// before, or it diverged. The commit is then created on remoteOid as before.
+// Otherwise a failed update is returned as an error rather than creating the
+// commit on the stale remote head. The update isn't forced, so it can't drop
+// a commit pushed to the branch in the meantime either.
+func (g *Github) fastForwardWorkingBranch(ctx context.Context, workingDir, workingBranch, remoteOid, localOid string) (string, error) {
+	ahead, err := g.nativeGitHandler.IsAncestor(remoteOid, localOid, workingDir)
+	if err != nil {
+		return "", fmt.Errorf("checking whether branch %q is behind the local head %q: %w", workingBranch, localOid, err)
+	}
+	if !ahead {
+		return remoteOid, nil
+	}
+
 	_, refID, headOid, err := g.queryRef(ctx, workingBranch, 0)
 	if err != nil {
-		log.Warningf("failed to look up branch %q, creating the commit on top of %q: %s", workingBranch, remoteOid, err)
-		return remoteOid
+		return "", err
 	}
 	if refID == "" || headOid != remoteOid {
-		return remoteOid
+		// The branch changed since its head was read. Creating the commit
+		// on remoteOid fails and CreateCommit retries with the new head.
+		return remoteOid, nil
 	}
 
 	var updated updateRefMutation
@@ -124,13 +136,11 @@ func (g *Github) fastForwardWorkingBranch(ctx context.Context, workingBranch, re
 		Oid:   githubv4.GitObjectID(localOid),
 		Force: githubv4.NewBoolean(false),
 	}, nil); err != nil {
-		log.Debugf("branch %q can't be fast-forwarded from %q to the local head %q, creating the commit on top of %q: %s",
-			workingBranch, remoteOid, localOid, remoteOid, err)
-		return remoteOid
+		return "", fmt.Errorf("fast-forwarding branch %q from %q to the local head %q: %w", workingBranch, remoteOid, localOid, err)
 	}
 
 	log.Debugf("branch %q fast-forwarded from %q to the local head %q", workingBranch, remoteOid, localOid)
-	return localOid
+	return localOid, nil
 }
 
 // commitOnSourceBranch creates a commit with fileChanges whose parent is
