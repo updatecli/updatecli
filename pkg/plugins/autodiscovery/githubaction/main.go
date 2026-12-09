@@ -133,7 +133,10 @@ type Spec struct {
 	//     "versionfilter" kind isn't semver, such as "latest". While every newer release is
 	//     too recent, the update is skipped. Set "allowdowngrade" to true to fall back to the
 	//     newest release old enough instead.
-	//   * the age filter is not applied to the Docker images referenced by a workflow.
+	//   * it also applies to the Docker images referenced by a workflow, dated by their creation
+	//     date, see the "dockerimage" resource "age" setting. A tag without a creation date is never
+	//     selected. It doesn't apply to them when only the digest is updated, such as for the tag
+	//     "latest", or with the "versionfilter" kind "latest".
 	//
 	// example:
 	//   ```

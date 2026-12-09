@@ -16,6 +16,8 @@ import (
 	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 	goyaml "go.yaml.in/yaml/v4"
 )
 
@@ -356,12 +358,14 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 			// doesn't change: the autodiscovery spec has no tag filter to override it.
 			if !w.spec.VersionFilter.IsZero() {
 				versionFilterKind = w.versionFilter.Kind
-				versionFilterPattern, err = w.versionFilter.GreaterThanPattern(imageTag)
+				versionFilterPattern, err = w.spec.Age.GreaterThanPattern(&w.versionFilter, imageTag)
 				versionFilterRegex = w.versionFilter.Regex
 				if err != nil {
 					log.Debugf("building version filter pattern: %s", err)
 					versionFilterPattern = "*"
 				}
+			} else if w.spec.Age.MayDowngrade() {
+				versionFilterPattern = version.UnboundedPattern(imageTag)
 			}
 
 			// A mirror may not serve a version found upstream yet, or may serve it under
@@ -370,17 +374,17 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 
 			var tmpl *template.Template
 			if w.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateDigestAndLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDigestAndLatest)
 				if err != nil {
 					return nil, err
 				}
 			} else if w.digest && sourceSpec == nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateDigest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDigest)
 				if err != nil {
 					return nil, err
 				}
 			} else if !w.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateLatest)
 				if err != nil {
 					return nil, err
 				}
@@ -405,6 +409,7 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 				TagFilter               string
 				VersionFilterKind       string
 				VersionFilterPattern    string
+				SourceAge               age.Spec
 				VersionFilterRegex      string
 				ScmID                   string
 				MirrorCondition         bool
@@ -428,6 +433,7 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 				TagFilter:               tagFilter,
 				VersionFilterKind:       versionFilterKind,
 				VersionFilterPattern:    versionFilterPattern,
+				SourceAge:               w.spec.Age.Spec,
 				VersionFilterRegex:      versionFilterRegex,
 				ScmID:                   w.scmID,
 				MirrorCondition:         sourceImageName != imageName,
