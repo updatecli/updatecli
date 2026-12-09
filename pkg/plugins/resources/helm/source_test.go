@@ -126,8 +126,14 @@ func TestSourceAge(t *testing.T) {
 			expectedResult: result.SKIPPED,
 		},
 		{
-			name:           "the only matching version has no creation date",
-			age:            age.Spec{Minimum: "7d"},
+			name:          "only an undated version matches while another passes the age filter",
+			age:           age.Spec{Minimum: "7d"},
+			filter:        version.Filter{Kind: "semver", Pattern: ">=1.2.0"},
+			expectedError: true,
+		},
+		{
+			name:           "only an undated version matches and no version passes the age filter",
+			age:            age.Spec{Minimum: "36500d"},
 			filter:         version.Filter{Kind: "semver", Pattern: ">=1.2.0"},
 			expectedResult: result.SKIPPED,
 		},

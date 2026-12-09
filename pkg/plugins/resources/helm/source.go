@@ -65,12 +65,12 @@ func (c *Chart) Source(ctx context.Context, pathResolver pathresolver.Resolver, 
 	c.foundVersion, err = age.Search(&c.versionFilter, dated, versions)
 	if err != nil {
 		/*
-			Every chart version matching the version filter may still be cooling down, or
-			lack the creation date the age filter needs. Both report an age hold, so the
-			source is skipped rather than failed.
+			Every chart version matching the version filter may still be cooling down, or,
+			while no version passes the age filter, lack the creation date the age filter
+			needs. Both report an age hold, so the source is skipped rather than failed.
 		*/
 		if errors.Is(err, age.ErrNoVersionMatchingAge) ||
-			(!c.spec.Age.IsZero() && age.MatchesUndated(&c.versionFilter, published, dated)) {
+			(!c.spec.Age.IsZero() && len(versions) == 0 && age.MatchesUndated(&c.versionFilter, published, dated)) {
 			log.Debugf("%s", err)
 			resultSource.Result = result.SKIPPED
 			resultSource.Description = fmt.Sprintf("no version of the Helm Chart %q matching the version filter matches the age filter yet", c.spec.Name)
