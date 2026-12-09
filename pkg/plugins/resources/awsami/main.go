@@ -63,12 +63,7 @@ func New(spec interface{}) (*AMI, error) {
 		newFilters = append(newFilters, filter)
 	}
 
-	cfg, err := client.LoadConfig(context.Background(), client.Spec{
-		AccessKey: newSpec.AccessKey,
-		SecretKey: newSpec.SecretKey,
-		Region:    newSpec.Region,
-		Endpoint:  newSpec.Endpoint,
-	})
+	cfg, err := client.LoadConfig(context.Background(), newSpec.Spec)
 	if err != nil {
 		log.Errorf("Failed to load AWS config: %v", err)
 		return nil, ErrWrongServiceConnection
@@ -92,8 +87,10 @@ func (a *AMI) Changelog(from, to string) *result.Changelogs {
 // to identify the resource without any sensitive information or context specific data.
 func (a *AMI) ReportConfig() interface{} {
 	return Spec{
-		Region:   a.Spec.Region,
-		Endpoint: a.Spec.Endpoint,
-		Filters:  a.Spec.Filters,
+		Spec: client.Spec{
+			Region:   a.Spec.Region,
+			Endpoint: a.Spec.Endpoint,
+		},
+		Filters: a.Spec.Filters,
 	}
 }

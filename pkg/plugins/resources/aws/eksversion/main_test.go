@@ -2,6 +2,7 @@ package eksversion
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -95,13 +96,15 @@ func newFakeEKS(t *testing.T) *httptest.Server {
 	return server
 }
 
-func newTestSpec(endpoint string) map[string]any {
-	return map[string]any{
-		"region":    "us-east-1",
+// newTestSpec returns a spec pointing at endpoint with fake static credentials, so requests are signed.
+func newTestSpec(endpoint string, overrides map[string]any) map[string]any {
+	spec := map[string]any{
 		"endpoint":  endpoint,
 		"accesskey": "AKIAFAKEFAKEFAKEFAKE",
 		"secretkey": "fake-secret",
 	}
+	maps.Copy(spec, overrides)
+	return spec
 }
 
 func TestNew(t *testing.T) {
@@ -153,8 +156,7 @@ func TestNew(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			require.NotNil(t, got.apiClient)
-			assert.Equal(t, tt.wantStatus, got.versionStatus)
+			assert.Equal(t, tt.wantStatus, got.Spec.versionStatus())
 			assert.Equal(t, tt.wantFilter, got.versionFilter)
 			assert.Equal(t, tt.wantRegion, got.Spec.Region)
 			assert.Equal(t, tt.wantAccessKey, got.Spec.AccessKey)

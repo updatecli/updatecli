@@ -12,13 +12,10 @@ import (
 // LoadConfig returns an AWS configuration built from the spec, falling back to
 // the default AWS credential chain when no static credentials are set.
 func LoadConfig(ctx context.Context, s Spec) (aws.Config, error) {
-	region := s.Region
-	if region == "" {
-		region = DefaultRegion
-	}
+	s.Init()
 
 	configOptions := []func(*config.LoadOptions) error{
-		config.WithRegion(region),
+		config.WithRegion(s.Region),
 		config.WithRetryMaxAttempts(3),
 	}
 

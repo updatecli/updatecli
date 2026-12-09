@@ -10,15 +10,20 @@ import (
 
 // versions returns the EKS Kubernetes versions matching the spec status and default flag.
 func (e *EKSVersion) versions(ctx context.Context) ([]string, error) {
+	apiClient, err := e.eksClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	input := &eks.DescribeClusterVersionsInput{
-		VersionStatus: e.versionStatus,
+		VersionStatus: e.Spec.versionStatus(),
 	}
 	if e.Spec.DefaultOnly {
 		input.DefaultOnly = aws.Bool(true)
 	}
 
 	var versions []string
-	paginator := eks.NewDescribeClusterVersionsPaginator(e.apiClient, input)
+	paginator := eks.NewDescribeClusterVersionsPaginator(apiClient, input)
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(ctx)
 		if err != nil {

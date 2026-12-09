@@ -51,3 +51,10 @@ type Spec struct {
 	//
 	Endpoint string `yaml:",omitempty"`
 }
+
+// Init fills in the defaults of unset fields.
+func (s *Spec) Init() {
+	if s.Region == "" {
+		s.Region = DefaultRegion
+	}
+}

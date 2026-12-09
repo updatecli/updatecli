@@ -70,21 +70,23 @@ var statusValues = map[string]types.VersionStatus{
 	"unsupported": types.VersionStatusUnsupported,
 }
 
-// versionStatus returns the EKS API value for the spec status, or an error if it isn't accepted.
-func (s Spec) versionStatus() (types.VersionStatus, error) {
+// Validate fills in defaults and checks that the spec is accepted by the EKS API.
+func (s *Spec) Validate() error {
+	s.Spec.Init()
+
 	// EKS rejects requests combining these filters.
 	if s.Status != "" && s.DefaultOnly {
-		return "", fmt.Errorf("%q and %q can't be used together", "status", "defaultonly")
+		return fmt.Errorf("%q and %q can't be used together", "status", "defaultonly")
 	}
 
-	if s.Status == "" {
-		return "", nil
+	if _, ok := statusValues[strings.ToLower(s.Status)]; s.Status != "" && !ok {
+		return fmt.Errorf("invalid status %q, accepting one of 'standard', 'extended' or 'unsupported'", s.Status)
 	}
 
-	status, ok := statusValues[strings.ToLower(s.Status)]
-	if !ok {
-		return "", fmt.Errorf("invalid status %q, accepting one of 'standard', 'extended' or 'unsupported'", s.Status)
-	}
+	return nil
+}
 
-	return status, nil
+// versionStatus returns the EKS API value for the spec status, empty when unset.
+func (s Spec) versionStatus() types.VersionStatus {
+	return statusValues[strings.ToLower(s.Status)]
 }

@@ -53,12 +53,7 @@ func TestSource(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			spec := newTestSpec(server.URL)
-			for k, v := range tt.spec {
-				spec[k] = v
-			}
-
-			e, err := New(spec)
+			e, err := New(newTestSpec(server.URL, tt.spec))
 			require.NoError(t, err)
 
 			got := result.Source{}

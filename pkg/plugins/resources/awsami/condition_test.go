@@ -2,6 +2,7 @@ package awsami
 
 import (
 	"context"
+	"github.com/updatecli/updatecli/pkg/plugins/resources/aws/client"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -41,7 +42,7 @@ func TestCondition(t *testing.T) {
 
 	ami := AMI{
 		Spec: Spec{
-			Region:  "eu-west-1",
+			Spec:    client.Spec{Region: "eu-west-1"},
 			Filters: Filters{},
 		},
 		apiClient: mockDescribeImagesOutput{
