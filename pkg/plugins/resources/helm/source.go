@@ -2,10 +2,13 @@ package helm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 	"helm.sh/helm/v3/pkg/repo"
 )
@@ -37,13 +40,42 @@ func (c *Chart) Source(ctx context.Context, pathResolver pathresolver.Resolver, 
 		return fmt.Errorf("helm chart %q not found from Helm Chart repository %q", c.spec.Name, c.spec.URL)
 	}
 
-	versions := []string{}
+	// published holds every chart version, dated the ones with a "created" date in the
+	// index and versions the ones within the age window
+	var published, dated, versions []string
 	for i := len(entriesVersion) - 1; i >= 0; i-- {
-		versions = append(versions, entriesVersion[i].Version)
+		entry := entriesVersion[i]
+		published = append(published, entry.Version)
+		if c.spec.Age.IsZero() {
+			versions = append(versions, entry.Version)
+			continue
+		}
+		if entry.Created.IsZero() {
+			log.Debugf("ignoring chart version %q, as the repository index reports no creation date", entry.Version)
+			continue
+		}
+		dated = append(dated, entry.Version)
+		if !c.spec.Age.Matches(entry.Created) {
+			log.Debugf("ignoring chart version %q, created on %s, as outside of the age window", entry.Version, entry.Created)
+			continue
+		}
+		versions = append(versions, entry.Version)
 	}
 
-	c.foundVersion, err = c.versionFilter.Search(versions)
+	c.foundVersion, err = age.Search(&c.versionFilter, dated, versions)
 	if err != nil {
+		/*
+			Every chart version matching the version filter may still be cooling down, or,
+			while no version passes the age filter, lack the creation date the age filter
+			needs. Both report an age hold, so the source is skipped rather than failed.
+		*/
+		if errors.Is(err, age.ErrNoVersionMatchingAge) ||
+			(!c.spec.Age.IsZero() && len(versions) == 0 && age.MatchesUndated(&c.versionFilter, published, dated)) {
+			log.Debugf("%s", err)
+			resultSource.Result = result.SKIPPED
+			resultSource.Description = fmt.Sprintf("no version of the Helm Chart %q matching the version filter matches the age filter yet", c.spec.Name)
+			return nil
+		}
 		return fmt.Errorf("filtering version: %w", err)
 	}
 
