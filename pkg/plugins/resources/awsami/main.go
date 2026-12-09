@@ -6,13 +6,12 @@ import (
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
+	"github.com/updatecli/updatecli/pkg/plugins/resources/aws/client"
 )
 
 var (
@@ -64,33 +63,15 @@ func New(spec interface{}) (*AMI, error) {
 		newFilters = append(newFilters, filter)
 	}
 
-	ctx := context.Background()
-
-	var configOptions []func(*config.LoadOptions) error
-
-	if newSpec.Region != "" {
-		configOptions = append(configOptions, config.WithRegion(newSpec.Region))
-	}
-
-	if newSpec.AccessKey != "" && newSpec.SecretKey != "" {
-		staticCredentials := credentials.NewStaticCredentialsProvider(
-			newSpec.AccessKey,
-			newSpec.SecretKey,
-			"",
-		)
-		configOptions = append(configOptions, config.WithCredentialsProvider(staticCredentials))
-	}
-
-	configOptions = append(configOptions, config.WithRetryMaxAttempts(3))
-
-	cfg, err := config.LoadDefaultConfig(ctx, configOptions...)
+	cfg, err := client.LoadConfig(context.Background(), client.Spec{
+		AccessKey: newSpec.AccessKey,
+		SecretKey: newSpec.SecretKey,
+		Region:    newSpec.Region,
+		Endpoint:  newSpec.Endpoint,
+	})
 	if err != nil {
 		log.Errorf("Failed to load AWS config: %v", err)
 		return nil, ErrWrongServiceConnection
-	}
-
-	if newSpec.Endpoint != "" {
-		cfg.BaseEndpoint = aws.String(newSpec.Endpoint)
 	}
 
 	newClient := ec2.NewFromConfig(cfg)
