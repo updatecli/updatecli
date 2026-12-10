@@ -2,11 +2,11 @@ package awsami
 
 import (
 	"context"
-	"github.com/updatecli/updatecli/pkg/plugins/resources/aws/client"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/updatecli/updatecli/pkg/plugins/resources/aws/client"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
