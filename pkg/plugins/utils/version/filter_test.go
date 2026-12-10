@@ -993,16 +993,14 @@ func TestGreaterThanPatternWithoutDowngradePEP440(t *testing.T) {
 		// A local version can't be named in a specifier, its public version bounds it
 		{pattern: ">=2.0", version: "2.1.0+cpu", want: ">=2.1.0, >=2.0"},
 		{pattern: "==2.1.0+cpu", version: "2.1.0+cpu", want: ">=2.1.0, ==2.1.0+cpu"},
-		// A pre-release bounds a group at its release, unless the group names a pre-release
-		{pattern: ">=1.0", version: "2.0b1", want: ">=2.0, >=1.0"},
-		{pattern: "*", version: "2.0.dev3", want: ">=2.0"},
+		// A pre-release, dev or post release bounds a group at itself
+		{pattern: ">=1.0", version: "2.0b1", want: ">=2.0b1, >=1.0"},
+		{pattern: "*", version: "2.0.dev3", want: ">=2.0.dev3"},
 		{pattern: ">=2.0a1", version: "2.0b1", want: ">=2.0b1, >=2.0a1"},
-		{pattern: ">=1.0 || >=2.0rc1", version: "2.0b1", want: ">=2.0, >=1.0 || >=2.0b1, >=2.0rc1"},
-		// A post release is a release
+		{pattern: ">=1.0 || >=2.0rc1", version: "2.0b1", want: ">=2.0b1, >=1.0 || >=2.0b1, >=2.0rc1"},
 		{pattern: ">=1.0", version: "1.0.post1", want: ">=1.0.post1, >=1.0"},
-		// A dev release of a post release is bounded at that post release, not below it
-		{pattern: ">=0.9", version: "1.0.post1.dev2", want: ">=1.0.post1, >=0.9"},
-		{pattern: "*", version: "1.0a1.post1.dev2", want: ">=1.0"},
+		{pattern: ">=0.9", version: "1.0.post1.dev2", want: ">=1.0.post1.dev2, >=0.9"},
+		{pattern: "*", version: "1.0a1.post1.dev2", want: ">=1.0a1.post1.dev2"},
 	}
 
 	for _, tt := range tests {
@@ -1062,9 +1060,9 @@ func TestGreaterThanPatternWithoutDowngradePEP440Errors(t *testing.T) {
 	}
 }
 
-// TestGreaterThanPatternPEP440KeepsPreReleasesOut checks that a pre-release in use doesn't make a
-// bounded pattern accept newer pre-releases, nor the local version in use fail the search.
-func TestGreaterThanPatternPEP440KeepsPreReleasesOut(t *testing.T) {
+// TestGreaterThanPatternPEP440PrefersStable checks that a pre-release in use doesn't make a
+// bounded pattern pick a newer pre-release over a stable one, nor the local version in use fail the search.
+func TestGreaterThanPatternPEP440PrefersStable(t *testing.T) {
 	filter := Filter{Kind: PEP440VERSIONKIND, Pattern: ">=1.0"}
 	pattern, err := filter.GreaterThanPatternWithoutDowngrade("2.0b1")
 	require.NoError(t, err)
@@ -1080,6 +1078,35 @@ func TestGreaterThanPatternPEP440KeepsPreReleasesOut(t *testing.T) {
 	found, err = (&Filter{Kind: PEP440VERSIONKIND, Pattern: pattern}).Search([]string{"2.0.0", "2.1.0", "2.2.0"})
 	require.NoError(t, err)
 	assert.Equal(t, "2.2.0", found.GetVersion())
+}
+
+// TestGreaterThanPatternPEP440PreReleaseOnly checks that a package only published as pre-releases
+// keeps finding the pre-release in use, or a newer one, while a package with stable releases
+// still gets the stable one.
+func TestGreaterThanPatternPEP440PreReleaseOnly(t *testing.T) {
+	preReleases := []string{"0.66b0", "0.66b1", "0.67b0", "0.67b1"}
+	tests := []struct {
+		name      string
+		installed string
+		versions  []string
+		want      string
+	}{
+		{name: "pre-release in use", installed: "0.67b1", versions: preReleases, want: "0.67b1"},
+		{name: "newer pre-release", installed: "0.67b1", versions: append(preReleases, "0.68b0"), want: "0.68b0"},
+		{name: "stable over pre-release", installed: "2.12.0", versions: []string{"2.11.0", "2.12.0", "2.13.0", "2.14.0", "2.14.0b2", "2.15.0a1"}, want: "2.14.0"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			filter := Filter{Kind: PEP440VERSIONKIND, Pattern: "*"}
+			pattern, err := filter.GreaterThanPatternWithoutDowngrade(tt.installed)
+			require.NoError(t, err)
+
+			found, err := (&Filter{Kind: PEP440VERSIONKIND, Pattern: pattern}).Search(tt.versions)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, found.GetVersion())
+		})
+	}
 }
 
 // TestGreaterThanPatternPEP440NeverBelowInstalled checks that a bound built from a pre-release,
