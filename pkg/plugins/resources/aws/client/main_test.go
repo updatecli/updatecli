@@ -11,6 +11,8 @@ import (
 
 func TestLoadConfig(t *testing.T) {
 	t.Run("defaults region and keeps endpoint unset", func(t *testing.T) {
+		t.Setenv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "true")
+
 		cfg, err := LoadConfig(context.Background(), Spec{})
 		require.NoError(t, err)
 		assert.Equal(t, DefaultRegion, cfg.Region)
