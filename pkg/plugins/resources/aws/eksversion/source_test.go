@@ -45,6 +45,16 @@ func TestSource(t *testing.T) {
 			want: "1.33",
 		},
 		{
+			name: "latest version filter picks the newest version",
+			spec: map[string]any{"versionfilter": map[string]any{"kind": "latest"}},
+			want: "1.37",
+		},
+		{
+			name: "regex version filter picks the newest match",
+			spec: map[string]any{"versionfilter": map[string]any{"kind": "regex", "pattern": `^1\.\d+$`}},
+			want: "1.37",
+		},
+		{
 			name:    "no version matches the filter",
 			spec:    map[string]any{"versionfilter": map[string]any{"kind": "semver", "pattern": "~2"}},
 			wantErr: "no EKS version found",
