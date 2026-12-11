@@ -60,12 +60,9 @@ func (e *EKSAddon) versions(ctx context.Context) ([]string, error) {
 
 // isDefault reports whether EKS installs v by default for the spec Kubernetes version.
 func (e *EKSAddon) isDefault(v types.AddonVersionInfo) bool {
-	for _, c := range v.Compatibilities {
-		if aws.ToString(c.ClusterVersion) == e.Spec.KubernetesVersion && c.DefaultVersion {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(v.Compatibilities, func(c types.Compatibility) bool {
+		return c.DefaultVersion && aws.ToString(c.ClusterVersion) == e.Spec.KubernetesVersion
+	})
 }
 
 func compareVersions(a, b string) int {
