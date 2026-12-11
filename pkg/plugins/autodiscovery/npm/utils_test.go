@@ -160,8 +160,8 @@ func TestGetTargetCommandExactVersion(t *testing.T) {
 	}{
 		{name: "npm exact", cmd: npmIdentifier, exact: true, expectedFlags: []string{"--save-exact"}},
 		{name: "npm range", cmd: npmIdentifier, exact: false, absentFlags: []string{"--save-exact"}},
-		{name: "pnpm exact", cmd: "pnpm", exact: true, expectedFlags: []string{"--save-exact"}},
-		{name: "pnpm range", cmd: "pnpm", exact: false, absentFlags: []string{"--save-exact"}},
+		{name: "pnpm exact", cmd: "pnpm", exact: true, expectedFlags: []string{"add", "--save-exact"}},
+		{name: "pnpm range", cmd: "pnpm", exact: false, expectedFlags: []string{"update"}, absentFlags: []string{"add", "--save-exact"}},
 		{name: "yarn range", cmd: "yarn", exact: false, absentFlags: []string{"--save-exact", "--exact"}},
 	}
 
