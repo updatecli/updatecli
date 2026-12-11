@@ -55,5 +55,5 @@ func (a *AMI) Condition(_ context.Context, source string, scm scm.ScmHandler, pa
 		return true, fmt.Sprintf("AMI %q found\n", foundAMI), nil
 	}
 
-	return false, fmt.Sprintf("no AMI found matching criteria for region %s\n", a.Spec.Region), nil
+	return false, fmt.Sprintf("no AMI found matching criteria for region %s\n", a.queriedRegion()), nil
 }
