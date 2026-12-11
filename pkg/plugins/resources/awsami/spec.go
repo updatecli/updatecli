@@ -69,7 +69,8 @@ type Spec struct {
 	//   * condition
 	//
 	// default:
-	//   us-east-1
+	//   the region set by the AWS environment, from AWS_REGION, AWS_DEFAULT_REGION
+	//   or the shared config profile, otherwise us-east-1
 	//
 	// example:
 	//   * region: eu-west-1
@@ -82,7 +83,7 @@ type Spec struct {
 	//   * condition
 	//
 	// default:
-	//   https://ec2.<region>.amazonaws.com
+	//   the EC2 endpoint of the region queried
 	//
 	Endpoint string `yaml:",omitempty"`
 	// "dryrun" checks whether you have the required permissions for the action, without making the request.
@@ -129,15 +130,6 @@ func getSortByAcceptedValues() []string {
 
 // Validate ensure that configuration inject are correct
 func (s *Spec) Validate() (errs []error) {
-	if len(s.Region) == 0 {
-		log.Printf("No region specified, falling back to %s\n", "us-east-1")
-		s.Region = "us-east-1"
-	}
-
-	if len(s.Endpoint) == 0 {
-		s.Endpoint = fmt.Sprintf("https://ec2.%s.amazonaws.com", s.Region)
-	}
-
 	if len(s.SortBy) > 0 {
 		found := false
 		for _, acceptedValue := range getSortByAcceptedValues() {

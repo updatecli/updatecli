@@ -37,7 +37,7 @@ func (a *AMI) Source(_ context.Context, pathResolver pathresolver.Resolver, resu
 	}
 
 	resultSource.Result = result.FAILURE
-	resultSource.Description = fmt.Sprintf("no AMI found matching criteria in region %s\n", a.Spec.Region)
+	resultSource.Description = fmt.Sprintf("no AMI found matching criteria in region %s\n", a.queriedRegion())
 
 	return nil
 }

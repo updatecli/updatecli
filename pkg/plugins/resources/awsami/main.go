@@ -15,6 +15,12 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/result"
 )
 
+const (
+	// defaultRegion is the AWS region used when neither the spec nor the AWS
+	// environment sets one.
+	defaultRegion = "us-east-1"
+)
+
 var (
 	// ErrNoFilter is return when didn't narrow AMI ID result
 	ErrNoFilter error = errors.New("no filter specified")
@@ -34,6 +40,9 @@ type AMI struct {
 	Spec       Spec
 	ec2Filters []types.Filter
 	apiClient  EC2ClientAPI
+	// region is the AWS region effectively queried, resolved from the spec,
+	// then from the AWS environment, then from defaultRegion.
+	region string
 }
 
 // New returns a reference to a newly initialized AMI object from an AMISpec
@@ -89,6 +98,13 @@ func New(spec interface{}) (*AMI, error) {
 		return nil, ErrWrongServiceConnection
 	}
 
+	// When the spec sets no region, the AWS SDK resolves it from AWS_REGION,
+	// AWS_DEFAULT_REGION or the shared config profile.
+	if cfg.Region == "" {
+		log.Printf("No AWS region found in the spec or the AWS environment, falling back to %s\n", defaultRegion)
+		cfg.Region = defaultRegion
+	}
+
 	if newSpec.Endpoint != "" {
 		cfg.BaseEndpoint = aws.String(newSpec.Endpoint)
 	}
@@ -99,7 +115,16 @@ func New(spec interface{}) (*AMI, error) {
 		Spec:       newSpec,
 		ec2Filters: newFilters,
 		apiClient:  newClient,
+		region:     cfg.Region,
 	}, nil
+}
+
+// queriedRegion returns the AWS region effectively queried.
+func (a *AMI) queriedRegion() string {
+	if a.region != "" {
+		return a.region
+	}
+	return a.Spec.Region
 }
 
 // Changelog returns the changelog for this resource, or an empty string if not supported
