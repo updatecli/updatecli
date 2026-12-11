@@ -30,8 +30,11 @@ func New(spec interface{}) (*EKSAddon, error) {
 	}
 
 	newFilter := newSpec.VersionFilter
-	if newFilter.IsZero() {
+	if newFilter.Kind == "" {
 		newFilter.Kind = version.SEMVERVERSIONKIND
+	}
+	// The generic semver default "*" rejects every "-eksbuild.N" version.
+	if newFilter.Kind == version.SEMVERVERSIONKIND && newFilter.Pattern == "" {
 		newFilter.Pattern = anyVersionPattern
 	}
 	newFilter, err := newFilter.Init()

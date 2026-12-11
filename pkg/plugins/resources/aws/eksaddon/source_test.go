@@ -45,6 +45,16 @@ func TestSource(t *testing.T) {
 			want: "v1.20.5-eksbuild.1",
 		},
 		{
+			name: "semver kind without pattern matches eksbuild versions",
+			spec: map[string]any{"kubernetesversion": "1.35", "versionfilter": map[string]any{"kind": "semver"}},
+			want: "v1.23.3-eksbuild.3",
+		},
+		{
+			name: "pattern without kind is a semver range",
+			spec: map[string]any{"kubernetesversion": "1.35", "versionfilter": map[string]any{"pattern": "~1.20.0-0"}},
+			want: "v1.20.5-eksbuild.1",
+		},
+		{
 			name: "latest version filter picks the newest version",
 			spec: map[string]any{"kubernetesversion": "1.35", "versionfilter": map[string]any{"kind": "latest"}},
 			want: "v1.23.3-eksbuild.3",
