@@ -1,14 +1,30 @@
 package helm
 
 import (
+	"bytes"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
+	"helm.sh/helm/v3/pkg/registry"
+)
+
+var (
+	// helmConfigMediaType is the media type of the config of an OCI artifact holding a Helm chart
+	helmConfigMediaType types.MediaType = registry.ConfigMediaType
+	// helmChartLayerMediaTypes are the media types of the chart content of an OCI artifact,
+	// including the legacy one, as the Helm client accepts them
+	helmChartLayerMediaTypes = []types.MediaType{
+		registry.ChartLayerMediaType,
+		registry.LegacyChartLayerMediaType,
+	}
 )
 
 // OCISource return a Helm Chart version hosted on a OCI registry
@@ -28,19 +44,92 @@ func (c *Chart) OCISource(resultSource *result.Source) error {
 		return fmt.Errorf("unable to list versions for OCI Helm chart %s: %w", repo, err)
 	}
 
-	c.foundVersion, err = c.versionFilter.Search(versions)
-	if err != nil {
-		return fmt.Errorf("filtering OCI helm chart version: %w", err)
-	}
-	version := c.foundVersion.GetVersion()
+	/*
+		An OCI repository can host other artifacts than Helm charts, and the tag of one of
+		them can win the version filter, as the tag of the application image a chart deploys
+		does. Only the artifact a tag points to tells a Helm chart, so the winner of the
+		version filter is validated before being returned, and the tag of an artifact that
+		isn't a Helm chart is removed from the selection.
+	*/
+	var skipped []string
+	for {
+		foundVersion, err := c.versionFilter.Search(versions)
+		if err != nil {
+			if len(skipped) > 0 {
+				// The versions the filter selected so far were removed, as none of them is a Helm chart
+				rejected := strings.Join(skipped, ", ")
+				if len(skipped) > 3 {
+					rejected = fmt.Sprintf("%s, and %d more", strings.Join(skipped[:3], ", "), len(skipped)-3)
+				}
+				return fmt.Errorf("no OCI Helm chart version found matching pattern %q in %s: none of the matching tags (%s) holds a Helm chart",
+					c.versionFilter.Pattern, repo, rejected)
+			}
+			return fmt.Errorf("filtering OCI helm chart version: %w", err)
+		}
 
-	if len(version) == 0 {
-		return fmt.Errorf("no OCI Helm chart version found matching pattern %q", c.versionFilter.Pattern)
+		// The original version is the tag the registry holds, the parsed one may not be one
+		tag := foundVersion.OriginalVersion
+		if len(tag) == 0 {
+			return fmt.Errorf("no OCI Helm chart version found matching pattern %q", c.versionFilter.Pattern)
+		}
+
+		chart, err := c.isHelmChart(repo, tag)
+		if err != nil {
+			return err
+		}
+
+		if !chart {
+			log.Debugf("ignoring the OCI tag %q, as the artifact it identifies isn't a Helm chart", tag)
+			skipped = append(skipped, tag)
+			versions = slices.DeleteFunc(versions, func(v string) bool { return v == tag })
+			continue
+		}
+
+		c.foundVersion = foundVersion
+		break
 	}
+
+	version := c.foundVersion.GetVersion()
 
 	resultSource.Information = version
 	resultSource.Description = fmt.Sprintf("OCI version %q found matching pattern %q", version, c.versionFilter.Pattern)
 	resultSource.Result = result.SUCCESS
 
 	return nil
+}
+
+/*
+isHelmChart reports whether the artifact a repository tag points to is a Helm chart. A Helm
+chart is identified by the config and chart layers of its manifest, which are the media types
+the Helm client pushes and accepts to pull. An image index, which only references other
+manifests, is never a chart.
+
+An error is returned when the registry fails to answer or the manifest can't be read, so a tag
+is never removed from the selection without the registry having answered.
+*/
+func (c *Chart) isHelmChart(repo name.Repository, tag string) (bool, error) {
+	ref := repo.Tag(tag)
+
+	descriptor, err := remote.Get(ref, c.options...)
+	if err != nil {
+		return false, fmt.Errorf("unable to get the manifest of the OCI artifact %s: %w", ref.Name(), err)
+	}
+
+	// An index references other manifests, and holds neither the config nor the layers of a chart
+	if descriptor.MediaType.IsIndex() {
+		return false, nil
+	}
+
+	manifest, err := v1.ParseManifest(bytes.NewReader(descriptor.Manifest))
+	if err != nil {
+		return false, fmt.Errorf("unable to read the manifest of the OCI artifact %s: %w", ref.Name(), err)
+	}
+
+	if manifest.Config.MediaType != helmConfigMediaType {
+		return false, nil
+	}
+
+	return slices.ContainsFunc(manifest.Layers, func(layer v1.Descriptor) bool {
+		return slices.Contains(helmChartLayerMediaTypes, layer.MediaType)
+	}), nil
 }
