@@ -252,7 +252,11 @@ func getTargetCommand(cmd, dependencyName string, exact bool) string {
 		return fmt.Sprintf("yarn add --mode update-lockfile%s %s@{{ source %q }}", yarnExactFlag, dependencyName, npmIdentifier)
 	case "pnpm":
 		log.Infof("In the current state, pnpm package update does not support dry-run mode")
-		return fmt.Sprintf("pnpm add --lockfile-only%s %s@{{ source %q }}", npmExactFlag, dependencyName, npmIdentifier)
+		if exact {
+			return fmt.Sprintf("pnpm add --lockfile-only --save-exact %s@{{ source %q }}", dependencyName, npmIdentifier)
+		}
+		// Since pnpm 11.28.0, "pnpm add" drops the range prefix; "pkg@^<version>" would resolve past the source version.
+		return fmt.Sprintf("pnpm update --lockfile-only %s@{{ source %q }}", dependencyName, npmIdentifier)
 	}
 
 	return "false"
