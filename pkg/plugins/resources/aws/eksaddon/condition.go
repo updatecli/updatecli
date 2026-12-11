@@ -1,6 +1,7 @@
 package eksaddon
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,10 +18,7 @@ func (e *EKSAddon) Condition(ctx context.Context, source string, scm scm.ScmHand
 		log.Debugln("scm is not supported, ignoring")
 	}
 
-	versionToCheck := e.Spec.Version
-	if versionToCheck == "" {
-		versionToCheck = source
-	}
+	versionToCheck := cmp.Or(e.Spec.Version, source)
 	if versionToCheck == "" {
 		return false, "", errors.New("no version to check: set \"version\" or use a source")
 	}

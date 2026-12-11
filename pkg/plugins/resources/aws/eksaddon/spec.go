@@ -2,7 +2,6 @@ package eksaddon
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/updatecli/updatecli/pkg/plugins/resources/aws/client"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
@@ -88,7 +87,7 @@ func (s *Spec) Validate() error {
 	}
 
 	if s.DefaultOnly && s.KubernetesVersion == "" {
-		return fmt.Errorf("%q requires %q", "defaultonly", "kubernetesversion")
+		return errors.New(`"defaultonly" requires "kubernetesversion"`)
 	}
 
 	return nil
