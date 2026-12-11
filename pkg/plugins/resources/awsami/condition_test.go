@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/updatecli/updatecli/pkg/plugins/resources/aws/client"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -41,7 +42,7 @@ func TestCondition(t *testing.T) {
 
 	ami := AMI{
 		Spec: Spec{
-			Region:  "eu-west-1",
+			Spec:    client.Spec{Region: "eu-west-1"},
 			Filters: Filters{},
 		},
 		apiClient: mockDescribeImagesOutput{

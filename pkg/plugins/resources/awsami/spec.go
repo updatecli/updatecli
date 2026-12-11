@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/resources/aws/client"
 )
 
 var (
@@ -18,28 +19,7 @@ var (
 It can be used as a "source" or a "condition".
 */
 type Spec struct {
-	// "accesskey" defines the AWS access key used to authenticate.
-	//
-	// compatible:
-	//   * source
-	//   * condition
-	//
-	// remark:
-	//   * it is only used when "secretkey" is also set.
-	//   * when unset, the default AWS credential chain is used.
-	//
-	AccessKey string `yaml:",omitempty"`
-	// "secretkey" defines the AWS secret key used to authenticate.
-	//
-	// compatible:
-	//   * source
-	//   * condition
-	//
-	// remark:
-	//   * it is only used when "accesskey" is also set.
-	//   * when unset, the default AWS credential chain is used.
-	//
-	SecretKey string `yaml:",omitempty"`
+	client.Spec `yaml:",inline" mapstructure:",squash"`
 	// "filters" defines the list of filters used to select AMIs.
 	//
 	// compatible:
@@ -62,29 +42,6 @@ type Spec struct {
 	// ```
 	//
 	Filters Filters `yaml:",omitempty"`
-	// "region" defines the AWS region used to look for AMIs.
-	//
-	// compatible:
-	//   * source
-	//   * condition
-	//
-	// default:
-	//   us-east-1
-	//
-	// example:
-	//   * region: eu-west-1
-	//
-	Region string `yaml:",omitempty"`
-	// "endpoint" defines the AWS endpoint used to look for AMIs.
-	//
-	// compatible:
-	//   * source
-	//   * condition
-	//
-	// default:
-	//   https://ec2.<region>.amazonaws.com
-	//
-	Endpoint string `yaml:",omitempty"`
 	// "dryrun" checks whether you have the required permissions for the action, without making the request.
 	//
 	// compatible:
@@ -130,9 +87,9 @@ func getSortByAcceptedValues() []string {
 // Validate ensure that configuration inject are correct
 func (s *Spec) Validate() (errs []error) {
 	if len(s.Region) == 0 {
-		log.Printf("No region specified, falling back to %s\n", "us-east-1")
-		s.Region = "us-east-1"
+		log.Printf("No region specified, falling back to %s\n", client.DefaultRegion)
 	}
+	s.Init()
 
 	if len(s.Endpoint) == 0 {
 		s.Endpoint = fmt.Sprintf("https://ec2.%s.amazonaws.com", s.Region)
