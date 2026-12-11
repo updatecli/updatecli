@@ -2,7 +2,9 @@ package helm
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
@@ -104,19 +107,36 @@ chart is identified by the config and chart layers of its manifest, which are th
 the Helm client pushes and accepts to pull. An image index, which only references other
 manifests, is never a chart.
 
-An error is returned when the registry fails to answer or the manifest can't be read, so a tag
-is never removed from the selection without the registry having answered.
+The media type of the manifest is read first with a HEAD request, which registries such as
+Docker Hub don't count as a pull, so the tag of an image or an index is rejected without
+fetching its manifest. Only an OCI manifest, or one whose media type the HEAD request didn't
+tell, is fetched to read its config and layers.
+
+A tag the registry doesn't know anymore, as one deleted since the tags were listed, isn't a
+Helm chart. Any other error is returned, as when the registry fails to answer or the manifest
+can't be read, so a tag is never removed from the selection without the registry having
+answered.
 */
 func (c *Chart) isHelmChart(repo name.Repository, tag string) (bool, error) {
 	ref := repo.Tag(tag)
 
+	// A failed HEAD request carries no detail, and some registries don't answer it fully,
+	// so the manifest is fetched instead to tell the error or the media type
+	head, err := remote.Head(ref, c.options...)
+	if err == nil && !mayBeHelmChart(head.MediaType) {
+		return false, nil
+	}
+
 	descriptor, err := remote.Get(ref, c.options...)
 	if err != nil {
+		if isManifestUnknown(err) {
+			log.Debugf("the OCI tag %q isn't known to the registry anymore", tag)
+			return false, nil
+		}
 		return false, fmt.Errorf("unable to get the manifest of the OCI artifact %s: %w", ref.Name(), err)
 	}
 
-	// An index references other manifests, and holds neither the config nor the layers of a chart
-	if descriptor.MediaType.IsIndex() {
+	if !mayBeHelmChart(descriptor.MediaType) {
 		return false, nil
 	}
 
@@ -132,4 +152,40 @@ func (c *Chart) isHelmChart(repo name.Repository, tag string) (bool, error) {
 	return slices.ContainsFunc(manifest.Layers, func(layer v1.Descriptor) bool {
 		return slices.Contains(helmChartLayerMediaTypes, layer.MediaType)
 	}), nil
+}
+
+/*
+mayBeHelmChart reports whether a manifest of the media type can hold a Helm chart. The Helm
+client pushes a chart as an OCI manifest, so an index or a Docker manifest is never one. An
+empty or unknown media type may be one, as a registry can answer one it doesn't recognize.
+*/
+func mayBeHelmChart(mediaType types.MediaType) bool {
+	if mediaType.IsIndex() {
+		return false
+	}
+
+	switch mediaType {
+	case types.DockerManifestSchema1, types.DockerManifestSchema1Signed, types.DockerManifestSchema2:
+		return false
+	}
+
+	return true
+}
+
+// isManifestUnknown reports whether the registry answered that the manifest of a tag doesn't exist
+func isManifestUnknown(err error) bool {
+	var terr *transport.Error
+	if !errors.As(err, &terr) {
+		return false
+	}
+
+	// A registry answering without a body tells nothing more than the status code, otherwise a
+	// repository that doesn't exist anymore must not be mistaken for a tag that doesn't
+	if len(terr.Errors) == 0 {
+		return terr.StatusCode == http.StatusNotFound
+	}
+
+	return slices.ContainsFunc(terr.Errors, func(d transport.Diagnostic) bool {
+		return d.Code == transport.ManifestUnknownErrorCode
+	})
 }

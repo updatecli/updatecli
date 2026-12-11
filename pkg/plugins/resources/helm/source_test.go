@@ -206,15 +206,18 @@ the name "app".
 const ociTestRepository = "charts/app"
 
 /*
-ociTestRegistry is an in-memory registry counting the manifest requests it serves, so a
-source is proved to fetch the manifest of a tag only. The manifest requests of a tag can
-be made to fail, or to answer a manifest that can't be read.
+ociTestRegistry is an in-memory registry counting the manifest requests it serves, the HEAD
+ones apart from the GET ones, so a source is proved to fetch the manifest of a tag only. The
+manifest requests of a tag can be made to fail, or to answer a manifest that can't be read.
 */
 type ociTestRegistry struct {
 	host             string
 	manifestRequests atomic.Int32
+	headRequests     atomic.Int32
 	// failures answers the manifest requests of a tag with a status code, set after the artifacts are pushed
 	failures map[string]int
+	// headFailures answers the HEAD manifest requests of a tag with a status code, set after the artifacts are pushed
+	headFailures map[string]int
 	// broken answers the manifest requests of a tag with a manifest that can't be read, set after the artifacts are pushed
 	broken map[string]bool
 }
@@ -222,21 +225,36 @@ type ociTestRegistry struct {
 func newOCITestRegistry(t *testing.T) *ociTestRegistry {
 	t.Helper()
 
-	reg := &ociTestRegistry{failures: map[string]int{}, broken: map[string]bool{}}
+	reg := &ociTestRegistry{failures: map[string]int{}, headFailures: map[string]int{}, broken: map[string]bool{}}
 	handler := registry.New(registry.Logger(stdlog.New(io.Discard, "", 0)))
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/manifests/") {
-			reg.manifestRequests.Add(1)
+		if strings.Contains(r.URL.Path, "/manifests/") {
 			_, tag, _ := strings.Cut(r.URL.Path, "/manifests/")
-			if code, found := reg.failures[tag]; found {
-				w.WriteHeader(code)
-				return
-			}
-			if reg.broken[tag] {
-				w.Header().Set("Content-Type", string(types.OCIManifestSchema1))
-				_, _ = w.Write([]byte("not a manifest"))
-				return
+
+			switch r.Method {
+			case http.MethodHead:
+				reg.headRequests.Add(1)
+				if code, found := reg.headFailures[tag]; found {
+					w.WriteHeader(code)
+					return
+				}
+				if code, found := reg.failures[tag]; found {
+					w.WriteHeader(code)
+					return
+				}
+
+			case http.MethodGet:
+				reg.manifestRequests.Add(1)
+				if code, found := reg.failures[tag]; found {
+					w.WriteHeader(code)
+					return
+				}
+				if reg.broken[tag] {
+					w.Header().Set("Content-Type", string(types.OCIManifestSchema1))
+					_, _ = w.Write([]byte("not a manifest"))
+					return
+				}
 			}
 		}
 		handler.ServeHTTP(w, r)
@@ -259,7 +277,7 @@ type ociArtifact struct {
 }
 
 // push pushes the artifacts to the test repository, then resets the manifest request
-// counter, so it only counts the requests of the source.
+// counters, so they only count the requests of the source.
 func (reg *ociTestRegistry) push(t *testing.T, artifacts ...ociArtifact) {
 	t.Helper()
 
@@ -295,6 +313,7 @@ func (reg *ociTestRegistry) push(t *testing.T, artifacts ...ociArtifact) {
 	}
 
 	reg.manifestRequests.Store(0)
+	reg.headRequests.Store(0)
 }
 
 /*
@@ -358,19 +377,23 @@ func TestOCISource(t *testing.T) {
 		name string
 		// artifacts, pushed to the test repository before the source runs
 		artifacts []ociArtifact
-		// failures and broken, set once the artifacts are pushed
-		failures map[string]int
-		broken   []string
-		filter   version.Filter
+		// failures, headFailures and broken, set once the artifacts are pushed
+		failures     map[string]int
+		headFailures map[string]int
+		broken       []string
+		filter       version.Filter
 		// want is the version the source is expected to find
 		want string
 		// wantResult is the result the source is expected to report
 		wantResult string
 		// wantErr holds the messages the error of the source is expected to carry
 		wantErr []string
-		// wantRequests is the number of manifest requests the source is expected to make,
+		// wantRequests is the number of GET manifest requests the source is expected to make,
 		// unchecked when 0
 		wantRequests int32
+		// wantHeadRequests is the number of HEAD manifest requests the source is expected to make,
+		// unchecked when 0
+		wantHeadRequests int32
 	}{
 		{
 			name: "the wildcard filter selects the Helm chart, not the image tag winning it",
@@ -407,10 +430,59 @@ func TestOCISource(t *testing.T) {
 				{tag: "1.5.0", kind: "chart"},
 				{tag: "1.6.0", kind: "chart"},
 			},
-			filter:       version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
-			want:         "1.6.0",
-			wantResult:   result.SUCCESS,
-			wantRequests: 1,
+			filter:           version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
+			want:             "1.6.0",
+			wantResult:       result.SUCCESS,
+			wantRequests:     1,
+			wantHeadRequests: 1,
+		},
+		{
+			name: "every image tag winning the filter is rejected without fetching its manifest",
+			artifacts: []ociArtifact{
+				{tag: "2.2.0", kind: "image"},
+				{tag: "2.1.0", kind: "index"},
+				{tag: "2.0.0", kind: "image"},
+				{tag: "1.6.0", kind: "chart"},
+			},
+			filter:           version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
+			want:             "1.6.0",
+			wantResult:       result.SUCCESS,
+			wantRequests:     1,
+			wantHeadRequests: 4,
+		},
+		{
+			name: "a registry not answering HEAD requests is read with GET requests",
+			artifacts: []ociArtifact{
+				{tag: "2.0.0", kind: "image"},
+				{tag: "1.6.0", kind: "chart"},
+			},
+			headFailures:     map[string]int{"2.0.0": http.StatusMethodNotAllowed, "1.6.0": http.StatusMethodNotAllowed},
+			filter:           version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
+			want:             "1.6.0",
+			wantResult:       result.SUCCESS,
+			wantRequests:     2,
+			wantHeadRequests: 2,
+		},
+		{
+			name: "a tag the registry doesn't know anymore is skipped",
+			artifacts: []ociArtifact{
+				{tag: "1.7.0", kind: "chart"},
+				{tag: "1.6.0", kind: "chart"},
+			},
+			failures:   map[string]int{"1.7.0": http.StatusNotFound},
+			filter:     version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
+			want:       "1.6.0",
+			wantResult: result.SUCCESS,
+		},
+		{
+			name: "a registry refusing access to the tag winning the filter fails",
+			artifacts: []ociArtifact{
+				{tag: "1.7.0", kind: "chart"},
+				{tag: "1.6.0", kind: "chart"},
+			},
+			failures: map[string]int{"1.7.0": http.StatusForbidden},
+			filter:   version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
+			wantErr:  []string{"unable to get the manifest", "1.7.0"},
 		},
 		{
 			name: "a repository holding no Helm chart fails",
@@ -456,6 +528,7 @@ func TestOCISource(t *testing.T) {
 			reg.push(t, tt.artifacts...)
 
 			reg.failures = tt.failures
+			reg.headFailures = tt.headFailures
 			for _, tag := range tt.broken {
 				reg.broken[tag] = true
 			}
@@ -484,6 +557,9 @@ func TestOCISource(t *testing.T) {
 
 			if tt.wantRequests > 0 {
 				assert.Equal(t, tt.wantRequests, reg.manifestRequests.Load())
+			}
+			if tt.wantHeadRequests > 0 {
+				assert.Equal(t, tt.wantHeadRequests, reg.headRequests.Load())
 			}
 		})
 	}
