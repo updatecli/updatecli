@@ -95,10 +95,10 @@ func (s *Spec) Validate() error {
 	s.Init()
 
 	if s.Architecture == "" {
-		s.Architecture = architectures[0]
+		s.Architecture = "x86_64"
 	}
 	if s.Variant == "" {
-		s.Variant = variants[0]
+		s.Variant = "standard"
 	}
 	if s.Output == "" {
 		s.Output = outputImageID

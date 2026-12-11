@@ -1,6 +1,7 @@
 package eksami
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,10 +17,7 @@ func (e *EKSAMI) Condition(ctx context.Context, source string, scm scm.ScmHandle
 		log.Debugln("scm is not supported, ignoring")
 	}
 
-	versionToCheck := e.Spec.Version
-	if versionToCheck == "" {
-		versionToCheck = source
-	}
+	versionToCheck := cmp.Or(e.Spec.Version, source)
 	if versionToCheck == "" {
 		return false, "", errors.New("no version to check: set \"version\" or use a source")
 	}

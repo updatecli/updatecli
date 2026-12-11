@@ -57,8 +57,13 @@ func newFakeSSM(t *testing.T) *httptest.Server {
 			}
 			for _, p := range parameters {
 				var param struct{ Name string }
-				if err := json.Unmarshal(p, &param); err == nil && param.Name == input.Name {
+				if err := json.Unmarshal(p, &param); err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
+				if param.Name == input.Name {
 					resp = map[string]any{"Parameter": p}
+					break
 				}
 			}
 			if resp == nil {
