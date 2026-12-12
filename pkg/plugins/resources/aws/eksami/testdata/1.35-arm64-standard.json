@@ -1,0 +1,400 @@
+{
+  "Parameters": [
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260209",
+      "DataType": "text",
+      "LastModifiedDate": 1770926141.251,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260209",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0c3644546609b5927\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260209\",\"release_version\":\"1.35.0-20260209\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260505",
+      "DataType": "text",
+      "LastModifiedDate": 1778184788.555,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260505",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0e8f1dd50fa757ed5\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260505\",\"release_version\":\"1.35.4-20260505\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260714",
+      "DataType": "text",
+      "LastModifiedDate": 1784308802.754,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260714",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0696fd82961db769d\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260714\",\"release_version\":\"1.35.6-20260714\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260810",
+      "DataType": "text",
+      "LastModifiedDate": 1786654033.034,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260810",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-08881ed643477a9a7\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260810\",\"release_version\":\"1.35.6-20260810\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260903",
+      "DataType": "text",
+      "LastModifiedDate": 1788934197.774,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260903",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0fd1e438797301be3\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260903\",\"release_version\":\"1.35.7-20260903\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260923",
+      "DataType": "text",
+      "LastModifiedDate": 1790280981.887,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260923",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0c80414bb3dddcdd1\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260923\",\"release_version\":\"1.35.8-20260923\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261019",
+      "DataType": "text",
+      "LastModifiedDate": 1792662519.83,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261019",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0eb016ea0be453b98\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20261019\",\"release_version\":\"1.35.9-20261019\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261119",
+      "DataType": "text",
+      "LastModifiedDate": 1795161165.782,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261119",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-08ad76a6b31d8710a\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20261119\",\"release_version\":\"1.35.9-20261119\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261204",
+      "DataType": "text",
+      "LastModifiedDate": 1796841567.553,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261204",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-082b9de644cdac0bf\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20261204\",\"release_version\":\"1.35.11-20261204\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/recommended",
+      "DataType": "text",
+      "LastModifiedDate": 1796841565.868,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/recommended",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-082b9de644cdac0bf\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20261204\",\"release_version\":\"1.35.11-20261204\"}",
+      "Version": 43
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260304",
+      "DataType": "text",
+      "LastModifiedDate": 1772820278.117,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260304",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0e419eb849c87f75e\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260304\",\"release_version\":\"1.35.2-20260304\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260415",
+      "DataType": "text",
+      "LastModifiedDate": 1776453451.465,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260415",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0d6744e7c4a06ed90\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260415\",\"release_version\":\"1.35.3-20260415\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260527",
+      "DataType": "text",
+      "LastModifiedDate": 1780089051.104,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260527",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0c8e56f0b3b069340\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260527\",\"release_version\":\"1.35.5-20260527\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260610",
+      "DataType": "text",
+      "LastModifiedDate": 1781560675.912,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260610",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0f71867fd169cfd3c\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260610\",\"release_version\":\"1.35.5-20260610\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260625",
+      "DataType": "text",
+      "LastModifiedDate": 1782934137.885,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260625",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-05a276dd7969839a9\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260625\",\"release_version\":\"1.35.6-20260625\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260728",
+      "DataType": "text",
+      "LastModifiedDate": 1785416293.165,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260728",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-019b338b11fa25ea9\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260728\",\"release_version\":\"1.35.6-20260728\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260801",
+      "DataType": "text",
+      "LastModifiedDate": 1785915577.82,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260801",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-02dc01a8b8b77185f\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260801\",\"release_version\":\"1.35.6-20260801\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260930",
+      "DataType": "text",
+      "LastModifiedDate": 1790913914.146,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260930",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-014131c6f2c821060\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260930\",\"release_version\":\"1.35.8-20260930\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261012",
+      "DataType": "text",
+      "LastModifiedDate": 1792050013.133,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261012",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-098cc45240940d4dc\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20261012\",\"release_version\":\"1.35.8-20261012\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261112",
+      "DataType": "text",
+      "LastModifiedDate": 1794721847.176,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261112",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-08935cb9fdd24ee77\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20261112\",\"release_version\":\"1.35.9-20261112\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260120",
+      "DataType": "text",
+      "LastModifiedDate": 1769217001.021,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260120",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-043a9198391e11293\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260120\",\"release_version\":\"1.35.0-20260120\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260129",
+      "DataType": "text",
+      "LastModifiedDate": 1769802434.224,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260129",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-00d2c0b2870d516c5\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260129\",\"release_version\":\"1.35.0-20260129\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260403",
+      "DataType": "text",
+      "LastModifiedDate": 1775748387.851,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260403",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-05a27b198df182751\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260403\",\"release_version\":\"1.35.2-20260403\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260512",
+      "DataType": "text",
+      "LastModifiedDate": 1778800469.406,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260512",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-065661a5375069590\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260512\",\"release_version\":\"1.35.4-20260512\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260529",
+      "DataType": "text",
+      "LastModifiedDate": 1780707980.215,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260529",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-007bb6f3a81dbc16b\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260529\",\"release_version\":\"1.35.5-20260529\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260709",
+      "DataType": "text",
+      "LastModifiedDate": 1783711841.808,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260709",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-06d07aceff9564d14\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260709\",\"release_version\":\"1.35.6-20260709\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260724",
+      "DataType": "text",
+      "LastModifiedDate": 1784955580.532,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260724",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0d0e782a9ce8e6708\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260724\",\"release_version\":\"1.35.6-20260724\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260917",
+      "DataType": "text",
+      "LastModifiedDate": 1789740581.293,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260917",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0e08c705b98fee4e0\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260917\",\"release_version\":\"1.35.8-20260917\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261003",
+      "DataType": "text",
+      "LastModifiedDate": 1791535318.414,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261003",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-03d0d87274a6168e0\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20261003\",\"release_version\":\"1.35.8-20261003\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261107",
+      "DataType": "text",
+      "LastModifiedDate": 1794311653.456,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261107",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-00c4f2b6c178a9ac6\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20261107\",\"release_version\":\"1.35.9-20261107\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260114",
+      "DataType": "text",
+      "LastModifiedDate": 1768510176.354,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260114",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-08b758fdfd3de6927\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260114\",\"release_version\":\"1.35.0-20260114\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260224",
+      "DataType": "text",
+      "LastModifiedDate": 1772155067.088,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260224",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-027ac2b5f047bc045\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260224\",\"release_version\":\"1.35.0-20260224\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260318",
+      "DataType": "text",
+      "LastModifiedDate": 1774545693.998,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260318",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0a8650f342e81b165\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260318\",\"release_version\":\"1.35.2-20260318\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260409",
+      "DataType": "text",
+      "LastModifiedDate": 1776276076.915,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260409",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-013232fc2c086e34a\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260409\",\"release_version\":\"1.35.3-20260409\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260520",
+      "DataType": "text",
+      "LastModifiedDate": 1779501857.6,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260520",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0c92e885fcfa22e6f\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260520\",\"release_version\":\"1.35.5-20260520\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260618",
+      "DataType": "text",
+      "LastModifiedDate": 1781895067.936,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260618",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-01eaa543a0431b5c8\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260618\",\"release_version\":\"1.35.6-20260618\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260818",
+      "DataType": "text",
+      "LastModifiedDate": 1787248993.627,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260818",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0e8b8a025916918eb\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260818\",\"release_version\":\"1.35.6-20260818\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260911",
+      "DataType": "text",
+      "LastModifiedDate": 1789494995.012,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260911",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0811c15f407cf9d8e\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260911\",\"release_version\":\"1.35.7-20260911\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261023",
+      "DataType": "text",
+      "LastModifiedDate": 1792950436.55,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261023",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-050d05ac1c136cd77\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20261023\",\"release_version\":\"1.35.9-20261023\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261031",
+      "DataType": "text",
+      "LastModifiedDate": 1793463631.094,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261031",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-00a0e6762a5fb7fe6\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20261031\",\"release_version\":\"1.35.9-20261031\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260116",
+      "DataType": "text",
+      "LastModifiedDate": 1769197905.842,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260116",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0f1698c970c64aee8\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260116\",\"release_version\":\"1.35.0-20260116\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260423",
+      "DataType": "text",
+      "LastModifiedDate": 1777476691.998,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260423",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0b4d0ff3bfc07e514\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260423\",\"release_version\":\"1.35.4-20260423\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260827",
+      "DataType": "text",
+      "LastModifiedDate": 1787937328.568,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20260827",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-027d5c81994cacdb8\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20260827\",\"release_version\":\"1.35.7-20260827\"}",
+      "Version": 1
+    },
+    {
+      "ARN": "arn:aws:ssm:us-east-1::parameter/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261026",
+      "DataType": "text",
+      "LastModifiedDate": 1793170417.381,
+      "Name": "/aws/service/eks/optimized-ami/1.35/amazon-linux-2023/arm64/standard/amazon-eks-node-al2023-arm64-standard-1.35-v20261026",
+      "Type": "String",
+      "Value": "{\"schema_version\":\"2\",\"image_id\":\"ami-0ee4f987ac996b22d\",\"image_name\":\"amazon-eks-node-al2023-arm64-standard-1.35-v20261026\",\"release_version\":\"1.35.9-20261026\"}",
+      "Version": 1
+    }
+  ]
+}
