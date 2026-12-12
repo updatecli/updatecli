@@ -36,11 +36,17 @@ func (g *Gitea) enableAutoMerge(ctx context.Context, pr *giteasdk.PullRequest) e
 		return fmt.Errorf("cannot request auto-merge for Gitea pull request %q without a head commit ID", pr.HTMLURL)
 	}
 
-	accepted, resp, err := g.client.PullRequests.MergePullRequest(ctx, g.Owner, g.Repository, pr.Index, giteasdk.MergePullRequestOption{
+	opt := giteasdk.MergePullRequestOption{
 		Style:                  method,
 		MergeWhenChecksSucceed: true,
 		HeadCommitId:           pr.Head.Sha,
-	})
+	}
+	if g.spec.Merge.DeleteBranch {
+		deleteBranch := true
+		opt.DeleteBranchAfterMerge = &deleteBranch
+	}
+
+	accepted, resp, err := g.client.PullRequests.MergePullRequest(ctx, g.Owner, g.Repository, pr.Index, opt)
 	if errors.Is(err, client.ErrAutoMergeAlreadyScheduled) {
 		log.Infof("Gitea pullrequest auto-merge already enabled on %q; keeping the existing schedule", pr.HTMLURL)
 		return nil
