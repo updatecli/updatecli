@@ -8,6 +8,7 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/core/transformer"
+	"github.com/updatecli/updatecli/pkg/plugins/resources/aws/eksaddon"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/aws/eksversion"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/awsami"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/bazelmod"
@@ -105,6 +106,10 @@ func New(rs ResourceConfig) (resource Resource, err error) {
 	case "aws/ami":
 
 		return awsami.New(rs.Spec)
+
+	case "aws/eksaddon":
+
+		return eksaddon.New(rs.Spec)
 
 	case "aws/eksversion":
 
@@ -308,6 +313,7 @@ type Resource interface {
 func GetResourceMapping() map[string]interface{} {
 	return map[string]interface{}{
 		"aws/ami":            &awsami.Spec{},
+		"aws/eksaddon":       &eksaddon.Spec{},
 		"aws/eksversion":     &eksversion.Spec{},
 		"bazelmod":           &bazelmod.Spec{},
 		"bazelregistry":      &bazelregistry.Spec{},
