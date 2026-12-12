@@ -173,11 +173,13 @@ targets:
       file: '.pre-commit-config.yaml'
       key: "$.repos[?(@.repo == 'https://github.com/psf/black')].rev"
       engine: 'yamlpath'
+      comment: 'frozen: {{ source "gittag" }}'
 `},
 		},
 		{
 			name:    "Scenario 5 -- Digest with semver in rev comment",
 			rootDir: "testdata/digestcomment",
+			digest:  true,
 			expectedPipelines: []string{`name: 'Bump "https://github.com/golangci/golangci-lint" repo version'
 
 sources:
@@ -189,16 +191,63 @@ sources:
         kind: 'semver'
         pattern: '>=2.8.0'
       url: 'https://github.com/golangci/golangci-lint'
+  'gittag_digest':
+    name: 'Get "https://github.com/golangci/golangci-lint" repo version'
+    kind: 'gittag'
+    spec:
+      versionfilter:
+        kind: 'semver'
+        pattern: '>=2.8.0'
+      url: 'https://github.com/golangci/golangci-lint'
+      key: 'hash'
 
 targets:
   '.pre-commit-config.yaml':
-    name: 'deps(precommit): bump "https://github.com/golangci/golangci-lint" repo version to {{ source "gittag" }}'
+    name: 'deps(precommit): bump "https://github.com/golangci/golangci-lint" repo version to {{ source "gittag_digest" }}'
     kind: yaml
-    sourceid: 'gittag'
+    sourceid: 'gittag_digest'
     spec:
       file: '.pre-commit-config.yaml'
       key: "$.repos[?(@.repo == 'https://github.com/golangci/golangci-lint')].rev"
       engine: 'yamlpath'
+      comment: '{{ source "gittag" }}'
+`},
+		},
+		{
+			name:    "Scenario 6 -- Digest with frozen rev comment",
+			rootDir: "testdata/frozencomment",
+			digest:  true,
+			expectedPipelines: []string{`name: 'Bump "https://github.com/pre-commit/pre-commit-hooks" repo version'
+
+sources:
+  'gittag':
+    name: 'Get "https://github.com/pre-commit/pre-commit-hooks" repo version'
+    kind: 'gittag'
+    spec:
+      versionfilter:
+        kind: 'semver'
+        pattern: '>=5.0.0'
+      url: 'https://github.com/pre-commit/pre-commit-hooks'
+  'gittag_digest':
+    name: 'Get "https://github.com/pre-commit/pre-commit-hooks" repo version'
+    kind: 'gittag'
+    spec:
+      versionfilter:
+        kind: 'semver'
+        pattern: '>=5.0.0'
+      url: 'https://github.com/pre-commit/pre-commit-hooks'
+      key: 'hash'
+
+targets:
+  '.pre-commit-config.yaml':
+    name: 'deps(precommit): bump "https://github.com/pre-commit/pre-commit-hooks" repo version to {{ source "gittag_digest" }}'
+    kind: yaml
+    sourceid: 'gittag_digest'
+    spec:
+      file: '.pre-commit-config.yaml'
+      key: "$.repos[?(@.repo == 'https://github.com/pre-commit/pre-commit-hooks')].rev"
+      engine: 'yamlpath'
+      comment: 'frozen: {{ source "gittag" }}'
 `},
 		},
 	}
