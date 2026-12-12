@@ -40,3 +40,33 @@ func TestExtractVersionFromComment(t *testing.T) {
 		})
 	}
 }
+
+func TestDigestComment(t *testing.T) {
+	tests := []struct {
+		name    string
+		comment string
+		want    string
+	}{
+		{
+			name:    "defaults to frozen comment when no version found",
+			comment: "digest only",
+			want:    `frozen: {{ source "gittag" }}`,
+		},
+		{
+			name:    "defaults to frozen comment when comment holds template delimiters",
+			comment: "frozen: v5.0.0 {{ note }}",
+			want:    `frozen: {{ source "gittag" }}`,
+		},
+		{
+			name:    "escapes single quotes",
+			comment: "it's v1.0.0",
+			want:    `it''s {{ source "gittag" }}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, digestComment(tt.comment))
+		})
+	}
+}
