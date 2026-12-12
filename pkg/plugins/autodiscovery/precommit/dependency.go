@@ -166,7 +166,9 @@ func (p Precommit) discoverDependencyManifests() ([][]byte, error) {
 func digestComment(revComment string) string {
 	tagSource := fmt.Sprintf("{{ source %q }}", gittagIdentifier)
 	comment := "frozen: " + tagSource
-	if version := extractVersionFromComment(revComment); version != "" {
+	// The manifest is rendered as a template, so stray delimiters would break it.
+	hasDelimiters := strings.Contains(revComment, "{{") || strings.Contains(revComment, "}}")
+	if version := extractVersionFromComment(revComment); version != "" && !hasDelimiters {
 		comment = strings.Replace(revComment, version, tagSource, 1)
 	}
 	// Rendered inside a single-quoted YAML string.

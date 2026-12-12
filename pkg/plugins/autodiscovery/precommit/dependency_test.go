@@ -68,6 +68,11 @@ func TestDigestComment(t *testing.T) {
 			want:    `frozen: {{ source "gittag" }}`,
 		},
 		{
+			name:    "defaults to frozen comment when comment holds template delimiters",
+			comment: "frozen: v5.0.0 {{ note }}",
+			want:    `frozen: {{ source "gittag" }}`,
+		},
+		{
 			name:    "escapes single quotes",
 			comment: "it's v1.0.0",
 			want:    `it''s {{ source "gittag" }}`,
