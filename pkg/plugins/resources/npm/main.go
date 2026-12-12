@@ -164,6 +164,9 @@ type Repository struct {
 // githubHost is the host of the default npm repository shorthand.
 const githubHost = "github.com"
 
+// errAllMatchingVersionsDeprecated reports a version filter matching deprecated versions only
+var errAllMatchingVersionsDeprecated = errors.New("deprecated")
+
 // repositoryShorthandHosts maps the npm repository shorthand prefixes to their host.
 var repositoryShorthandHosts = map[string]string{
 	"github":    githubHost,
@@ -362,7 +365,8 @@ func (n *Npm) getVersions(ctx context.Context) (v string, versions []string, err
 	}
 
 	// Keep fully deprecated packages resolvable even with the default filter.
-	if len(publishedVersions) == 0 {
+	allDeprecated := len(publishedVersions) == 0
+	if allDeprecated {
 		publishedVersions = deprecatedVersions
 	} else if len(deprecatedVersions) > 0 {
 		log.Debugf("ignoring deprecated versions of the npm package %q: %v\n", n.spec.Name, deprecatedVersions)
@@ -416,6 +420,10 @@ func (n *Npm) getVersions(ctx context.Context) (v string, versions []string, err
 		// release date, which the age filter can't check
 		if !n.spec.Age.IsZero() && len(versions) == 0 && age.MatchesUndated(&n.versionFilter, publishedVersions, dated) {
 			return "", versions, fmt.Errorf("%w for the npm package %q: the registry reports no release date for the versions matching %q", age.ErrNoVersionMatchingAge, n.spec.Name, n.versionFilter.Pattern)
+		}
+
+		if !allDeprecated && n.versionFilter.Matches(deprecatedVersions) {
+			return "", nil, fmt.Errorf("every version of the npm package %q matching %q is %w", n.spec.Name, n.versionFilter.Pattern, errAllMatchingVersionsDeprecated)
 		}
 		return "", nil, err
 	}

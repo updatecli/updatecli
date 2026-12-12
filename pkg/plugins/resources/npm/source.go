@@ -24,6 +24,13 @@ func (n Npm) Source(ctx context.Context, pathResolver pathresolver.Resolver, res
 			return nil
 		}
 
+		// Upstream deprecated the whole range, which no newer release in that range can fix
+		if errors.Is(err, errAllMatchingVersionsDeprecated) {
+			resultSource.Result = result.SKIPPED
+			resultSource.Description = err.Error()
+			return nil
+		}
+
 		return err
 	}
 
