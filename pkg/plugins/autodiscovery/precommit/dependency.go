@@ -104,7 +104,9 @@ func (p Precommit) discoverDependencyManifests() ([][]byte, error) {
 			}
 
 			targetSource := gittagIdentifier
+			targetComment := ""
 			if p.digest {
+				targetComment = digestComment(repo.RevComment)
 				targetSource = fmt.Sprintf("%s_digest", targetSource)
 			}
 			params := struct {
@@ -141,7 +143,7 @@ func (p Precommit) discoverDependencyManifests() ([][]byte, error) {
 				TargetName:                 fmt.Sprintf("deps(precommit): bump %q repo version to {{ source %q }}", repo.Repo, targetSource),
 				TargetKey:                  fmt.Sprintf("$.repos[?(@.repo == '%s')].rev", repo.Repo),
 				TargetEngine:               yaml.EngineYamlPath,
-				TargetComment:              digestComment(repo.RevComment),
+				TargetComment:              targetComment,
 				File:                       relativeFoundFile,
 				ScmID:                      p.scmID,
 				Digest:                     p.digest,

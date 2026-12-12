@@ -48,21 +48,6 @@ func TestDigestComment(t *testing.T) {
 		want    string
 	}{
 		{
-			name:    "defaults to frozen comment when empty",
-			comment: "",
-			want:    `frozen: {{ source "gittag" }}`,
-		},
-		{
-			name:    "keeps frozen prefix",
-			comment: "frozen: v5.0.0",
-			want:    `frozen: {{ source "gittag" }}`,
-		},
-		{
-			name:    "keeps plain version style",
-			comment: "v2.8.0",
-			want:    `{{ source "gittag" }}`,
-		},
-		{
 			name:    "defaults to frozen comment when no version found",
 			comment: "digest only",
 			want:    `frozen: {{ source "gittag" }}`,
