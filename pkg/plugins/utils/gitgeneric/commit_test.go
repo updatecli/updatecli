@@ -341,3 +341,56 @@ func TestSearchCommitTruncatedHistory(t *testing.T) {
 		assert.ErrorIs(t, err, ErrTruncatedHistory)
 	})
 }
+
+func TestIsAncestor(t *testing.T) {
+	directory := t.TempDir()
+	repository, err := git.PlainInit(directory, false)
+	require.NoError(t, err)
+
+	worktree, err := repository.Worktree()
+	require.NoError(t, err)
+
+	commit := func(content string) string {
+		require.NoError(t, os.WriteFile(directory+"/file.txt", []byte(content), 0o600))
+		_, err = worktree.Add("file.txt")
+		require.NoError(t, err)
+		hash, commitErr := worktree.Commit(content, &git.CommitOptions{
+			Author: &object.Signature{
+				Name:  "Updatecli Test",
+				Email: "test@updatecli.io",
+				When:  time.Now(),
+			},
+		})
+		require.NoError(t, commitErr)
+		return hash.String()
+	}
+
+	first := commit("first")
+	second := commit("second")
+	unknown := "0123456789012345678901234567890123456789"
+
+	handler := GoGit{}
+	tests := []struct {
+		name       string
+		ancestor   string
+		descendant string
+		want       bool
+	}{
+		{name: "older commit", ancestor: first, descendant: second, want: true},
+		{name: "same commit", ancestor: second, descendant: second, want: true},
+		{name: "newer commit", ancestor: second, descendant: first, want: false},
+		{name: "unknown ancestor", ancestor: unknown, descendant: second, want: false},
+		{name: "unknown descendant", ancestor: first, descendant: unknown, want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := handler.IsAncestor(tt.ancestor, tt.descendant, directory)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+
+	_, err = handler.IsAncestor(first, second, directory+"/missing")
+	require.Error(t, err)
+}
