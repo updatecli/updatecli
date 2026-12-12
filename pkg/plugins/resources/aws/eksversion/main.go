@@ -1,6 +1,7 @@
 package eksversion
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
@@ -30,9 +31,7 @@ func New(spec interface{}) (*EKSVersion, error) {
 	}
 
 	newFilter := newSpec.VersionFilter
-	if newFilter.IsZero() {
-		newFilter.Kind = version.SEMVERVERSIONKIND
-	}
+	newFilter.Kind = cmp.Or(newFilter.Kind, version.SEMVERVERSIONKIND)
 	newFilter, err := newFilter.Init()
 	if err != nil {
 		return nil, fmt.Errorf("invalid versionfilter: %w", err)

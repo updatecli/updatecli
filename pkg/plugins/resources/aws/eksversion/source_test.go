@@ -45,6 +45,11 @@ func TestSource(t *testing.T) {
 			want: "1.33",
 		},
 		{
+			name: "version filter pattern without kind defaults to semver",
+			spec: map[string]any{"versionfilter": map[string]any{"pattern": "<=1.33"}},
+			want: "1.33",
+		},
+		{
 			name: "latest version filter picks the newest version",
 			spec: map[string]any{"versionfilter": map[string]any{"kind": "latest"}},
 			want: "1.37",
