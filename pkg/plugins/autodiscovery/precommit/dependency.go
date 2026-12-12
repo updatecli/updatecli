@@ -122,6 +122,7 @@ func (p Precommit) discoverDependencyManifests() ([][]byte, error) {
 				TargetName                 string
 				TargetEngine               string
 				TargetKey                  string
+				TargetComment              string
 				File                       string
 				ScmID                      string
 				Digest                     bool
@@ -140,6 +141,7 @@ func (p Precommit) discoverDependencyManifests() ([][]byte, error) {
 				TargetName:                 fmt.Sprintf("deps(precommit): bump %q repo version to {{ source %q }}", repo.Repo, targetSource),
 				TargetKey:                  fmt.Sprintf("$.repos[?(@.repo == '%s')].rev", repo.Repo),
 				TargetEngine:               yaml.EngineYamlPath,
+				TargetComment:              digestComment(repo.RevComment),
 				File:                       relativeFoundFile,
 				ScmID:                      p.scmID,
 				Digest:                     p.digest,
@@ -158,4 +160,15 @@ func (p Precommit) discoverDependencyManifests() ([][]byte, error) {
 	log.Printf("%v manifests identified", len(manifests))
 
 	return manifests, nil
+}
+
+// digestComment returns the rev line comment to write alongside a pinned digest.
+func digestComment(revComment string) string {
+	tagSource := fmt.Sprintf("{{ source %q }}", gittagIdentifier)
+	comment := "frozen: " + tagSource
+	if version := extractVersionFromComment(revComment); version != "" {
+		comment = strings.Replace(revComment, version, tagSource, 1)
+	}
+	// Rendered inside a single-quoted YAML string.
+	return strings.ReplaceAll(comment, "'", "''")
 }
