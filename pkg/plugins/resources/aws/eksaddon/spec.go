@@ -78,10 +78,8 @@ type Spec struct {
 // anyVersionPattern is a semver pattern accepting every add-on version, "-eksbuild.N" included.
 const anyVersionPattern = ">=0.0.0-0"
 
-// Validate fills in defaults and checks that the spec is usable.
+// Validate checks that the spec is usable.
 func (s *Spec) Validate() error {
-	s.Init()
-
 	if s.Addon == "" {
 		return errors.New(`"addon" is required`)
 	}

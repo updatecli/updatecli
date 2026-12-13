@@ -118,7 +118,6 @@ func TestNew(t *testing.T) {
 			name:       "defaults",
 			spec:       map[string]any{"addon": "vpc-cni"},
 			wantFilter: version.Filter{Kind: "semver", Pattern: ">=0.0.0-0"},
-			wantRegion: "us-east-1",
 		},
 		{
 			name:          "client fields are decoded",
@@ -131,7 +130,6 @@ func TestNew(t *testing.T) {
 			name:       "custom version filter is kept",
 			spec:       map[string]any{"addon": "vpc-cni", "versionfilter": map[string]any{"kind": "regex", "pattern": `^v1\.22\.`}},
 			wantFilter: version.Filter{Kind: "regex", Pattern: `^v1\.22\.`},
-			wantRegion: "us-east-1",
 		},
 		{
 			name:    "addon is required",
