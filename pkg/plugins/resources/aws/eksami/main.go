@@ -42,6 +42,7 @@ func (e *EKSAMI) ssmClient(ctx context.Context) (ssmAPI, error) {
 		if err != nil {
 			return nil, err
 		}
+		e.Spec.Region = cfg.Region
 		e.apiClient = ssm.NewFromConfig(cfg)
 	}
 	return e.apiClient, nil

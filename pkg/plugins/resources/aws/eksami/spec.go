@@ -3,6 +3,7 @@ package eksami
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 
 	"github.com/updatecli/updatecli/pkg/plugins/resources/aws/client"
@@ -85,15 +86,15 @@ const (
 )
 
 var (
-	architectures = []string{"x86_64", "arm64"}
-	variants      = []string{"standard", "nvidia", "neuron"}
-	outputs       = []string{outputImageID, outputImageName, outputReleaseVersion}
+	// kubernetesVersionRegex keeps "kubernetesversion" a single SSM path segment.
+	kubernetesVersionRegex = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
+	architectures          = []string{"x86_64", "arm64"}
+	variants               = []string{"standard", "nvidia", "neuron"}
+	outputs                = []string{outputImageID, outputImageName, outputReleaseVersion}
 )
 
 // Validate fills in defaults and checks that the spec is usable.
 func (s *Spec) Validate() error {
-	s.Init()
-
 	if s.Architecture == "" {
 		s.Architecture = "x86_64"
 	}
@@ -106,6 +107,9 @@ func (s *Spec) Validate() error {
 
 	if s.KubernetesVersion == "" {
 		return errors.New(`"kubernetesversion" is required`)
+	}
+	if !kubernetesVersionRegex.MatchString(s.KubernetesVersion) {
+		return fmt.Errorf(`invalid kubernetesversion %q, expecting "<major>.<minor>" such as "1.35"`, s.KubernetesVersion)
 	}
 	if !slices.Contains(architectures, s.Architecture) {
 		return fmt.Errorf("invalid architecture %q, accepted values are %q", s.Architecture, architectures)

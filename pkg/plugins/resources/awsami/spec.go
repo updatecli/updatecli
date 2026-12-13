@@ -88,8 +88,8 @@ func getSortByAcceptedValues() []string {
 func (s *Spec) Validate() (errs []error) {
 	if len(s.Region) == 0 {
 		log.Printf("No region specified, falling back to %s\n", client.DefaultRegion)
+		s.Region = client.DefaultRegion
 	}
-	s.Init()
 
 	if len(s.Endpoint) == 0 {
 		s.Endpoint = fmt.Sprintf("https://ec2.%s.amazonaws.com", s.Region)

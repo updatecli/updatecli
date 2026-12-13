@@ -121,7 +121,6 @@ func TestNew(t *testing.T) {
 			name:       "defaults",
 			spec:       map[string]any{},
 			wantFilter: version.Filter{Kind: "semver", Pattern: "*"},
-			wantRegion: "us-east-1",
 		},
 		{
 			name:          "status is case insensitive and client fields are decoded",

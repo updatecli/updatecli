@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/aws/aws-sdk-go-v2/service/ssm/types"
+	"github.com/updatecli/updatecli/pkg/core/log"
 )
 
 // image holds the attributes AWS publishes for an EKS optimized AMI release.
@@ -63,6 +64,8 @@ func (e *EKSAMI) recommended(ctx context.Context) (image, error) {
 }
 
 // images returns every published AMI release, the recommended one included.
+// Parameters that do not describe an AMI are skipped, so one unexpected entry
+// under the path does not break every lookup.
 func (e *EKSAMI) images(ctx context.Context) ([]image, error) {
 	apiClient, err := e.ssmClient(ctx)
 	if err != nil {
@@ -81,7 +84,8 @@ func (e *EKSAMI) images(ctx context.Context) ([]image, error) {
 		for i := range page.Parameters {
 			img, err := parseImage(&page.Parameters[i])
 			if err != nil {
-				return nil, err
+				log.Warningf("skipping SSM parameter: %s", err)
+				continue
 			}
 			images = append(images, img)
 		}
@@ -98,6 +102,9 @@ func parseImage(p *types.Parameter) (image, error) {
 	var img image
 	if err := json.Unmarshal([]byte(aws.ToString(p.Value)), &img); err != nil {
 		return image{}, fmt.Errorf("parsing SSM parameter %s: %w", aws.ToString(p.Name), err)
+	}
+	if img.ImageID == "" {
+		return image{}, fmt.Errorf("parsing SSM parameter %s: no image_id", aws.ToString(p.Name))
 	}
 	return img, nil
 }

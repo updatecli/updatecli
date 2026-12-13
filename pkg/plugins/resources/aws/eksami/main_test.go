@@ -146,7 +146,7 @@ func TestNew(t *testing.T) {
 		{
 			name: "defaults",
 			spec: map[string]any{"kubernetesversion": "1.35"},
-			want: Spec{Spec: client.Spec{Region: "us-east-1"}, KubernetesVersion: "1.35", Architecture: "x86_64", Variant: "standard", Output: "imageid"},
+			want: Spec{KubernetesVersion: "1.35", Architecture: "x86_64", Variant: "standard", Output: "imageid"},
 		},
 		{
 			name: "fields are decoded",
@@ -157,6 +157,21 @@ func TestNew(t *testing.T) {
 			name:    "kubernetesversion is required",
 			spec:    map[string]any{},
 			wantErr: `"kubernetesversion" is required`,
+		},
+		{
+			name:    "kubernetesversion escaping the SSM path",
+			spec:    map[string]any{"kubernetesversion": "../../../../../../myapp"},
+			wantErr: `invalid kubernetesversion "../../../../../../myapp"`,
+		},
+		{
+			name:    "kubernetesversion with extra path segments",
+			spec:    map[string]any{"kubernetesversion": "1.35/../.."},
+			wantErr: `invalid kubernetesversion "1.35/../.."`,
+		},
+		{
+			name:    "kubernetesversion with a prefix",
+			spec:    map[string]any{"kubernetesversion": "v1.35"},
+			wantErr: `invalid kubernetesversion "v1.35"`,
 		},
 		{
 			name:    "invalid architecture",
