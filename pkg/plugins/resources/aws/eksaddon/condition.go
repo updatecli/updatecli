@@ -25,6 +25,12 @@ func (e *EKSAddon) Condition(ctx context.Context, source string, scm scm.ScmHand
 
 	versions, err := e.versions(ctx)
 	if err != nil {
+		// EKS lists nothing for a Kubernetes version it doesn't support yet, so
+		// the add-on version isn't available rather than the check being broken.
+		if errors.Is(err, errAddonNotListed) && e.Spec.KubernetesVersion != "" {
+			return false, fmt.Sprintf("EKS add-on %s has no version for Kubernetes %s in region %s",
+				e.Spec.Addon, e.Spec.KubernetesVersion, e.Spec.Region), nil
+		}
 		return false, "", err
 	}
 

@@ -2,6 +2,7 @@ package eksaddon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,6 +11,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/eks"
 	"github.com/aws/aws-sdk-go-v2/service/eks/types"
+)
+
+var (
+	// errAddonNotListed means EKS returned no entry for the add-on: either the
+	// add-on doesn't exist, or it has no version for the spec Kubernetes version.
+	errAddonNotListed = errors.New("EKS add-on not listed")
 )
 
 // versions returns the add-on versions matching the spec Kubernetes version and
@@ -49,7 +56,11 @@ func (e *EKSAddon) versions(ctx context.Context) ([]string, error) {
 	}
 
 	if !found {
-		return nil, fmt.Errorf("EKS add-on %q not found in region %s", e.Spec.Addon, e.Spec.Region)
+		if e.Spec.KubernetesVersion != "" {
+			return nil, fmt.Errorf("%w: EKS add-on %q not found for Kubernetes version %s in region %s",
+				errAddonNotListed, e.Spec.Addon, e.Spec.KubernetesVersion, e.Spec.Region)
+		}
+		return nil, fmt.Errorf("%w: EKS add-on %q not found in region %s", errAddonNotListed, e.Spec.Addon, e.Spec.Region)
 	}
 
 	// The API lists newest first, but version.Filter expects oldest first.

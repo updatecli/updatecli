@@ -56,6 +56,12 @@ func TestCondition(t *testing.T) {
 			wantErr: `EKS add-on "does-not-exist" not found`,
 		},
 		{
+			name:     "Kubernetes version not supported by EKS yet",
+			spec:     map[string]any{"kubernetesversion": "1.99"},
+			source:   "v1.19.0-eksbuild.1",
+			wantPass: false,
+		},
+		{
 			name:    "no version to check",
 			wantErr: "no version to check",
 		},
