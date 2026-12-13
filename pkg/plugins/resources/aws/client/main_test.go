@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -10,6 +11,12 @@ import (
 )
 
 func TestLoadConfig(t *testing.T) {
+	// A developer's AWS_PROFILE naming a missing profile would fail LoadDefaultConfig.
+	empty := filepath.Join(t.TempDir(), "none")
+	t.Setenv("AWS_PROFILE", "")
+	t.Setenv("AWS_CONFIG_FILE", empty)
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", empty)
+
 	t.Run("defaults region and keeps endpoint unset", func(t *testing.T) {
 		t.Setenv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "true")
 
