@@ -36,7 +36,10 @@ func (e *EKSAddon) versions(ctx context.Context) ([]string, error) {
 
 	found := false
 	var versions []string
-	paginator := eks.NewDescribeAddonVersionsPaginator(apiClient, input)
+	paginator := eks.NewDescribeAddonVersionsPaginator(apiClient, input, func(o *eks.DescribeAddonVersionsPaginatorOptions) {
+		// Stop rather than loop forever if the endpoint keeps returning the same token.
+		o.StopOnDuplicateToken = true
+	})
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(ctx)
 		if err != nil {

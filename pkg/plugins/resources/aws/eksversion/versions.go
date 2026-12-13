@@ -27,7 +27,10 @@ func (e *EKSVersion) versions(ctx context.Context) ([]string, error) {
 	}
 
 	var versions []string
-	paginator := eks.NewDescribeClusterVersionsPaginator(apiClient, input)
+	paginator := eks.NewDescribeClusterVersionsPaginator(apiClient, input, func(o *eks.DescribeClusterVersionsPaginatorOptions) {
+		// Stop rather than loop forever if the endpoint keeps returning the same token.
+		o.StopOnDuplicateToken = true
+	})
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(ctx)
 		if err != nil {
