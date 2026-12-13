@@ -1,0 +1,17 @@
+{
+  "nextToken": null,
+  "clusterVersions": [
+    {
+      "clusterVersion": "1.37",
+      "clusterType": "eks",
+      "defaultPlatformVersion": "eks.9",
+      "defaultVersion": true,
+      "releaseDate": 1790812800.0,
+      "endOfStandardSupportDate": 1827619200.0,
+      "endOfExtendedSupportDate": 1859241600.0,
+      "status": "STANDARD_SUPPORT",
+      "versionStatus": "STANDARD_SUPPORT",
+      "kubernetesPatchVersion": "1.37.1"
+    }
+  ]
+}

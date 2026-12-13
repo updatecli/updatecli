@@ -87,8 +87,8 @@ func TestNewAgeNeverDowngradesPEP440Versions(t *testing.T) {
 				// A specifier can't name a local version
 				"torch": ">=2.1.0, >=2.0",
 				"foo":   ">=1.0.post1, >=1.0",
-				// A pre-release in use doesn't make newer pre-releases match
-				"bar": ">=2.0, >=1.0",
+				// A pre-release in use bounds at itself, so a pre-release only package still matches
+				"bar": ">=2.0b1, >=1.0",
 			},
 		},
 		{
