@@ -14,28 +14,60 @@ import (
 )
 
 var (
-	// errAddonNotListed means EKS returned no entry for the add-on: either the
-	// add-on doesn't exist, or it has no version for the spec Kubernetes version.
-	errAddonNotListed = errors.New("EKS add-on not listed")
+	// errAddonNotFound means the add-on doesn't exist in the region.
+	errAddonNotFound = errors.New("EKS add-on not found")
+	// errNoKubernetesVersion means the add-on exists but EKS lists no version of
+	// it for the spec Kubernetes version, for example one EKS doesn't support yet.
+	errNoKubernetesVersion = errors.New("no EKS add-on version for the Kubernetes version")
 )
 
 // versions returns the add-on versions matching the spec Kubernetes version and
 // default flag, oldest first.
 func (e *EKSAddon) versions(ctx context.Context) ([]string, error) {
-	apiClient, err := e.eksClient(ctx)
+	versions, found, err := e.listVersions(ctx, e.Spec.KubernetesVersion)
 	if err != nil {
 		return nil, err
+	}
+
+	if !found && e.Spec.KubernetesVersion != "" {
+		// EKS lists nothing both for an unknown add-on and for a Kubernetes
+		// version it has no add-on version for, so ask again without the
+		// Kubernetes version to tell them apart.
+		_, found, err = e.listVersions(ctx, "")
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			return nil, fmt.Errorf("%w: EKS add-on %q has no version for Kubernetes %s in region %s",
+				errNoKubernetesVersion, e.Spec.Addon, e.Spec.KubernetesVersion, e.Spec.Region)
+		}
+	}
+
+	if !found {
+		return nil, fmt.Errorf("%w: EKS add-on %q not found in region %s", errAddonNotFound, e.Spec.Addon, e.Spec.Region)
+	}
+
+	// The API lists newest first, but version.Filter expects oldest first.
+	slices.SortStableFunc(versions, compareVersions)
+
+	return versions, nil
+}
+
+// listVersions returns the add-on versions EKS lists for kubernetesVersion, or for
+// any Kubernetes version when empty, and whether EKS listed the add-on at all.
+func (e *EKSAddon) listVersions(ctx context.Context, kubernetesVersion string) (versions []string, found bool, err error) {
+	apiClient, err := e.eksClient(ctx)
+	if err != nil {
+		return nil, false, err
 	}
 
 	input := &eks.DescribeAddonVersionsInput{
 		AddonName: aws.String(e.Spec.Addon),
 	}
-	if e.Spec.KubernetesVersion != "" {
-		input.KubernetesVersion = aws.String(e.Spec.KubernetesVersion)
+	if kubernetesVersion != "" {
+		input.KubernetesVersion = aws.String(kubernetesVersion)
 	}
 
-	found := false
-	var versions []string
 	paginator := eks.NewDescribeAddonVersionsPaginator(apiClient, input, func(o *eks.DescribeAddonVersionsPaginatorOptions) {
 		// Stop rather than loop forever if the endpoint keeps returning the same token.
 		o.StopOnDuplicateToken = true
@@ -43,7 +75,7 @@ func (e *EKSAddon) versions(ctx context.Context) ([]string, error) {
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("describing versions of EKS add-on %q in region %s: %w", e.Spec.Addon, e.Spec.Region, err)
+			return nil, false, fmt.Errorf("describing versions of EKS add-on %q in region %s: %w", e.Spec.Addon, e.Spec.Region, err)
 		}
 		for _, addon := range page.Addons {
 			if aws.ToString(addon.AddonName) != e.Spec.Addon {
@@ -58,18 +90,7 @@ func (e *EKSAddon) versions(ctx context.Context) ([]string, error) {
 		}
 	}
 
-	if !found {
-		if e.Spec.KubernetesVersion != "" {
-			return nil, fmt.Errorf("%w: EKS add-on %q not found for Kubernetes version %s in region %s",
-				errAddonNotListed, e.Spec.Addon, e.Spec.KubernetesVersion, e.Spec.Region)
-		}
-		return nil, fmt.Errorf("%w: EKS add-on %q not found in region %s", errAddonNotListed, e.Spec.Addon, e.Spec.Region)
-	}
-
-	// The API lists newest first, but version.Filter expects oldest first.
-	slices.SortStableFunc(versions, compareVersions)
-
-	return versions, nil
+	return versions, found, nil
 }
 
 // isDefault reports whether EKS installs v by default for the spec Kubernetes version.

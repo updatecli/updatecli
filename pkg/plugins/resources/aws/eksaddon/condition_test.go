@@ -62,6 +62,12 @@ func TestCondition(t *testing.T) {
 			wantPass: false,
 		},
 		{
+			name:    "unknown add-on with a Kubernetes version",
+			spec:    map[string]any{"addon": "does-not-exist", "kubernetesversion": "1.35"},
+			source:  "v1.0.0-eksbuild.1",
+			wantErr: `EKS add-on "does-not-exist" not found`,
+		},
+		{
 			name:    "no version to check",
 			wantErr: "no version to check",
 		},
