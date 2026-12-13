@@ -51,6 +51,7 @@ func (e *EKSVersion) eksClient(ctx context.Context) (eks.DescribeClusterVersions
 		if err != nil {
 			return nil, err
 		}
+		e.Spec.Region = cfg.Region
 		e.apiClient = eks.NewFromConfig(cfg)
 	}
 	return e.apiClient, nil

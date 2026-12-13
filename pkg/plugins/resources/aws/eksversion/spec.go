@@ -72,8 +72,6 @@ var statusValues = map[string]types.VersionStatus{
 
 // Validate fills in defaults and checks that the spec is accepted by the EKS API.
 func (s *Spec) Validate() error {
-	s.Init()
-
 	// EKS rejects requests combining these filters.
 	if s.Status != "" && s.DefaultOnly {
 		return fmt.Errorf("%q and %q can't be used together", "status", "defaultonly")

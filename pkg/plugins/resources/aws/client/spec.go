@@ -34,7 +34,10 @@ type Spec struct {
 	//   * condition
 	//
 	// default:
-	//   us-east-1
+	//   the region set by the AWS environment (AWS_REGION) or profile, otherwise us-east-1.
+	//
+	// remark:
+	//   * "aws/ami" ignores the AWS environment and profile, and defaults to us-east-1.
 	//
 	// example:
 	//   * region: eu-west-1
@@ -50,11 +53,4 @@ type Spec struct {
 	//   the regional endpoint of the AWS service.
 	//
 	Endpoint string `yaml:",omitempty"`
-}
-
-// Init fills in the defaults of unset fields.
-func (s *Spec) Init() {
-	if s.Region == "" {
-		s.Region = DefaultRegion
-	}
 }
