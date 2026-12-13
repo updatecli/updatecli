@@ -100,11 +100,19 @@ func (e *EKSAddon) isDefault(v types.AddonVersionInfo) bool {
 	})
 }
 
+// compareVersions orders semver versions by precedence, after any version that
+// isn't semver, so the latest semver version always sorts last. Versions that
+// aren't semver compare as strings among themselves, keeping the order total.
 func compareVersions(a, b string) int {
 	va, errA := sv.NewVersion(a)
 	vb, errB := sv.NewVersion(b)
-	if errA != nil || errB != nil {
+	switch {
+	case errA != nil && errB != nil:
 		return strings.Compare(a, b)
+	case errA != nil:
+		return -1
+	case errB != nil:
+		return 1
 	}
 	return va.Compare(vb)
 }
