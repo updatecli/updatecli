@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -179,12 +178,8 @@ func isManifestUnknown(err error) bool {
 		return false
 	}
 
-	// A registry answering without a body tells nothing more than the status code, otherwise a
-	// repository that doesn't exist anymore must not be mistaken for a tag that doesn't
-	if len(terr.Errors) == 0 {
-		return terr.StatusCode == http.StatusNotFound
-	}
-
+	// Only treat the tag as vanished when the registry explicitly reports MANIFEST_UNKNOWN;
+	// a bare, malformed, or upstream 404 without OCI diagnostics is ambiguous and must fail
 	return slices.ContainsFunc(terr.Errors, func(d transport.Diagnostic) bool {
 		return d.Code == transport.ManifestUnknownErrorCode
 	})

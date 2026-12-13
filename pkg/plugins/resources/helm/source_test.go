@@ -206,6 +206,17 @@ the name "app".
 const ociTestRepository = "charts/app"
 
 /*
+ociManifestFailure configures an error response returned by ociTestRegistry for manifest
+requests of a tag. HEAD requests only write headers and the status code, while GET requests
+also write body when non-empty.
+*/
+type ociManifestFailure struct {
+	status      int
+	contentType string
+	body        string
+}
+
+/*
 ociTestRegistry is an in-memory registry counting the manifest requests it serves, the HEAD
 ones apart from the GET ones, so a source is proved to fetch the manifest of a tag only. The
 manifest requests of a tag can be made to fail, or to answer a manifest that can't be read.
@@ -214,8 +225,8 @@ type ociTestRegistry struct {
 	host             string
 	manifestRequests atomic.Int32
 	headRequests     atomic.Int32
-	// failures answers the manifest requests of a tag with a status code, set after the artifacts are pushed
-	failures map[string]int
+	// failures answers the manifest requests of a tag with a configured failure response, set after the artifacts are pushed
+	failures map[string]ociManifestFailure
 	// headFailures answers the HEAD manifest requests of a tag with a status code, set after the artifacts are pushed
 	headFailures map[string]int
 	// broken answers the manifest requests of a tag with a manifest that can't be read, set after the artifacts are pushed
@@ -225,7 +236,7 @@ type ociTestRegistry struct {
 func newOCITestRegistry(t *testing.T) *ociTestRegistry {
 	t.Helper()
 
-	reg := &ociTestRegistry{failures: map[string]int{}, headFailures: map[string]int{}, broken: map[string]bool{}}
+	reg := &ociTestRegistry{failures: map[string]ociManifestFailure{}, headFailures: map[string]int{}, broken: map[string]bool{}}
 	handler := registry.New(registry.Logger(stdlog.New(io.Discard, "", 0)))
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -239,15 +250,24 @@ func newOCITestRegistry(t *testing.T) *ociTestRegistry {
 					w.WriteHeader(code)
 					return
 				}
-				if code, found := reg.failures[tag]; found {
-					w.WriteHeader(code)
+				if failure, found := reg.failures[tag]; found {
+					if failure.contentType != "" {
+						w.Header().Set("Content-Type", failure.contentType)
+					}
+					w.WriteHeader(failure.status)
 					return
 				}
 
 			case http.MethodGet:
 				reg.manifestRequests.Add(1)
-				if code, found := reg.failures[tag]; found {
-					w.WriteHeader(code)
+				if failure, found := reg.failures[tag]; found {
+					if failure.contentType != "" {
+						w.Header().Set("Content-Type", failure.contentType)
+					}
+					w.WriteHeader(failure.status)
+					if failure.body != "" {
+						_, _ = w.Write([]byte(failure.body))
+					}
 					return
 				}
 				if reg.broken[tag] {
@@ -378,7 +398,7 @@ func TestOCISource(t *testing.T) {
 		// artifacts, pushed to the test repository before the source runs
 		artifacts []ociArtifact
 		// failures, headFailures and broken, set once the artifacts are pushed
-		failures     map[string]int
+		failures     map[string]ociManifestFailure
 		headFailures map[string]int
 		broken       []string
 		filter       version.Filter
@@ -469,10 +489,86 @@ func TestOCISource(t *testing.T) {
 				{tag: "1.7.0", kind: "chart"},
 				{tag: "1.6.0", kind: "chart"},
 			},
-			failures:   map[string]int{"1.7.0": http.StatusNotFound},
-			filter:     version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
-			want:       "1.6.0",
-			wantResult: result.SUCCESS,
+			failures: map[string]ociManifestFailure{
+				"1.7.0": {
+					status:      http.StatusNotFound,
+					contentType: "application/json",
+					body:        `{"errors":[{"code":"MANIFEST_UNKNOWN","message":"manifest unknown"}]}`,
+				},
+			},
+			filter:           version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
+			want:             "1.6.0",
+			wantResult:       result.SUCCESS,
+			wantRequests:     2,
+			wantHeadRequests: 2,
+		},
+		{
+			name: "an empty 404 response for the tag winning the filter fails",
+			artifacts: []ociArtifact{
+				{tag: "1.7.0", kind: "chart"},
+				{tag: "1.6.0", kind: "chart"},
+			},
+			failures: map[string]ociManifestFailure{
+				"1.7.0": {status: http.StatusNotFound},
+			},
+			filter:           version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
+			wantErr:          []string{"unable to get the manifest", "1.7.0", "404"},
+			wantRequests:     1,
+			wantHeadRequests: 1,
+		},
+		{
+			name: "a malformed 404 response for the tag winning the filter fails",
+			artifacts: []ociArtifact{
+				{tag: "1.7.0", kind: "chart"},
+				{tag: "1.6.0", kind: "chart"},
+			},
+			failures: map[string]ociManifestFailure{
+				"1.7.0": {
+					status:      http.StatusNotFound,
+					contentType: "application/json",
+					body:        `{"errors":[`,
+				},
+			},
+			filter:           version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
+			wantErr:          []string{"unable to get the manifest", "1.7.0", "404"},
+			wantRequests:     1,
+			wantHeadRequests: 1,
+		},
+		{
+			name: "a plain-text upstream 404 response for the tag winning the filter fails",
+			artifacts: []ociArtifact{
+				{tag: "1.7.0", kind: "chart"},
+				{tag: "1.6.0", kind: "chart"},
+			},
+			failures: map[string]ociManifestFailure{
+				"1.7.0": {
+					status:      http.StatusNotFound,
+					contentType: "text/plain",
+					body:        "404 page not found",
+				},
+			},
+			filter:           version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
+			wantErr:          []string{"unable to get the manifest", "1.7.0", "404 page not found"},
+			wantRequests:     1,
+			wantHeadRequests: 1,
+		},
+		{
+			name: "a NAME_UNKNOWN 404 response for the tag winning the filter fails",
+			artifacts: []ociArtifact{
+				{tag: "1.7.0", kind: "chart"},
+				{tag: "1.6.0", kind: "chart"},
+			},
+			failures: map[string]ociManifestFailure{
+				"1.7.0": {
+					status:      http.StatusNotFound,
+					contentType: "application/json",
+					body:        `{"errors":[{"code":"NAME_UNKNOWN","message":"repository name not known to registry"}]}`,
+				},
+			},
+			filter:           version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
+			wantErr:          []string{"unable to get the manifest", "1.7.0", "NAME_UNKNOWN"},
+			wantRequests:     1,
+			wantHeadRequests: 1,
 		},
 		{
 			name: "a registry refusing access to the tag winning the filter fails",
@@ -480,9 +576,11 @@ func TestOCISource(t *testing.T) {
 				{tag: "1.7.0", kind: "chart"},
 				{tag: "1.6.0", kind: "chart"},
 			},
-			failures: map[string]int{"1.7.0": http.StatusForbidden},
-			filter:   version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
-			wantErr:  []string{"unable to get the manifest", "1.7.0"},
+			failures: map[string]ociManifestFailure{
+				"1.7.0": {status: http.StatusForbidden},
+			},
+			filter:  version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
+			wantErr: []string{"unable to get the manifest", "1.7.0"},
 		},
 		{
 			name: "a repository holding no Helm chart fails",
@@ -498,9 +596,11 @@ func TestOCISource(t *testing.T) {
 				{tag: "20221219", kind: "image"},
 				{tag: "1.6.0", kind: "chart"},
 			},
-			failures: map[string]int{"20221219": http.StatusInternalServerError},
-			filter:   version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
-			wantErr:  []string{"unable to get the manifest", "20221219"},
+			failures: map[string]ociManifestFailure{
+				"20221219": {status: http.StatusInternalServerError},
+			},
+			filter:  version.Filter{Kind: version.SEMVERVERSIONKIND, Pattern: "*"},
+			wantErr: []string{"unable to get the manifest", "20221219"},
 		},
 		{
 			name: "a manifest that can't be read fails",
