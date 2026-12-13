@@ -30,6 +30,16 @@ type MergeSpec struct {
 	//   * auto-merge isn't requested on a draft pull request.
 	//
 	Strategy string `yaml:",omitempty"`
+	// "deletebranch" defines if the source branch is deleted after the pull request is merged.
+	//
+	// default:
+	//   false
+	//
+	// remark:
+	//   * only used when "merge.strategy" is "auto".
+	//   * the server deletes the source branch after the pull request is merged.
+	//
+	DeleteBranch bool `yaml:",omitempty"`
 }
 
 /*
@@ -157,6 +167,7 @@ type Spec struct {
 	// ```
 	//   merge:
 	//     strategy: auto
+	//     deletebranch: true
 	// ```
 	//
 	Merge MergeSpec `yaml:",omitempty"`
