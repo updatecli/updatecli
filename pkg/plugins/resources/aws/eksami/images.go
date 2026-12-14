@@ -75,6 +75,9 @@ func (e *EKSAMI) images(ctx context.Context) ([]image, error) {
 	var images []image
 	paginator := ssm.NewGetParametersByPathPaginator(apiClient, &ssm.GetParametersByPathInput{
 		Path: aws.String(e.parameterPath()),
+	}, func(o *ssm.GetParametersByPathPaginatorOptions) {
+		// Stop rather than loop forever if the endpoint keeps returning the same token.
+		o.StopOnDuplicateToken = true
 	})
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(ctx)

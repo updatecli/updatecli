@@ -1,0 +1,1047 @@
+{
+    "addons": [
+        {
+            "addonName": "vpc-cni",
+            "type": "networking",
+            "addonVersions": [
+                {
+                    "addonVersion": "v1.23.3-eksbuild.3",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.23.3-eksbuild.2",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.23.3-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.23.2-eksbuild.12",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.23.2-eksbuild.10",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.23.2-eksbuild.8",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.23.2-eksbuild.6",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.23.2-eksbuild.4",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.23.2-eksbuild.3",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.23.2-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.23.1-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.23.0-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.22.4-eksbuild.14",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": true
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.22.4-eksbuild.12",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.22.4-eksbuild.10",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.22.4-eksbuild.8",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.22.4-eksbuild.6",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.22.4-eksbuild.5",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.22.4-eksbuild.3",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.22.3-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.22.2-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.22.1-eksbuild.2",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.21.2-eksbuild.2",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.21.1-eksbuild.8",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.21.1-eksbuild.7",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.21.1-eksbuild.5",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.21.1-eksbuild.3",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.21.1-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.21.0-eksbuild.4",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.20.5-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.20.4-eksbuild.3",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.20.4-eksbuild.2",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.20.4-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.20.3-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.20.2-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.20.1-eksbuild.3",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.20.1-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.20.0-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.19.6-eksbuild.7",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.19.6-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.19.5-eksbuild.3",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.19.5-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.19.4-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.19.3-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.19.2-eksbuild.5",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.19.2-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                },
+                {
+                    "addonVersion": "v1.19.0-eksbuild.1",
+                    "architecture": [
+                        "amd64",
+                        "arm64"
+                    ],
+                    "computeTypes": [
+                        "ec2",
+                        "local-cluster"
+                    ],
+                    "compatibilities": [
+                        {
+                            "clusterVersion": "1.35",
+                            "platformVersions": [
+                                "*"
+                            ],
+                            "defaultVersion": false
+                        }
+                    ],
+                    "requiresConfiguration": false,
+                    "requiresIamPermissions": true
+                }
+            ],
+            "publisher": "eks",
+            "owner": "aws",
+            "defaultNamespace": "kube-system"
+        }
+    ]
+}
