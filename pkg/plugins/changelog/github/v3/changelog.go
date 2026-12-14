@@ -2,6 +2,7 @@ package changelog
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/google/go-github/v69/github"
 	"github.com/updatecli/updatecli/pkg/core/log"
@@ -119,13 +120,13 @@ func filterReleases(allReleases []*github.RepositoryRelease, from, to string) []
 	for _, release := range allReleases {
 
 		if to != "" {
-			if release.GetTagName() == to {
+			if sameVersion(release.GetTagName(), to) {
 				foundTo = true
 			}
 		}
 
 		if from != "" {
-			if release.GetTagName() == from {
+			if sameVersion(release.GetTagName(), from) {
 				filteredReleases = append(filteredReleases, release)
 				foundFrom = true
 				break
@@ -147,6 +148,12 @@ func filterReleases(allReleases []*github.RepositoryRelease, from, to string) []
 	}
 
 	return filteredReleases
+}
+
+// sameVersion reports whether a release tag matches a version, ignoring a
+// leading "v": transformers often trim it from the value a target stores.
+func sameVersion(tag, version string) bool {
+	return strings.TrimPrefix(tag, "v") == strings.TrimPrefix(version, "v")
 }
 
 // convertToChangelog converts a list of github.RepositoryRelease to a list of result.Changelog
