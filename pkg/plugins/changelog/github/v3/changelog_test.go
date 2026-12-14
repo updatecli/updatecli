@@ -170,14 +170,17 @@ func TestSearchReleaseRange(t *testing.T) {
 			}
 			t.Cleanup(func() { Catalog = nil })
 
-			got, err := c.Search(tt.from, tt.to)
-			require.NoError(t, err)
+			// The second search is served from the cache filled by the first.
+			for range 2 {
+				got, err := c.Search(tt.from, tt.to)
+				require.NoError(t, err)
 
-			var gotTitles []string
-			for _, r := range got {
-				gotTitles = append(gotTitles, r.Title)
+				var gotTitles []string
+				for _, r := range got {
+					gotTitles = append(gotTitles, r.Title)
+				}
+				assert.Equal(t, tt.expected, gotTitles)
 			}
-			assert.Equal(t, tt.expected, gotTitles)
 		})
 	}
 }

@@ -125,12 +125,9 @@ func filterReleases(releases []*scm.Release, from, to string) []*scm.Release {
 		log.Debugf("Gitea release version %q not found, returning only %q", from, to)
 		return releases[toIndex : toIndex+1]
 	}
-	if fromIndex < toIndex {
-		// Match the GitHub changelog fallback for downgrades.
+	if fromIndex <= toIndex {
+		// Same version, or a downgrade, which matches the GitHub changelog fallback.
 		return releases[fromIndex : fromIndex+1]
-	}
-	if fromIndex == toIndex {
-		return releases[toIndex : toIndex+1]
 	}
 	return releases[toIndex:fromIndex]
 }

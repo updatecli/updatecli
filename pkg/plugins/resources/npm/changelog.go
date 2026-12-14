@@ -10,7 +10,6 @@ import (
 
 	giteaChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitea"
 	githubChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/github/v3"
-	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
 )
 
 // Changelog returns the link to the found npm package version's deprecated info
@@ -35,16 +34,12 @@ func (n Npm) Changelog(from, to string) *result.Changelogs {
 			if strings.HasPrefix(url, "git@github.com:") {
 				url = strings.ReplaceAll(url, "git@github.com:", "github.com/")
 			}
-			if releases := vprefix.Search(from, to, func(from, to string) *result.Changelogs {
-				return GetChangelogFromGitHub(url, from, to)
-			}); releases != nil {
+			if releases := GetChangelogFromGitHub(url, from, to); releases != nil {
 				return releases
 			}
 		}
 
-		if releases := vprefix.Search(from, to, func(from, to string) *result.Changelogs {
-			return giteaChangelog.SearchRepository(repositoryURL, from, to)
-		}); releases != nil {
+		if releases := giteaChangelog.SearchRepository(repositoryURL, from, to); releases != nil {
 			return releases
 		}
 	}
@@ -61,24 +56,18 @@ func filterVersions(versions []string, from, to string) []string {
 	}
 
 	foundFrom := false
-	foundTo := false
 
 	filteredVersions := []string{}
 
 	for _, version := range versions {
-		if to != "" {
-			if version == to {
-				foundTo = true
-				filteredVersions = append(filteredVersions, version)
-				break
-			}
+		if to != "" && version == to {
+			filteredVersions = append(filteredVersions, version)
+			break
 		}
 
-		if from != "" {
-			if version == from {
-				foundFrom = true
-				continue
-			}
+		if from != "" && version == from {
+			foundFrom = true
+			continue
 		}
 
 		if foundFrom {
@@ -90,12 +79,7 @@ func filterVersions(versions []string, from, to string) []string {
 		return nil
 	}
 
-	if from != "" && !foundTo {
-		return filteredVersions
-	}
-
 	return filteredVersions
-
 }
 
 // GetChangelogFromGitHub returns the changelog from a GitHub repository
