@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -213,4 +215,30 @@ func TestChangelog(t *testing.T) {
 
 		})
 	}
+}
+
+func TestChangelogOCI(t *testing.T) {
+	/*
+		The server records the requests it serves, and answers an index holding the chart,
+		so a changelog would be built if the chart information was looked up. A chart of an
+		OCI registry must make it serve none, as such a registry hosts no index.
+	*/
+	var indexRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		indexRequests.Add(1)
+		_, _ = w.Write([]byte("apiVersion: v1\nentries:\n  app:\n  - name: app\n    version: 1.6.0\n"))
+	}))
+	t.Cleanup(server.Close)
+
+	chart, err := New(Spec{
+		URL:  "oci://" + strings.TrimPrefix(server.URL, "http://") + "/charts",
+		Name: "app",
+	})
+	require.NoError(t, err)
+
+	// To speed up the process, we don't call the source to get the latest version
+	chart.foundVersion.OriginalVersion = "1.6.0"
+
+	assert.Nil(t, chart.Changelog("1.5.0", "1.6.0"))
+	assert.Equal(t, int32(0), indexRequests.Load(), "no repository index must be requested for an OCI Helm chart")
 }
