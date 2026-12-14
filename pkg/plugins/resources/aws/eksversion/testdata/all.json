@@ -1,0 +1,77 @@
+{
+  "nextToken": null,
+  "clusterVersions": [
+    {
+      "clusterVersion": "1.37",
+      "clusterType": "eks",
+      "defaultPlatformVersion": "eks.9",
+      "defaultVersion": true,
+      "releaseDate": 1790812800.0,
+      "endOfStandardSupportDate": 1827619200.0,
+      "endOfExtendedSupportDate": 1859241600.0,
+      "status": "STANDARD_SUPPORT",
+      "versionStatus": "STANDARD_SUPPORT",
+      "kubernetesPatchVersion": "1.37.1"
+    },
+    {
+      "clusterVersion": "1.36",
+      "clusterType": "eks",
+      "defaultPlatformVersion": "eks.19",
+      "defaultVersion": false,
+      "releaseDate": 1780358400.0,
+      "endOfStandardSupportDate": 1817164800.0,
+      "endOfExtendedSupportDate": 1848787200.0,
+      "status": "STANDARD_SUPPORT",
+      "versionStatus": "STANDARD_SUPPORT",
+      "kubernetesPatchVersion": "1.36.5"
+    },
+    {
+      "clusterVersion": "1.35",
+      "clusterType": "eks",
+      "defaultPlatformVersion": "eks.29",
+      "defaultVersion": false,
+      "releaseDate": 1769472000.0,
+      "endOfStandardSupportDate": 1806105600.0,
+      "endOfExtendedSupportDate": 1837728000.0,
+      "status": "STANDARD_SUPPORT",
+      "versionStatus": "STANDARD_SUPPORT",
+      "kubernetesPatchVersion": "1.35.9"
+    },
+    {
+      "clusterVersion": "1.34",
+      "clusterType": "eks",
+      "defaultPlatformVersion": "eks.39",
+      "defaultVersion": false,
+      "releaseDate": 1759363200.0,
+      "endOfStandardSupportDate": 1796169600.0,
+      "endOfExtendedSupportDate": 1827705600.0,
+      "status": "EXTENDED_SUPPORT",
+      "versionStatus": "EXTENDED_SUPPORT",
+      "kubernetesPatchVersion": "1.34.12"
+    },
+    {
+      "clusterVersion": "1.33",
+      "clusterType": "eks",
+      "defaultPlatformVersion": "eks.53",
+      "defaultVersion": false,
+      "releaseDate": 1748476800.0,
+      "endOfStandardSupportDate": 1785283200.0,
+      "endOfExtendedSupportDate": 1816819200.0,
+      "status": "EXTENDED_SUPPORT",
+      "versionStatus": "EXTENDED_SUPPORT",
+      "kubernetesPatchVersion": "1.33.13"
+    },
+    {
+      "clusterVersion": "1.32",
+      "clusterType": "eks",
+      "defaultPlatformVersion": "eks.60",
+      "defaultVersion": false,
+      "releaseDate": 1737590400.0,
+      "endOfStandardSupportDate": 1774224000.0,
+      "endOfExtendedSupportDate": 1805760000.0,
+      "status": "EXTENDED_SUPPORT",
+      "versionStatus": "EXTENDED_SUPPORT",
+      "kubernetesPatchVersion": "1.32.13"
+    }
+  ]
+}

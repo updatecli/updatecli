@@ -48,5 +48,8 @@ targets:
       file: '{{ .File }}'
       key: "{{ .TargetKey }}"
       engine: '{{ .TargetEngine }}'
+{{- if .Digest }}
+      comment: '{{ .TargetComment }}'
+{{- end }}
 `
 )

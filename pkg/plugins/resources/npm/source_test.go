@@ -36,7 +36,7 @@ func TestSourceAllowDeprecatedVersion(t *testing.T) {
 		wantError       bool
 		wantSkipped     bool
 	}{
-		{name: "default excludes the only matching release", minimumAge: "3d", wantError: true},
+		{name: "default skips when only deprecated releases match", minimumAge: "3d", wantSkipped: true},
 		{name: "opt-in respects the major version constraint", allowDeprecated: true, minimumAge: "3d"},
 		{name: "opt-in respects the release age", allowDeprecated: true, minimumAge: "100y", wantSkipped: true},
 	} {
@@ -64,6 +64,52 @@ func TestSourceAllowDeprecatedVersion(t *testing.T) {
 				return
 			}
 			assert.Equal(t, "8.57.1", source.Information)
+		})
+	}
+}
+
+func TestSourceEveryMatchingVersionDeprecated(t *testing.T) {
+	const registry = "https://registry.example.test/"
+	const packageData = `{
+		"versions": {
+			"9.39.4": {"version": "9.39.4", "deprecated": "No longer supported"},
+			"9.39.5": {"version": "9.39.5", "deprecated": "No longer supported"},
+			"10.16.0": {"version": "10.16.0"}
+		}
+	}`
+	for _, tt := range []struct {
+		pattern     string
+		wantVersion string
+		wantSkipped bool
+		wantError   bool
+	}{
+		{pattern: "^9.39.5", wantSkipped: true},
+		{pattern: "^10", wantVersion: "10.16.0"},
+		{pattern: "^99", wantError: true},
+	} {
+		t.Run(tt.pattern, func(t *testing.T) {
+			n, err := New(Spec{
+				Name:          "eslint",
+				URL:           registry,
+				RegistryToken: "test-token",
+				VersionFilter: version.Filter{Kind: "semver", Pattern: tt.pattern},
+			})
+			require.NoError(t, err)
+			n.webClient = GetMockClient(registry, "test-token", packageData, 200)
+
+			var source result.Source
+			err = n.Source(t.Context(), pathresolver.Resolver{}, &source)
+			if tt.wantError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			if tt.wantSkipped {
+				assert.Equal(t, result.SKIPPED, source.Result)
+				assert.Equal(t, `every version of the npm package "eslint" matching "^9.39.5" is deprecated`, source.Description)
+				return
+			}
+			assert.Equal(t, tt.wantVersion, source.Information)
 		})
 	}
 }
