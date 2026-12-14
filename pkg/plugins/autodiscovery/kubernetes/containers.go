@@ -9,6 +9,8 @@ import (
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
 var (
@@ -99,6 +101,7 @@ func (k Kubernetes) generateContainerManifest(targetKey, containerName, containe
 	versionFilterPattern := k.versionFilter.Pattern
 	versionFilterRegex := k.versionFilter.Regex
 	tagFilter := "*"
+	var currentTagAge age.Spec
 
 	registryUsername := ""
 	registryPassword := ""
@@ -118,12 +121,10 @@ func (k Kubernetes) generateContainerManifest(targetKey, containerName, containe
 	// If a versionfilter is specified in the manifest then we want to be sure that it takes precedence
 	if !k.spec.VersionFilter.IsZero() {
 		versionFilterKind = k.versionFilter.Kind
-		versionFilterPattern, err = k.versionFilter.GreaterThanPattern(imageTag)
+		versionFilterPattern, currentTagAge = dockerimage.AutodiscoveryVersionPattern(k.spec.Age, k.versionFilter, imageTag, "*")
 		versionFilterRegex = k.versionFilter.Regex
-		if err != nil {
-			versionFilterPattern = "*"
-			log.Debugf("building version filter pattern: %s", err)
-		}
+	} else if k.spec.Age.MayDowngrade() {
+		versionFilterPattern = version.UnboundedPattern(imageTag)
 	}
 
 	// A mirror may not serve a version found upstream yet, or may serve it under
@@ -137,17 +138,17 @@ func (k Kubernetes) generateContainerManifest(targetKey, containerName, containe
 
 	var tmpl *template.Template
 	if k.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(manifestTemplateDigestAndLatest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigestAndLatest)
 		if err != nil {
 			return nil, err
 		}
 	} else if k.digest && sourceSpec == nil {
-		tmpl, err = template.New("manifest").Parse(manifestTemplateDigest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigest)
 		if err != nil {
 			return nil, err
 		}
 	} else if !k.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(manifestTemplateLatest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateLatest)
 		if err != nil {
 			return nil, err
 		}
@@ -168,6 +169,7 @@ func (k Kubernetes) generateContainerManifest(targetKey, containerName, containe
 		SourceTagFilter         string
 		VersionFilterKind       string
 		VersionFilterPattern    string
+		SourceAge               age.Spec
 		VersionFilterRegex      string
 		RegistryUsername        string
 		RegistryPassword        string
@@ -183,6 +185,7 @@ func (k Kubernetes) generateContainerManifest(targetKey, containerName, containe
 		MirrorUsername          string
 		MirrorPassword          string
 		MirrorToken             string
+		CurrentTagAge           dockerimage.CurrentTagAgeCondition
 	}{
 		ActionID:                k.actionID,
 		ManifestName:            fmt.Sprintf("deps: bump container image %q%s", containerName, manifestNameSuffix),
@@ -201,6 +204,7 @@ func (k Kubernetes) generateContainerManifest(targetKey, containerName, containe
 		TargetYamlDocument:      yamlDocument,
 		VersionFilterKind:       versionFilterKind,
 		VersionFilterPattern:    versionFilterPattern,
+		SourceAge:               k.spec.Age.Spec,
 		VersionFilterRegex:      versionFilterRegex,
 		ScmID:                   k.scmID,
 		MirrorCondition:         mirrorCondition,
@@ -208,6 +212,7 @@ func (k Kubernetes) generateContainerManifest(targetKey, containerName, containe
 		MirrorUsername:          mirrorCredential.Username,
 		MirrorPassword:          mirrorCredential.Password,
 		MirrorToken:             mirrorCredential.Token,
+		CurrentTagAge:           dockerimage.NewCurrentTagAgeCondition(sourceId+"-currenttagage", sourceSpec, imageTag, currentTagAge),
 	}
 
 	manifest := bytes.Buffer{}

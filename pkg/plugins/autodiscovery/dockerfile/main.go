@@ -6,6 +6,8 @@ import (
 
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/docker"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
@@ -130,6 +132,30 @@ type Spec struct {
 	//   ```
 	//
 	VersionFilter version.Filter `yaml:",omitempty"`
+	// "age" defines the minimum or maximum age of a tag to be considered valid.
+	//
+	// default:
+	//   empty, no age filtering.
+	//
+	// remark:
+	//   * it accepts a duration string, such as "24h", "7d", "3w" or "1y".
+	//   * it is propagated to the generated "dockerimage" sources. A tag is dated by the image
+	//     creation date, see the "dockerimage" resource "age" setting.
+	//   * a tag without a creation date, such as a gcr.io/distroless one, is never selected,
+	//     so its update is skipped.
+	//   * with a semver "versionfilter", the default, a tag lower than the current one is never
+	//     suggested. While every newer tag is too recent, the update is skipped. Set
+	//     "allowdowngrade" to true to fall back to the newest tag old enough instead.
+	//   * it doesn't apply when only the digest is updated, such as for the tag "latest".
+	//   * it cannot be combined with the "versionfilter" kind "latest".
+	//
+	// example:
+	//   ```
+	//   age:
+	//     minimum: 7d
+	//   ```
+	//
+	Age age.AutodiscoverySpec `yaml:",omitempty"`
 }
 
 // Dockerfile hold all information needed to generate Dockerfile manifest.
@@ -170,6 +196,10 @@ func New(spec interface{}, rootDir, scmID, actionID string) (Dockerfile, error) 
 	}
 
 	if err := s.RegistryMappings.Validate(); err != nil {
+		return Dockerfile{}, err
+	}
+
+	if err := dockerimage.ValidateAutodiscoveryAge(s.Age, s.VersionFilter); err != nil {
 		return Dockerfile{}, err
 	}
 

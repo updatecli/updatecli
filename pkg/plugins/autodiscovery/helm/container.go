@@ -10,6 +10,8 @@ import (
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
 type imageRef struct {
@@ -182,6 +184,7 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 			versionFilterPattern := h.versionFilter.Pattern
 			versionFilterRegex := h.versionFilter.Regex
 			tagFilter := "*"
+			var currentTagAge age.Spec
 
 			registryUsername := ""
 			registryPassword := ""
@@ -203,12 +206,10 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 			// doesn't change: the autodiscovery spec has no tag filter to override it.
 			if !h.spec.VersionFilter.IsZero() {
 				versionFilterKind = h.versionFilter.Kind
-				versionFilterPattern, err = h.versionFilter.GreaterThanPattern(image.tag)
+				versionFilterPattern, currentTagAge = dockerimage.AutodiscoveryVersionPattern(h.spec.Age, h.versionFilter, image.tag, "*")
 				versionFilterRegex = h.versionFilter.Regex
-				if err != nil {
-					log.Debugf("building version filter pattern: %s", err)
-					versionFilterPattern = "*"
-				}
+			} else if h.spec.Age.MayDowngrade() {
+				versionFilterPattern = version.UnboundedPattern(image.tag)
 			}
 
 			// A mirror may not serve a version found upstream yet, or may serve it under
@@ -222,17 +223,17 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 
 			var tmpl *template.Template
 			if h.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateDigestAndLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigestAndLatest)
 				if err != nil {
 					return nil, err
 				}
 			} else if h.digest && sourceSpec == nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateDigest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigest)
 				if err != nil {
 					return nil, err
 				}
 			} else if !h.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateLatest)
 				if err != nil {
 					return nil, err
 				}
@@ -257,6 +258,7 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 				ConditionRepositoryValue    string
 				SourceVersionFilterKind     string
 				SourceVersionFilterPattern  string
+				SourceAge                   age.Spec
 				SourceVersionFilterRegex    string
 				SourceImageName             string
 				SourceTagFilter             string
@@ -276,6 +278,7 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 				MirrorUsername              string
 				MirrorPassword              string
 				MirrorToken                 string
+				CurrentTagAge               dockerimage.CurrentTagAgeCondition
 			}{
 				ActionID:                    h.actionID,
 				ImageName:                   imageName,
@@ -292,6 +295,7 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 				ConditionRepositoryValue:    image.repository,
 				SourceVersionFilterKind:     versionFilterKind,
 				SourceVersionFilterPattern:  versionFilterPattern,
+				SourceAge:                   h.spec.Age.Spec,
 				SourceVersionFilterRegex:    versionFilterRegex,
 				SourceImageName:             sourceImageName,
 				SourceTagFilter:             tagFilter,
@@ -311,6 +315,7 @@ func (h Helm) discoverHelmContainerManifests() ([][]byte, error) {
 				MirrorUsername:              mirrorCredential.Username,
 				MirrorPassword:              mirrorCredential.Password,
 				MirrorToken:                 mirrorCredential.Token,
+				CurrentTagAge:               dockerimage.NewCurrentTagAgeCondition(imageSourceSlug+"-currenttagage", sourceSpec, image.tag, currentTagAge),
 			}
 
 			manifest := bytes.Buffer{}

@@ -733,6 +733,94 @@ func TestGreaterThanPatternWithoutDowngrade(t *testing.T) {
 	}
 }
 
+func TestGreaterThanPatternRegexSemver(t *testing.T) {
+	tests := []struct {
+		name    string
+		filter  Filter
+		version string
+		want    string
+	}{
+		{
+			name:    "bounded at the extracted version",
+			filter:  Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^v(\d+\.\d+\.\d+)-alpine$`, Pattern: "~1.5"},
+			version: "v1.5.3-alpine",
+			want:    ">=1.5.3, ~1.5",
+		},
+		{
+			name:    "an empty pattern is bounded",
+			filter:  Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^v(\d+\.\d+\.\d+)$`},
+			version: "v1.5.3",
+			want:    ">=1.5.3",
+		},
+		{
+			name:    "replaceall runs before the regex",
+			filter:  Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^curl-(\d+\.\d+\.\d+)$`, Pattern: "*", ReplaceAll: ReplaceAll{Pattern: "_", Replacement: "."}},
+			version: "curl-8_15_0",
+			want:    ">=8.15.0",
+		},
+		{
+			name:    "a version the regex doesn't match is unchanged",
+			filter:  Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^v(\d+\.\d+\.\d+)$`, Pattern: "~1.5"},
+			version: "latest",
+			want:    "~1.5",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.filter.GreaterThanPatternWithoutDowngrade(tt.version)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+
+			// Without the lower bound, the pattern is left as it was
+			for _, pattern := range []func(string) (string, error){tt.filter.GreaterThanPattern, tt.filter.GreaterThanPatternAllowingDowngrade} {
+				unbounded, err := pattern(tt.version)
+				require.NoError(t, err)
+				assert.Equal(t, tt.filter.Pattern, unbounded)
+			}
+		})
+	}
+
+	// Once the newer versions are filtered out, the bounded pattern finds nothing
+	filter := Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^v(\d+\.\d+\.\d+)$`, Pattern: "~1.5"}
+	pattern, err := filter.GreaterThanPatternWithoutDowngrade("v1.5.3")
+	require.NoError(t, err)
+
+	bounded := Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: filter.Regex, Pattern: pattern}
+	_, err = bounded.Search([]string{"v1.5.0", "v1.5.2"})
+	assert.Error(t, err)
+
+	found, err := bounded.Search([]string{"v1.5.2", "v1.5.3"})
+	require.NoError(t, err)
+	assert.Equal(t, "v1.5.3", found.OriginalVersion)
+}
+
+func TestCanBoundWithoutDowngrade(t *testing.T) {
+	tests := []struct {
+		name    string
+		filter  Filter
+		version string
+		want    bool
+	}{
+		{name: "semver", filter: Filter{Kind: SEMVERVERSIONKIND, Pattern: "minor"}, version: "1.5.3", want: true},
+		{name: "semver with a version that isn't one", filter: Filter{Kind: SEMVERVERSIONKIND, Pattern: "minor"}, version: "1.2.3-"},
+		{name: "regex/semver", filter: Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^v(\d+\.\d+\.\d+)$`}, version: "v1.5.3", want: true},
+		{name: "regex/semver not matching", filter: Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^v(\d+\.\d+\.\d+)$`}, version: "latest"},
+		{name: "regex/semver extracting a version that isn't one", filter: Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^(.*)-alpine$`}, version: "edge-alpine"},
+		{name: "pep440", filter: Filter{Kind: PEP440VERSIONKIND, Pattern: "*"}, version: "1.5.3", want: true},
+		{name: "pep440 with a version that isn't one", filter: Filter{Kind: PEP440VERSIONKIND, Pattern: "*"}, version: "latest"},
+		{name: "regex", filter: Filter{Kind: REGEXVERSIONKIND, Pattern: ".*"}, version: "1.5.3"},
+		{name: "time", filter: Filter{Kind: TIMEVERSIONKIND, Pattern: "2006-01-02"}, version: "2026-01-02"},
+		{name: "latest", filter: Filter{Kind: LATESTVERSIONKIND, Pattern: "latest"}, version: "1.5.3"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.filter.CanBoundWithoutDowngrade(tt.version))
+		})
+	}
+}
+
 // TestGreaterThanPatternNeverDowngrades checks that the generated semver patterns never pick a
 // version lower than the current one, such as when an age filter drops the current version
 // and every newer one.

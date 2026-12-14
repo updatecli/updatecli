@@ -8,6 +8,8 @@ import (
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
 func (f Flux) discoverOCIRepositoryManifests() [][]byte {
@@ -54,6 +56,7 @@ func (f Flux) discoverOCIRepositoryManifests() [][]byte {
 			versionFilterPattern := defaultVersionFilterPattern
 			versionFilterRegex := defaultVersionFilterRegex
 			tagFilter := ""
+			var currentTagAge age.Spec
 
 			registryUsername := ""
 			registryPassword := ""
@@ -77,12 +80,10 @@ func (f Flux) discoverOCIRepositoryManifests() [][]byte {
 
 			if !f.spec.VersionFilter.IsZero() {
 				versionFilterKind = f.versionFilter.Kind
-				versionFilterPattern, err = f.versionFilter.GreaterThanPattern(ociVersion)
+				versionFilterPattern, currentTagAge = dockerimage.AutodiscoveryVersionPattern(f.spec.Age, f.versionFilter, ociVersion, ociVersion)
 				versionFilterRegex = f.versionFilter.Regex
-				if err != nil {
-					log.Debugf("building version filter pattern: %s", err)
-					versionFilterPattern = ociVersion
-				}
+			} else if f.spec.Age.MayDowngrade() {
+				versionFilterPattern = version.UnboundedPattern(ociVersion)
 			}
 
 			// A mirror may not serve a version found upstream yet, or may serve it under
@@ -102,19 +103,19 @@ func (f Flux) discoverOCIRepositoryManifests() [][]byte {
 
 			var tmpl *template.Template
 			if f.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(ociRepositoryManifestTemplateDigestAndLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + ociRepositoryManifestTemplateDigestAndLatest)
 				if err != nil {
 					log.Debugf("parsing oci repository file %q: %s", foundFluxFile, err)
 					continue
 				}
 			} else if f.digest && sourceSpec == nil {
-				tmpl, err = template.New("manifest").Parse(ociRepositoryManifestTemplateDigest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + ociRepositoryManifestTemplateDigest)
 				if err != nil {
 					log.Debugf("parsing oci repository file %q: %s", foundFluxFile, err)
 					continue
 				}
 			} else if !f.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(ociRepositoryManifestTemplateLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + ociRepositoryManifestTemplateLatest)
 				if err != nil {
 					log.Debugf("parsing oci repository file %q: %s", foundFluxFile, err)
 					continue
@@ -134,6 +135,7 @@ func (f Flux) discoverOCIRepositoryManifests() [][]byte {
 				ImageName               string
 				VersionFilterKind       string
 				VersionFilterPattern    string
+				SourceAge               age.Spec
 				VersionFilterRegex      string
 				RegistryUsername        string
 				RegistryPassword        string
@@ -146,6 +148,7 @@ func (f Flux) discoverOCIRepositoryManifests() [][]byte {
 				MirrorUsername          string
 				MirrorPassword          string
 				MirrorToken             string
+				CurrentTagAge           dockerimage.CurrentTagAgeCondition
 			}{
 				ActionID:                f.actionID,
 				OCIName:                 ociName,
@@ -154,6 +157,7 @@ func (f Flux) discoverOCIRepositoryManifests() [][]byte {
 				File:                    relativeFoundFluxFile,
 				VersionFilterKind:       versionFilterKind,
 				VersionFilterPattern:    versionFilterPattern,
+				SourceAge:               f.spec.Age.Spec,
 				VersionFilterRegex:      versionFilterRegex,
 				ScmID:                   f.scmID,
 				RegistryUsername:        registryUsername,
@@ -167,6 +171,7 @@ func (f Flux) discoverOCIRepositoryManifests() [][]byte {
 				MirrorUsername:          mirrorCredential.Username,
 				MirrorPassword:          mirrorCredential.Password,
 				MirrorToken:             mirrorCredential.Token,
+				CurrentTagAge:           dockerimage.NewCurrentTagAgeCondition("oci-currenttagage", sourceSpec, ociVersion, currentTagAge),
 			}
 
 			manifest := bytes.Buffer{}

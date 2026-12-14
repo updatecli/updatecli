@@ -20,7 +20,8 @@ const (
       {{- if .MirrorToken }}
       token: '{{ .MirrorToken }}'
       {{- end }}
-{{- end }}`
+{{- end }}
+{{- template "currenttagage" .CurrentTagAge }}`
 	manifestTemplateLatest string = `name: 'deps(helm): bump image "{{ .ImageName }}" tag for chart "{{ .ChartName }}"'
 {{- if .ActionID }}
 actions:
@@ -32,6 +33,7 @@ sources:
     name: 'get latest image tag for "{{ .SourceImageName }}"'
     kind: 'dockerimage'
     spec:
+{{- template "age" .SourceAge }}
       image: '{{ .SourceImageName }}'
       tagfilter: '{{ .SourceTagFilter }}'
       versionfilter:
@@ -101,6 +103,7 @@ sources:
     name: 'get latest "{{ .SourceImageName }}" container tag'
     kind: 'dockerimage'
     spec:
+{{- template "age" .SourceAge }}
       image: '{{ .SourceImageName }}'
       tagfilter: '{{ .SourceTagFilter }}'
       versionfilter:

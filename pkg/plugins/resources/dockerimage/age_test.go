@@ -801,9 +801,11 @@ func TestConditionAge(t *testing.T) {
 		{name: "index without linux/amd64 and no architecture", tag: "v3.0.0", want: true},
 		{name: "single image of the requested platform", tag: "v4.0.0", architectures: []string{"linux/arm64"}, want: true},
 		{name: "single image of another platform", tag: "v4.0.0", architectures: []string{"linux/amd64"}, wantMessage: "not found"},
+		{name: "schema1 image", tag: "v5.0.0", wantMessage: "can't be dated"},
 	}
 
 	reg := newTestRegistry(t)
+	reg.schema1["v5.0.0"] = true
 	image := reg.push(t,
 		testImage{tag: "v1.0.0", created: -1},
 		testImage{tag: "v1.1.0", created: 10 * day},
@@ -816,6 +818,7 @@ func TestConditionAge(t *testing.T) {
 			"linux/arm64": {created: 10 * day},
 		}},
 		testImage{tag: "v4.0.0", created: 10 * day, platform: "linux/arm64"},
+		testImage{tag: "v5.0.0", created: 10 * day},
 	)
 
 	for _, tt := range tests {

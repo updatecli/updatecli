@@ -3,8 +3,9 @@ package nomad
 const (
 	// manifestTemplateMirrorCondition checks that the mirror serves the version
 	// the target is about to write, when the image is looked up upstream.
-	manifestTemplateMirrorCondition string = `{{- if .MirrorCondition }}
+	manifestTemplateMirrorCondition string = `{{- if or .MirrorCondition (not .CurrentTagAge.IsZero) }}
 conditions:
+{{- if .MirrorCondition }}
   {{ .SourceID }}-mirror:
     name: 'check container image "{{ .ImageName }}:{{ "{{" }} source "{{ .MirrorConditionSourceID }}" {{ "}}" }}" is available on the mirror'
     kind: 'dockerimage'
@@ -21,6 +22,8 @@ conditions:
       token: '{{ .MirrorToken }}'
       {{- end }}
 {{- end }}
+{{- template "currenttagage" .CurrentTagAge }}
+{{- end }}
 `
 	// manifestTemplateLatest is the Go template used to generate Nomad manifests
 	manifestTemplateLatest string = `name: 'deps(nomad): bump "{{ .ImageName }}" tag'
@@ -34,6 +37,7 @@ sources:
     name: 'get latest image tag for "{{ .SourceImageName }}"'
     kind: 'dockerimage'
     spec:
+{{- template "age" .SourceAge }}
       image: '{{ .SourceImageName }}'
       tagfilter: '{{ .TagFilter }}'
       versionfilter:
@@ -78,6 +82,7 @@ sources:
     name: 'get latest image tag for "{{ .SourceImageName }}"'
     kind: 'dockerimage'
     spec:
+{{- template "age" .SourceAge }}
       image: '{{ .SourceImageName }}'
       tagfilter: '{{ .TagFilter }}'
       versionfilter:

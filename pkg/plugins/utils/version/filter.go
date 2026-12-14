@@ -570,7 +570,8 @@ func (f *Filter) GreaterThanPattern(version string) (string, error) {
 }
 
 // GreaterThanPatternWithoutDowngrade returns the same pattern as GreaterThanPattern, except
-// that a semver or pep440 pattern never accepts a version lower than the given one. A source
+// that a semver, regex/semver or pep440 pattern never accepts a version lower than the given
+// one. A regex/semver pattern is bounded at the version its regex extracts. A source
 // whose newest versions are filtered out, such as by an age filter, then finds nothing rather
 // than falling back to an older version. A custom semver constraint is bounded the same way,
 // unless it already rejects every version lower than the given one. A pep440 pattern is always
@@ -606,7 +607,10 @@ func (f *Filter) greaterThanPattern(version string, mode lowerBoundMode) (string
 		return f.Pattern, nil
 
 	case REGEXSEMVERVERSIONKIND:
-		return f.Pattern, nil
+		if mode != withLowerBound {
+			return f.Pattern, nil
+		}
+		return f.boundRegexSemverPattern(version)
 
 	case REGEXTIMEVERSIONKIND:
 		return f.Pattern, nil
@@ -750,4 +754,67 @@ func (f *Filter) greaterThanPattern(version string, mode lowerBoundMode) (string
 		return boundPEP440Pattern(f.Pattern, version)
 	}
 	return "", &ErrUnsupportedVersionKind{Kind: f.Kind}
+}
+
+// CanBoundWithoutDowngrade reports whether GreaterThanPatternWithoutDowngrade bounds its pattern
+// at version, so that it never accepts a lower version. It can't when the kind doesn't order
+// versions by their value, such as "latest" or "regex", or when version isn't a version of the
+// kind, such as a tag "1.2.3-" for "semver" or a tag the regex of "regex/semver" doesn't match.
+func (f *Filter) CanBoundWithoutDowngrade(version string) bool {
+	switch f.Kind {
+	case SEMVERVERSIONKIND:
+		_, err := sv.NewVersion(version)
+		return err == nil
+
+	case REGEXSEMVERVERSIONKIND:
+		extracted, err := f.extractRegexSemver(version)
+		if err != nil || extracted == "" {
+			return false
+		}
+		_, err = sv.NewVersion(extracted)
+		return err == nil
+
+	case PEP440VERSIONKIND:
+		_, err := boundPEP440Pattern(f.Pattern, version)
+		return err == nil
+	}
+
+	return false
+}
+
+// boundRegexSemverPattern bounds a "regex/semver" pattern at the semantic version the filter
+// extracts from version, as it does from each version it searches. The pattern is returned
+// unchanged when the regex extracts no semantic version from version, as BoundPattern does.
+func (f *Filter) boundRegexSemverPattern(version string) (string, error) {
+	extracted, err := f.extractRegexSemver(version)
+	if err != nil {
+		return "", err
+	}
+
+	if extracted == "" {
+		return f.Pattern, nil
+	}
+
+	return BoundPattern(f.Pattern, extracted), nil
+}
+
+// extractRegexSemver returns the version the "regex/semver" filter extracts from version, as it
+// does from each version it searches, or an empty string when its regex doesn't match.
+func (f *Filter) extractRegexSemver(version string) (string, error) {
+	re, err := regexp.Compile(f.Regex)
+	if err != nil {
+		return "", err
+	}
+
+	transformed, err := f.applyReplaceAll(version)
+	if err != nil {
+		return "", err
+	}
+
+	found := re.FindStringSubmatch(transformed)
+	if len(found) < 2 {
+		return "", nil
+	}
+
+	return found[1], nil
 }

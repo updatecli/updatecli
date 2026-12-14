@@ -3,8 +3,9 @@ package dockerfile
 var (
 	// manifestTemplateMirrorCondition checks that the mirror serves the version
 	// the target is about to write, when the image is looked up upstream.
-	manifestTemplateMirrorCondition string = `{{- if .MirrorCondition }}
+	manifestTemplateMirrorCondition string = `{{- if or .MirrorCondition (not .CurrentTagAge.IsZero) }}
 conditions:
+{{- if .MirrorCondition }}
   {{ .SourceID }}-mirror:
     name: 'check Docker image "{{ .ImageName }}:{{ "{{" }} source "{{ .MirrorConditionSourceID }}" {{ "}}" }}" is available on the mirror'
     kind: 'dockerimage'
@@ -21,6 +22,8 @@ conditions:
       token: '{{ .MirrorToken }}'
       {{- end }}
 {{- end }}
+{{- template "currenttagage" .CurrentTagAge }}
+{{- end }}
 `
 	// manifestTemplateLatest is the Go template used to generate
 	// Updatecli manifests
@@ -36,6 +39,7 @@ sources:
     kind: 'dockerimage'
     spec:
       image: '{{ .SourceImageName }}'
+{{- template "age" .SourceAge }}
       tagfilter: '{{ .TagFilter }}'
       versionfilter:
         kind: '{{ .VersionFilterKind }}'
@@ -78,6 +82,7 @@ sources:
     kind: 'dockerimage'
     spec:
       image: '{{ .SourceImageName }}'
+{{- template "age" .SourceAge }}
       tagfilter: '{{ .TagFilter }}'
       versionfilter:
         kind: '{{ .VersionFilterKind }}'

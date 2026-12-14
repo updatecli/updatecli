@@ -10,6 +10,8 @@ import (
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
 // DefaultFileMatch specifies the default file shell pattern to identify Docker Compose files
@@ -140,6 +142,7 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 			versionFilterPattern := d.versionFilter.Pattern
 			versionFilterRegex := d.versionFilter.Regex
 			tagFilter := "*"
+			var currentTagAge age.Spec
 			architecture := ""
 
 			registryUsername := ""
@@ -163,12 +166,10 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 			// doesn't change: the autodiscovery spec has no tag filter to override it.
 			if !d.spec.VersionFilter.IsZero() {
 				versionFilterKind = d.versionFilter.Kind
-				versionFilterPattern, err = d.versionFilter.GreaterThanPattern(imageTag)
+				versionFilterPattern, currentTagAge = dockerimage.AutodiscoveryVersionPattern(d.spec.Age, d.versionFilter, imageTag, "*")
 				versionFilterRegex = d.versionFilter.Regex
-				if err != nil {
-					log.Debugf("building version filter pattern: %s", err)
-					versionFilterPattern = "*"
-				}
+			} else if d.spec.Age.MayDowngrade() {
+				versionFilterPattern = version.UnboundedPattern(imageTag)
 			}
 
 			if arch != "" {
@@ -186,17 +187,17 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 
 			var tmpl *template.Template
 			if d.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateDigestAndLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigestAndLatest)
 				if err != nil {
 					return nil, err
 				}
 			} else if d.digest && sourceSpec == nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateDigest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigest)
 				if err != nil {
 					return nil, err
 				}
 			} else if !d.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateLatest)
 				if err != nil {
 					return nil, err
 				}
@@ -222,6 +223,7 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 				TagFilter               string
 				VersionFilterKind       string
 				VersionFilterPattern    string
+				SourceAge               age.Spec
 				VersionFilterRegex      string
 				ScmID                   string
 				MirrorCondition         bool
@@ -229,6 +231,7 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 				MirrorUsername          string
 				MirrorPassword          string
 				MirrorToken             string
+				CurrentTagAge           dockerimage.CurrentTagAgeCondition
 			}{
 				ActionID:                d.actionID,
 				ImageName:               imageName,
@@ -246,6 +249,7 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 				TagFilter:               tagFilter,
 				VersionFilterKind:       versionFilterKind,
 				VersionFilterPattern:    versionFilterPattern,
+				SourceAge:               d.spec.Age.Spec,
 				VersionFilterRegex:      versionFilterRegex,
 				ScmID:                   d.scmID,
 				MirrorCondition:         mirrorCondition,
@@ -253,6 +257,7 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 				MirrorUsername:          mirrorCredential.Username,
 				MirrorPassword:          mirrorCredential.Password,
 				MirrorToken:             mirrorCredential.Token,
+				CurrentTagAge:           dockerimage.NewCurrentTagAgeCondition(svc.Name+"-currenttagage", sourceSpec, imageTag, currentTagAge).WithArchitecture(architecture),
 			}
 
 			manifest := bytes.Buffer{}

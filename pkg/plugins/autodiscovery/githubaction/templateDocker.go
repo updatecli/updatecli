@@ -3,8 +3,9 @@ package githubaction
 const (
 	// manifestTemplateDockerMirrorCondition checks that the mirror serves the version
 	// the target is about to write, when the image is looked up upstream.
-	manifestTemplateDockerMirrorCondition string = `{{- if .MirrorCondition }}
+	manifestTemplateDockerMirrorCondition string = `{{- if or .MirrorCondition (not .CurrentTagAge.IsZero) }}
 conditions:
+{{- if .MirrorCondition }}
   mirror:
     name: 'check Docker image "{{ .ImageName }}:{{ "{{" }} source "{{ .MirrorConditionSourceID }}" {{ "}}" }}" is available on the mirror'
     kind: 'dockerimage'
@@ -21,6 +22,8 @@ conditions:
       token: '{{ .MirrorToken }}'
       {{- end }}
 {{- end }}
+{{- template "currenttagage" .CurrentTagAge }}
+{{- end }}
 `
 	// manifestTemplate is the Go template used to generate Docker compose manifests
 	manifestTemplateDockerLatest string = `name: 'deps: bump Docker image "{{ .ImageName }}"'
@@ -35,6 +38,7 @@ sources:
     name: 'get latest image tag for "{{ .SourceImageName }}"'
     kind: 'dockerimage'
     spec:
+{{- template "age" .SourceAge }}
       image: '{{ .SourceImageName }}'
       tagfilter: '{{ .TagFilter }}'
       versionfilter:
@@ -66,6 +70,7 @@ sources:
     name: 'get latest image tag for "{{ .SourceImageName }}"'
     kind: 'dockerimage'
     spec:
+{{- template "age" .SourceAge }}
       image: '{{ .SourceImageName }}'
       tagfilter: '{{ .TagFilter }}'
       versionfilter:
