@@ -83,6 +83,7 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 	versionFilterPattern := g.versionFilter.Pattern
 	versionFilterRegex := g.versionFilter.Regex
 	tagFilter := "*"
+	var currentTagAge age.Spec
 	architecture := ""
 
 	if sourceSpec != nil {
@@ -98,12 +99,8 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 	// doesn't change: the autodiscovery spec has no tag filter to override it.
 	if !g.spec.VersionFilter.IsZero() {
 		versionFilterKind = g.versionFilter.Kind
-		versionFilterPattern, err = g.spec.Age.GreaterThanPattern(&g.versionFilter, imageTag)
+		versionFilterPattern, currentTagAge = dockerimage.AutodiscoveryVersionPattern(g.spec.Age, g.versionFilter, imageTag, "*")
 		versionFilterRegex = g.versionFilter.Regex
-		if err != nil {
-			log.Debugf("building version filter pattern: %s", err)
-			versionFilterPattern = "*"
-		}
 	} else if g.spec.Age.MayDowngrade() {
 		versionFilterPattern = version.UnboundedPattern(imageTag)
 	}
@@ -112,21 +109,22 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 	sourceAge := g.spec.Age.Spec
 	if versionFilterKind == version.LATESTVERSIONKIND {
 		sourceAge = age.Spec{}
+		currentTagAge = age.Spec{}
 	}
 
 	var tmpl *template.Template
 	if g.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDockerDigestAndLatest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDockerDigestAndLatest)
 		if err != nil {
 			return nil, err
 		}
 	} else if g.digest && sourceSpec == nil {
-		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDockerDigest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDockerDigest)
 		if err != nil {
 			return nil, err
 		}
 	} else if !g.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDockerLatest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDockerLatest)
 		if err != nil {
 			return nil, err
 		}
@@ -171,6 +169,7 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 		MirrorUsername          string
 		MirrorPassword          string
 		MirrorToken             string
+		CurrentTagAge           dockerimage.CurrentTagAgeCondition
 	}{
 		ActionName:              spec.ActionName,
 		ActionID:                g.actionID,
@@ -193,6 +192,7 @@ func (g GitHubAction) getDockerManifest(spec *dockerGHAManifestSpec) ([]byte, er
 		MirrorUsername:          mirrorCredential.Username,
 		MirrorPassword:          mirrorCredential.Password,
 		MirrorToken:             mirrorCredential.Token,
+		CurrentTagAge:           dockerimage.NewCurrentTagAgeCondition("currenttagage", sourceSpec, imageTag, currentTagAge).WithArchitecture(architecture),
 	}
 
 	manifest := bytes.Buffer{}

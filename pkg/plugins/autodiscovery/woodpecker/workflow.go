@@ -337,6 +337,7 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 			versionFilterPattern := w.versionFilter.Pattern
 			versionFilterRegex := w.versionFilter.Regex
 			tagFilter := "*"
+			var currentTagAge age.Spec
 
 			registryUsername := ""
 			registryPassword := ""
@@ -358,12 +359,8 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 			// doesn't change: the autodiscovery spec has no tag filter to override it.
 			if !w.spec.VersionFilter.IsZero() {
 				versionFilterKind = w.versionFilter.Kind
-				versionFilterPattern, err = w.spec.Age.GreaterThanPattern(&w.versionFilter, imageTag)
+				versionFilterPattern, currentTagAge = dockerimage.AutodiscoveryVersionPattern(w.spec.Age, w.versionFilter, imageTag, "*")
 				versionFilterRegex = w.versionFilter.Regex
-				if err != nil {
-					log.Debugf("building version filter pattern: %s", err)
-					versionFilterPattern = "*"
-				}
 			} else if w.spec.Age.MayDowngrade() {
 				versionFilterPattern = version.UnboundedPattern(imageTag)
 			}
@@ -374,17 +371,17 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 
 			var tmpl *template.Template
 			if w.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDigestAndLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigestAndLatest)
 				if err != nil {
 					return nil, err
 				}
 			} else if w.digest && sourceSpec == nil {
-				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDigest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigest)
 				if err != nil {
 					return nil, err
 				}
 			} else if !w.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateLatest)
 				if err != nil {
 					return nil, err
 				}
@@ -417,6 +414,7 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 				MirrorUsername          string
 				MirrorPassword          string
 				MirrorToken             string
+				CurrentTagAge           dockerimage.CurrentTagAgeCondition
 			}{
 				ActionID:                w.actionID,
 				ImageName:               imageName,
@@ -441,6 +439,7 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 				MirrorUsername:          mirrorCredential.Username,
 				MirrorPassword:          mirrorCredential.Password,
 				MirrorToken:             mirrorCredential.Token,
+				CurrentTagAge:           dockerimage.NewCurrentTagAgeCondition(img.Name+"-currenttagage", sourceSpec, imageTag, currentTagAge),
 			}
 
 			manifest := bytes.Buffer{}

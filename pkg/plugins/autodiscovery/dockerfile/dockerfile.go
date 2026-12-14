@@ -147,6 +147,7 @@ func (d Dockerfile) generateManifest(
 	versionFilterPattern := d.versionFilter.Pattern
 	versionFilterRegex := d.versionFilter.Regex
 	tagFilter := "*"
+	var currentTagAge age.Spec
 
 	registryUsername := ""
 	registryPassword := ""
@@ -168,12 +169,8 @@ func (d Dockerfile) generateManifest(
 	// doesn't change: the autodiscovery spec has no tag filter to override it.
 	if !d.spec.VersionFilter.IsZero() {
 		versionFilterKind = d.versionFilter.Kind
-		versionFilterPattern, err = d.spec.Age.GreaterThanPattern(&d.versionFilter, tag)
+		versionFilterPattern, currentTagAge = dockerimage.AutodiscoveryVersionPattern(d.spec.Age, d.versionFilter, tag, "*")
 		versionFilterRegex = d.versionFilter.Regex
-		if err != nil {
-			log.Debugf("building version filter pattern: %s", err)
-			versionFilterPattern = "*"
-		}
 	} else if d.spec.Age.MayDowngrade() {
 		versionFilterPattern = version.UnboundedPattern(tag)
 	}
@@ -203,17 +200,17 @@ func (d Dockerfile) generateManifest(
 
 	var tmpl *template.Template
 	if d.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDigestAndLatest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigestAndLatest)
 		if err != nil {
 			return nil, err
 		}
 	} else if d.digest && sourceSpec == nil {
-		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDigest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigest)
 		if err != nil {
 			return nil, err
 		}
 	} else if !d.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateLatest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateLatest)
 		if err != nil {
 			return nil, err
 		}
@@ -246,6 +243,7 @@ func (d Dockerfile) generateManifest(
 		MirrorUsername          string
 		MirrorPassword          string
 		MirrorToken             string
+		CurrentTagAge           dockerimage.CurrentTagAgeCondition
 	}{
 		ActionID:                d.actionID,
 		ImageName:               image,
@@ -270,6 +268,7 @@ func (d Dockerfile) generateManifest(
 		MirrorUsername:          mirrorCredential.Username,
 		MirrorPassword:          mirrorCredential.Password,
 		MirrorToken:             mirrorCredential.Token,
+		CurrentTagAge:           dockerimage.NewCurrentTagAgeCondition(image+"-currenttagage", sourceSpec, tag, currentTagAge),
 	}
 
 	manifest := bytes.Buffer{}

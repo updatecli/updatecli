@@ -20,7 +20,8 @@ const (
       {{- if .MirrorToken }}
       token: '{{ .MirrorToken }}'
       {{- end }}
-{{- end }}`
+{{- end }}
+{{- template "currenttagage" .CurrentTagAge }}`
 	manifestTemplateLatest string = `name: 'deps(helm): bump image "{{ .ImageName }}" tag for chart "{{ .ChartName }}"'
 {{- if .ActionID }}
 actions:

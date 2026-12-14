@@ -3,8 +3,9 @@ package flux
 const (
 	// ociRepositoryManifestTemplateMirrorCondition checks that the mirror serves the version
 	// the targets are about to write, when the artifact is looked up upstream.
-	ociRepositoryManifestTemplateMirrorCondition string = `{{- if .MirrorCondition }}
+	ociRepositoryManifestTemplateMirrorCondition string = `{{- if or .MirrorCondition (not .CurrentTagAge.IsZero) }}
 conditions:
+{{- if .MirrorCondition }}
   oci-mirror:
     name: 'check OCI artifact "{{ .OCIName }}:{{ .MirrorConditionPrefix }}{{ "{{" }} source "{{ .MirrorConditionSourceID }}" {{ "}}" }}" is available on the mirror'
     kind: 'dockerimage'
@@ -24,6 +25,8 @@ conditions:
     transformers:
       - addprefix: '{{ .MirrorConditionPrefix }}'
     {{- end }}
+{{- end }}
+{{- template "currenttagage" .CurrentTagAge }}
 {{- end }}
 `
 	// ociRepositoryManifestTemplateLatest is the Go template used to generate Flux manifests for ocirepository resources without digest

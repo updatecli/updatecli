@@ -141,6 +141,7 @@ func (n Nomad) discoverDockerDriverManifests() ([][]byte, error) {
 			versionFilterPattern := n.versionFilter.Pattern
 			versionFilterRegex := n.versionFilter.Regex
 			tagFilter := "*"
+			var currentTagAge age.Spec
 
 			registryUsername := ""
 			registryPassword := ""
@@ -162,12 +163,8 @@ func (n Nomad) discoverDockerDriverManifests() ([][]byte, error) {
 			// doesn't change: the autodiscovery spec has no tag filter to override it.
 			if !n.spec.VersionFilter.IsZero() {
 				versionFilterKind = n.versionFilter.Kind
-				versionFilterPattern, err = n.spec.Age.GreaterThanPattern(&n.versionFilter, imageTag)
+				versionFilterPattern, currentTagAge = dockerimage.AutodiscoveryVersionPattern(n.spec.Age, n.versionFilter, imageTag, "*")
 				versionFilterRegex = n.versionFilter.Regex
-				if err != nil {
-					log.Debugf("building version filter pattern: %s", err)
-					versionFilterPattern = "*"
-				}
 			} else if n.spec.Age.MayDowngrade() {
 				versionFilterPattern = version.UnboundedPattern(imageTag)
 			}
@@ -186,17 +183,17 @@ func (n Nomad) discoverDockerDriverManifests() ([][]byte, error) {
 
 			var tmpl *template.Template
 			if n.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDigestAndLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigestAndLatest)
 				if err != nil {
 					return nil, err
 				}
 			} else if n.digest && sourceSpec == nil {
-				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateDigest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigest)
 				if err != nil {
 					return nil, err
 				}
 			} else if !n.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + manifestTemplateLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateLatest)
 				if err != nil {
 					return nil, err
 				}
@@ -239,6 +236,7 @@ func (n Nomad) discoverDockerDriverManifests() ([][]byte, error) {
 				MirrorUsername          string
 				MirrorPassword          string
 				MirrorToken             string
+				CurrentTagAge           dockerimage.CurrentTagAgeCondition
 			}{
 				ActionID:                n.actionID,
 				ImageName:               imageName,
@@ -263,6 +261,7 @@ func (n Nomad) discoverDockerDriverManifests() ([][]byte, error) {
 				MirrorUsername:          mirrorCredential.Username,
 				MirrorPassword:          mirrorCredential.Password,
 				MirrorToken:             mirrorCredential.Token,
+				CurrentTagAge:           dockerimage.NewCurrentTagAgeCondition(sourceID+"-currenttagage", sourceSpec, imageTag, currentTagAge),
 			}
 
 			manifest := bytes.Buffer{}
