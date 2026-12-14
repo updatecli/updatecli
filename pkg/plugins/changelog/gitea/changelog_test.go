@@ -59,6 +59,8 @@ func TestChangelogRanges(t *testing.T) {
 		{name: "same release", from: "v2.0.0", to: "v2.0.0", want: []string{"v2.0.0"}},
 		{name: "downgrade", from: "v3.0.0", to: "v1.0.0", want: []string{"v3.0.0"}},
 		{name: "missing old release", from: "v0.0.0", to: "v2.0.0", want: []string{"v2.0.0"}},
+		{name: "old version without v prefix", from: "1.0.0", to: "v3.0.0", want: []string{"v3.0.0", "v2.0.0", "v1.0.0"}},
+		{name: "new version without v prefix", from: "v1.0.0", to: "3.0.0", want: []string{"v3.0.0", "v2.0.0", "v1.0.0"}},
 		{name: "missing new release", from: "v1.0.0", to: "v4.0.0"},
 		{name: "no old version", to: "v2.0.0", want: []string{"v2.0.0"}},
 		{name: "no new version", from: "v2.0.0", want: []string{"v2.0.0"}},
@@ -333,17 +335,31 @@ func TestChangelogCacheRemembersMissingRelease(t *testing.T) {
 	defer server.Close()
 
 	c := newChangelog(server.URL, "project")
-	// Registries often drop the "v" prefix, so callers try "2.0.0" before "v2.0.0".
-	for range 3 {
-		assert.Empty(t, search(t, c, "1.0.0", "2.0.0"))
-		assert.Len(t, search(t, c, "v1.0.0", "v2.0.0"), 2)
-	}
+	require.Len(t, search(t, c, "v1.0.0", "v2.0.0"), 2)
 	assert.Equal(t, int32(1), requests.Load())
 
 	// A different missing tag still refreshes the list once.
 	assert.Empty(t, search(t, c, "v2.0.0", "v3.0.0"))
 	assert.Empty(t, search(t, c, "v2.0.0", "v3.0.0"))
 	assert.Equal(t, int32(2), requests.Load())
+}
+
+func TestChangelogCacheIgnoresVPrefix(t *testing.T) {
+	resetCatalog(t)
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `[{"tag_name":"v2.0.0"},{"tag_name":"v1.0.0"}]`)
+	}))
+	defer server.Close()
+
+	c := newChangelog(server.URL, "project")
+	for range 3 {
+		assert.Len(t, search(t, c, "v1.0.0", "v2.0.0"), 2)
+		assert.Len(t, search(t, c, "1.0.0", "2.0.0"), 2)
+	}
+	assert.Equal(t, int32(1), requests.Load())
 }
 
 func TestChangelogCacheRemembersSeveralMissingReleases(t *testing.T) {

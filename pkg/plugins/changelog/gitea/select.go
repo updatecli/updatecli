@@ -8,6 +8,7 @@ import (
 	"github.com/Masterminds/semver/v3"
 	"github.com/drone/go-scm/scm"
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
@@ -98,10 +99,10 @@ func filterReleases(releases []*scm.Release, from, to string) []*scm.Release {
 
 	fromIndex, toIndex := -1, -1
 	for i, release := range releases {
-		if release.Tag == from {
+		if vprefix.Equal(release.Tag, from) {
 			fromIndex = i
 		}
-		if release.Tag == to {
+		if vprefix.Equal(release.Tag, to) {
 			toIndex = i
 		}
 	}
