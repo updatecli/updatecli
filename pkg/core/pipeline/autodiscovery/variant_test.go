@@ -215,9 +215,9 @@ func TestExpandCrawlerSpec(t *testing.T) {
 		},
 		{
 			name:    "age is rejected for crawlers without age",
-			kind:    "helm",
+			kind:    "terraform",
 			spec:    map[string]any{"tracks": []any{map[string]any{"name": "slow", "age": map[string]any{"minimum": "14d"}}}},
-			wantErr: `"age" isn't supported by the "helm" crawler`,
+			wantErr: `"age" isn't supported by the "terraform" crawler`,
 		},
 		{
 			name:    "unknown track settings are rejected",
@@ -521,7 +521,7 @@ func TestCrawlerSupports(t *testing.T) {
 		assert.Truef(t, crawlerSupports(kind, ageKey), "crawler %q should support %q", kind, ageKey)
 	}
 
-	assert.False(t, crawlerSupports("helm", ageKey))
+	assert.False(t, crawlerSupports("terraform", ageKey))
 	assert.True(t, crawlerSupports("unknown", ageKey))
 }
 
@@ -542,6 +542,6 @@ func TestCrawlerSchemasOfferAgeOnlyWhenSupported(t *testing.T) {
 	}
 
 	assert.Contains(t, trackProperties("golang"), ageKey)
-	assert.NotContains(t, trackProperties("helm"), ageKey)
+	assert.NotContains(t, trackProperties("terraform"), ageKey)
 	assert.Contains(t, trackProperties("helm"), versionFilterKey)
 }
