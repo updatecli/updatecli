@@ -77,7 +77,6 @@ func TestSearch(t *testing.T) {
 			to:   "v0.99.3",
 			expectedResult: result.Changelogs{
 				{Title: "v0.99.3"},
-				{Title: "v0.99.2"},
 			},
 		},
 		{
@@ -93,7 +92,6 @@ func TestSearch(t *testing.T) {
 			to:   "v0.99.3",
 			expectedResult: result.Changelogs{
 				{Title: "v0.99.3"},
-				{Title: "v0.99.2"},
 			},
 		},
 	}
@@ -117,7 +115,7 @@ func TestSearch(t *testing.T) {
 	}
 }
 
-func TestSearchVPrefixMismatch(t *testing.T) {
+func TestSearchReleaseRange(t *testing.T) {
 	var releases []*github.RepositoryRelease
 	for _, tag := range []string{"v6.2.4", "v6.2.3", "v6.2.2", "v6.2.1", "v6.2.0", "v6.1.0", "v6.0.1"} {
 		releases = append(releases, &github.RepositoryRelease{
@@ -136,13 +134,25 @@ func TestSearchVPrefixMismatch(t *testing.T) {
 			name:     "from without v prefix",
 			from:     "6.1.0",
 			to:       "v6.2.4",
-			expected: []string{"v6.2.4", "v6.2.3", "v6.2.2", "v6.2.1", "v6.2.0", "v6.1.0"},
+			expected: []string{"v6.2.4", "v6.2.3", "v6.2.2", "v6.2.1", "v6.2.0"},
+		},
+		{
+			name:     "same version",
+			from:     "v6.2.0",
+			to:       "v6.2.0",
+			expected: []string{"v6.2.0"},
+		},
+		{
+			name:     "downgrade",
+			from:     "v6.2.4",
+			to:       "v6.2.0",
+			expected: []string{"v6.2.4"},
 		},
 		{
 			name:     "to without v prefix",
 			from:     "v6.1.0",
 			to:       "6.2.4",
-			expected: []string{"v6.2.4", "v6.2.3", "v6.2.2", "v6.2.1", "v6.2.0", "v6.1.0"},
+			expected: []string{"v6.2.4", "v6.2.3", "v6.2.2", "v6.2.1", "v6.2.0"},
 		},
 	}
 

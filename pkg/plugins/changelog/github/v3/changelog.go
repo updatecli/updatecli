@@ -127,7 +127,10 @@ func filterReleases(allReleases []*github.RepositoryRelease, from, to string) []
 
 		if from != "" {
 			if vprefix.Equal(release.GetTagName(), from) {
-				filteredReleases = append(filteredReleases, release)
+				// The old version's notes are already deployed, unless it is the only release asked for.
+				if !foundTo || vprefix.Equal(from, to) {
+					filteredReleases = append(filteredReleases, release)
+				}
 				foundFrom = true
 				break
 			}

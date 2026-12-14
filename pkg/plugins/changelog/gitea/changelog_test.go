@@ -55,12 +55,12 @@ func TestChangelogRanges(t *testing.T) {
 		releases []*scm.Release
 		want     []string
 	}{
-		{name: "inclusive range", from: "v1.0.0", to: "v3.0.0", want: []string{"v3.0.0", "v2.0.0", "v1.0.0"}},
+		{name: "range excludes the old version", from: "v1.0.0", to: "v3.0.0", want: []string{"v3.0.0", "v2.0.0"}},
 		{name: "same release", from: "v2.0.0", to: "v2.0.0", want: []string{"v2.0.0"}},
 		{name: "downgrade", from: "v3.0.0", to: "v1.0.0", want: []string{"v3.0.0"}},
 		{name: "missing old release", from: "v0.0.0", to: "v2.0.0", want: []string{"v2.0.0"}},
-		{name: "old version without v prefix", from: "1.0.0", to: "v3.0.0", want: []string{"v3.0.0", "v2.0.0", "v1.0.0"}},
-		{name: "new version without v prefix", from: "v1.0.0", to: "3.0.0", want: []string{"v3.0.0", "v2.0.0", "v1.0.0"}},
+		{name: "old version without v prefix", from: "1.0.0", to: "v3.0.0", want: []string{"v3.0.0", "v2.0.0"}},
+		{name: "new version without v prefix", from: "v1.0.0", to: "3.0.0", want: []string{"v3.0.0", "v2.0.0"}},
 		{name: "missing new release", from: "v1.0.0", to: "v4.0.0"},
 		{name: "no old version", to: "v2.0.0", want: []string{"v2.0.0"}},
 		{name: "no new version", from: "v2.0.0", want: []string{"v2.0.0"}},
@@ -78,7 +78,7 @@ func TestChangelogRanges(t *testing.T) {
 				{Tag: "nightly", Published: date.Add(24 * time.Hour)},
 				{Tag: "v3.0.0", Published: date},
 			},
-			want: []string{"v3.0.0", "v1.0.0"},
+			want: []string{"v3.0.0"},
 		},
 		{
 			name:     "explicit semver sorts and skips non semver tags",
@@ -86,7 +86,7 @@ func TestChangelogRanges(t *testing.T) {
 			to:       "v2",
 			filter:   version.Filter{Kind: "semver"},
 			releases: []*scm.Release{{Tag: "v1"}, {Tag: "nightly"}, {Tag: "v2"}},
-			want:     []string{"v2", "v1"},
+			want:     []string{"v2"},
 		},
 		{
 			name:     "explicit semver honors strict parsing",
@@ -94,7 +94,7 @@ func TestChangelogRanges(t *testing.T) {
 			to:       "2.0.0",
 			filter:   version.Filter{Kind: "semver", Strict: true},
 			releases: []*scm.Release{{Tag: "2.0.0"}, {Tag: "1.5"}, {Tag: "1.0.0"}},
-			want:     []string{"2.0.0", "1.0.0"},
+			want:     []string{"2.0.0"},
 		},
 		{
 			name:   "lex returns the selected release",
@@ -117,7 +117,7 @@ func TestChangelogRanges(t *testing.T) {
 				{Tag: "2026-02-01", Created: date.Add(24 * time.Hour), Published: date.Add(24 * time.Hour)},
 				{Tag: "2026-01-01", Created: date, Published: date.Add(48 * time.Hour)},
 			},
-			want: []string{"2026-02-01", "2026-01-01"},
+			want: []string{"2026-02-01"},
 		},
 		{
 			name:   "regex keeps API order",
@@ -129,7 +129,7 @@ func TestChangelogRanges(t *testing.T) {
 				{Tag: "nightly", Published: date.Add(24 * time.Hour)},
 				{Tag: "v3.0.0", Published: date.Add(48 * time.Hour)},
 			},
-			want: []string{"v1.0.0", "nightly", "v3.0.0"},
+			want: []string{"v1.0.0", "nightly"},
 		},
 		{
 			name: "regex semver overrides publication order",
@@ -143,7 +143,7 @@ func TestChangelogRanges(t *testing.T) {
 				{Tag: "release-v1.0.0", Published: date.Add(24 * time.Hour)},
 				{Tag: "release-v2.0.0", Published: date},
 			},
-			want: []string{"release-v2.0.0", "release-v1.0.0"},
+			want: []string{"release-v2.0.0"},
 		},
 		{
 			name: "regex semver applies replacement and strict parsing",
@@ -165,7 +165,7 @@ func TestChangelogRanges(t *testing.T) {
 				{Tag: "release-v2_0_0-rc_1", Published: date},
 				{Tag: "release-v2_0_0", Published: date},
 			},
-			want: []string{"release-v2_0_0", "release-v2_0_0-rc_1", "release-v1_5_0", "release-v1_0_0"},
+			want: []string{"release-v2_0_0", "release-v2_0_0-rc_1", "release-v1_5_0"},
 		},
 	}
 
@@ -212,12 +212,12 @@ func TestChangelogCache(t *testing.T) {
 
 	for range 3 {
 		got := search(t, newChangelog(server.URL, "project"), "v1.0.0", "v2.0.0")
-		require.Len(t, got, 2)
+		require.Len(t, got, 1)
 	}
 	assert.Equal(t, int32(1), requests.Load())
 
 	// Another repository on the same server is fetched separately.
-	require.Len(t, search(t, newChangelog(server.URL, "other"), "v1.0.0", "v2.0.0"), 2)
+	require.Len(t, search(t, newChangelog(server.URL, "other"), "v1.0.0", "v2.0.0"), 1)
 	assert.Equal(t, int32(2), requests.Load())
 }
 
@@ -252,14 +252,14 @@ func TestChangelogCacheRefreshesMissingRelease(t *testing.T) {
 	defer server.Close()
 
 	c := newChangelog(server.URL, "project")
-	require.Len(t, search(t, c, "v1.0.0", "v2.0.0"), 2)
+	require.Len(t, search(t, c, "v1.0.0", "v2.0.0"), 1)
 	got := search(t, c, "v2.0.0", "v3.0.0")
-	require.Len(t, got, 2)
+	require.Len(t, got, 1)
 	assert.Equal(t, "v3.0.0", got[0].Title)
 	assert.Equal(t, int32(2), requests.Load())
 
 	// The refreshed list now serves v3.0.0 from the cache.
-	require.Len(t, search(t, c, "v1.0.0", "v3.0.0"), 3)
+	require.Len(t, search(t, c, "v1.0.0", "v3.0.0"), 2)
 	assert.Equal(t, int32(2), requests.Load())
 }
 
@@ -291,7 +291,7 @@ func TestChangelogCacheLocksPerRepository(t *testing.T) {
 	}()
 	select {
 	case got := <-done:
-		assert.Len(t, got, 2)
+		assert.Len(t, got, 1)
 	case <-time.After(5 * time.Second):
 		t.Fatal("a slow fetch for one repository blocked another repository")
 	}
@@ -335,7 +335,7 @@ func TestChangelogCacheRemembersMissingRelease(t *testing.T) {
 	defer server.Close()
 
 	c := newChangelog(server.URL, "project")
-	require.Len(t, search(t, c, "v1.0.0", "v2.0.0"), 2)
+	require.Len(t, search(t, c, "v1.0.0", "v2.0.0"), 1)
 	assert.Equal(t, int32(1), requests.Load())
 
 	// A different missing tag still refreshes the list once.
@@ -356,8 +356,8 @@ func TestChangelogCacheIgnoresVPrefix(t *testing.T) {
 
 	c := newChangelog(server.URL, "project")
 	for range 3 {
-		assert.Len(t, search(t, c, "v1.0.0", "v2.0.0"), 2)
-		assert.Len(t, search(t, c, "1.0.0", "2.0.0"), 2)
+		assert.Len(t, search(t, c, "v1.0.0", "v2.0.0"), 1)
+		assert.Len(t, search(t, c, "1.0.0", "2.0.0"), 1)
 	}
 	assert.Equal(t, int32(1), requests.Load())
 }
@@ -399,7 +399,7 @@ func TestChangelogCacheSeparatesCredentials(t *testing.T) {
 
 	authenticated := newChangelog(server.URL, "project")
 	authenticated.Token = "secret"
-	require.Len(t, search(t, authenticated, "v1.0.0", "v2.0.0"), 2)
+	require.Len(t, search(t, authenticated, "v1.0.0", "v2.0.0"), 1)
 
 	anonymous := newChangelog(server.URL+"/", "project")
 	_, err := anonymous.Search("v1.0.0", "v2.0.0")
@@ -417,8 +417,8 @@ func TestChangelogCacheNormalisesURL(t *testing.T) {
 	}))
 	defer server.Close()
 
-	require.Len(t, search(t, newChangelog(server.URL, "project"), "v1.0.0", "v2.0.0"), 2)
-	require.Len(t, search(t, newChangelog(server.URL+"/", "project"), "v1.0.0", "v2.0.0"), 2)
+	require.Len(t, search(t, newChangelog(server.URL, "project"), "v1.0.0", "v2.0.0"), 1)
+	require.Len(t, search(t, newChangelog(server.URL+"/", "project"), "v1.0.0", "v2.0.0"), 1)
 	assert.Equal(t, int32(1), requests.Load())
 }
 
@@ -453,10 +453,10 @@ func TestChangelogCacheKeepsListWhenRefreshFails(t *testing.T) {
 	defer server.Close()
 
 	c := newChangelog(server.URL, "project")
-	require.Len(t, search(t, c, "v1.0.0", "v2.0.0"), 2)
+	require.Len(t, search(t, c, "v1.0.0", "v2.0.0"), 1)
 	// "v3.0.0" triggers a refresh that fails: the cached list stays usable.
 	assert.Empty(t, search(t, c, "v2.0.0", "v3.0.0"))
-	require.Len(t, search(t, c, "v1.0.0", "v2.0.0"), 2)
+	require.Len(t, search(t, c, "v1.0.0", "v2.0.0"), 1)
 	assert.Empty(t, search(t, c, "v2.0.0", "v3.0.0"))
 	assert.Equal(t, int32(2), requests.Load())
 }

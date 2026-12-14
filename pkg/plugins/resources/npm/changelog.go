@@ -66,17 +66,18 @@ func filterVersions(versions []string, from, to string) []string {
 	filteredVersions := []string{}
 
 	for _, version := range versions {
-		if from != "" {
-			if version == from {
-				foundFrom = true
-			}
-		}
-
 		if to != "" {
 			if version == to {
 				foundTo = true
 				filteredVersions = append(filteredVersions, version)
 				break
+			}
+		}
+
+		if from != "" {
+			if version == from {
+				foundFrom = true
+				continue
 			}
 		}
 

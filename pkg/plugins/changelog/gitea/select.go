@@ -90,7 +90,8 @@ func selectReleases(releases []*scm.Release, filter version.Filter, from, to str
 	return filterReleases(results, from, to)
 }
 
-// filterReleases selects an inclusive range from releases ordered newest first.
+// filterReleases selects the releases after "from" up to and including "to",
+// from releases ordered newest first.
 func filterReleases(releases []*scm.Release, from, to string) []*scm.Release {
 	if from == "" && to == "" {
 		// Without either version there is no range, and returning every release would flood the changelog.
@@ -128,5 +129,8 @@ func filterReleases(releases []*scm.Release, from, to string) []*scm.Release {
 		// Match the GitHub changelog fallback for downgrades.
 		return releases[fromIndex : fromIndex+1]
 	}
-	return releases[toIndex : fromIndex+1]
+	if fromIndex == toIndex {
+		return releases[toIndex : toIndex+1]
+	}
+	return releases[toIndex:fromIndex]
 }
