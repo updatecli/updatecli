@@ -161,7 +161,7 @@ func TestShell_TargetFromSCM(t *testing.T) {
 			require.NoError(t, err)
 
 			gotResult := result.Target{}
-			err = s.Target(context.Background(), tt.source, &ms, pathresolver.New(&ms, ""), tt.dryrun, &gotResult)
+			err = s.Target(context.Background(), tt.source, &ms, pathresolver.New(&ms, "", pathresolver.ManifestAssets{}), tt.dryrun, &gotResult)
 
 			if tt.wantErr {
 				assert.Error(t, err)

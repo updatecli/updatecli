@@ -44,6 +44,13 @@ func (e *Engine) Prepare(ctx context.Context) (err error) {
 		loadSpan.End()
 	}
 
+	// Checked before any clone, so a run from the wrong directory fails fast. Autodiscovery
+	// copies the scms of the manifests loaded here into the pipelines it generates.
+	if err = e.checkLocalCheckout(); err != nil {
+		telemetry.RecordSpanError(span, err)
+		return err
+	}
+
 	// SCM initialization must happen before autodiscovery so that git repository
 	// directories are available for crawlers to analyze.
 	{

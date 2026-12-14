@@ -223,7 +223,7 @@ func TestSourceManifestModeUsesProcessDirectory(t *testing.T) {
 	resource := &GitCommit{nativeGitHandler: handler}
 
 	got := result.Source{}
-	err := resource.Source(context.Background(), pathresolver.New(nil, "updatecli.d"), &got)
+	err := resource.Source(context.Background(), pathresolver.New(nil, "updatecli.d", pathresolver.ManifestAssets{}), &got)
 	require.NoError(t, err)
 
 	assert.Equal(t, processWorkingDirectory(), handler.gotDirectory)

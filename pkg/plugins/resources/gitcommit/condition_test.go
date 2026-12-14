@@ -79,7 +79,7 @@ func TestCondition(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			resource := &GitCommit{spec: tt.spec, nativeGitHandler: tt.handler}
-			pass, message, err := resource.Condition(context.Background(), tt.source, tt.scm, pathresolver.New(tt.scm, ""))
+			pass, message, err := resource.Condition(context.Background(), tt.source, tt.scm, pathresolver.New(tt.scm, "", pathresolver.ManifestAssets{}))
 			if tt.wantErr != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tt.wantErr)

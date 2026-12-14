@@ -165,7 +165,7 @@ func TestCondition(t *testing.T) {
 			sut.apiWebClient = mockedHttpClient
 			sut.apiWebRedirectionClient = mockedHttpClient
 
-			gotResult, _, gotErr := sut.Condition(context.Background(), tt.source, tt.scm, pathresolver.New(tt.scm, ""))
+			gotResult, _, gotErr := sut.Condition(context.Background(), tt.source, tt.scm, pathresolver.New(tt.scm, "", pathresolver.ManifestAssets{}))
 
 			if tt.wantErr != "" {
 				require.Error(t, gotErr)

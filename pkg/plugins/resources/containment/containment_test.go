@@ -101,7 +101,7 @@ func TestConditionPathContainment(t *testing.T) {
 						context.Background(),
 						"1.0.0",
 						mockSCM,
-						pathresolver.New(mockSCM, ""))
+						pathresolver.New(mockSCM, "", pathresolver.ManifestAssets{}))
 
 					require.Error(t, gotErr, "a path escaping the working directory must be rejected")
 					assert.True(t,
@@ -130,7 +130,7 @@ func TestConditionLocalRunAcceptsAbsolutePath(t *testing.T) {
 
 			// The file does not exist, so an error is expected. It must be a "missing
 			// file" error, never a containment refusal.
-			_, _, gotErr := sut.Condition(context.Background(), "1.0.0", nil, pathresolver.New(nil, ""))
+			_, _, gotErr := sut.Condition(context.Background(), "1.0.0", nil, pathresolver.New(nil, "", pathresolver.ManifestAssets{}))
 			if gotErr == nil {
 				return
 			}
@@ -165,7 +165,7 @@ func TestConditionUnconfinedKindsAcceptEscapingPath(t *testing.T) {
 						context.Background(),
 						"1.0.0",
 						mockSCM,
-						pathresolver.New(mockSCM, ""))
+						pathresolver.New(mockSCM, "", pathresolver.ManifestAssets{}))
 					if gotErr == nil {
 						return
 					}

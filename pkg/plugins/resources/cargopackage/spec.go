@@ -1,6 +1,7 @@
 package cargopackage
 
 import (
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/cargo"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
@@ -68,4 +69,23 @@ type Spec struct {
 	//   * yanked versions are ignored.
 	//
 	VersionFilter version.Filter `yaml:",omitempty"`
+	// "age" defines the minimum or maximum age a release must have to be considered.
+	//
+	// compatible:
+	//   * source
+	//   * condition
+	//
+	// remark:
+	//   * the release dates are read from the "created_at" field returned by the crates.io API,
+	//     so no extra API call is needed. Versions without a release date are ignored.
+	//   * a registry index, such as one set with "registry.rootdir" or an scm, holds no release
+	//     dates, so a source using an age filter on it is skipped, and a condition using one fails,
+	//     as it can't check the release date of the version.
+	//   * a source is skipped, not failed, when no version matches the age window yet.
+	//
+	// example:
+	//   * age:
+	//       minimum: 7d
+	//
+	Age age.Spec `yaml:",omitempty"`
 }

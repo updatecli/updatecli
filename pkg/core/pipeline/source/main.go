@@ -32,6 +32,8 @@ type Source struct {
 	// BaseDir is the directory the relative paths of this source resolve against
 	// when no scm is attached. Empty means the process working directory.
 	BaseDir string
+	// Manifest tells where the "manifest://" paths of this resource resolve.
+	Assets pathresolver.ManifestAssets
 }
 
 // Config struct defines a source configuration
@@ -62,7 +64,7 @@ func (s *Source) Run(ctx context.Context, sourceCache *cache.SourceCache) (err e
 		}
 	}
 
-	cacheKey := cache.Key(s.Config.ResourceConfig, scmIdentity, s.BaseDir)
+	cacheKey := cache.Key(s.Config.ResourceConfig, scmIdentity, s.BaseDir, s.Assets.Dir)
 	cacheHit := false
 
 	if sourceCache != nil {
@@ -93,7 +95,7 @@ func (s *Source) Run(ctx context.Context, sourceCache *cache.SourceCache) (err e
 			}
 		}
 
-		err = source.Source(ctx, pathresolver.New(scmHandler, s.BaseDir), s.Result)
+		err = source.Source(ctx, pathresolver.New(scmHandler, s.BaseDir, s.Assets), s.Result)
 		if err != nil {
 			s.Result.Result = result.FAILURE
 			return err

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 )
 
 // searchFluxFiles will look, recursively, for every files containing a flux helmrelease or helmrepository from a root directory.
@@ -12,15 +13,10 @@ func (f *Flux) searchFluxFiles(rootDir string, files []string) error {
 
 	log.Debugf("Looking for Flux file(s) in %q", rootDir)
 
-	if err := filepath.Walk(rootDir, func(path string, info fs.FileInfo, err error) error {
-		if err != nil {
-			log.Debugf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
-			return err
-		}
-
+	if err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
 		for _, foundFile := range files {
-			if !info.IsDir() {
-				match, err := filepath.Match(foundFile, info.Name())
+			if !d.IsDir() {
+				match, err := filepath.Match(foundFile, d.Name())
 				if err != nil {
 					continue
 				}

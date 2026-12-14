@@ -991,7 +991,7 @@ github:
 			assert.NoError(t, err)
 
 			gotResult := result.Target{}
-			gotErr := y.Target(context.Background(), tt.inputSourceValue, tt.scm, pathresolver.New(tt.scm, ""), tt.dryRun, &gotResult)
+			gotErr := y.Target(context.Background(), tt.inputSourceValue, tt.scm, pathresolver.New(tt.scm, "", pathresolver.ManifestAssets{}), tt.dryRun, &gotResult)
 			if tt.wantedError {
 				assert.Error(t, gotErr)
 				return

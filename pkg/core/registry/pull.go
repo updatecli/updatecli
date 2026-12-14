@@ -157,6 +157,27 @@ func getReferencePath(ref string) []string {
 	return refPath
 }
 
+// PolicyRootDir returns the root directory of the policy pulled from a registry that
+// holds path, and false when path is not part of a pulled policy.
+func PolicyRootDir(path string) (string, bool) {
+	storeDir := filepath.Join(getReferencePath("")...)
+
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return "", false
+	}
+
+	relPath, err := filepath.Rel(storeDir, absPath)
+	if err != nil || relPath == "." || relPath == ".." ||
+		strings.HasPrefix(relPath, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+
+	policyDir, _, _ := strings.Cut(relPath, string(filepath.Separator))
+
+	return filepath.Join(storeDir, policyDir), true
+}
+
 // getUpdatecliFilesFromManifestLayers returns the list of manifests, values, secrets and assets from an OCI manifest
 func getUpdatecliFilesFromManifestLayers(manifestData []byte, policyRootDir string) (result PullResult, err error) {
 

@@ -40,6 +40,10 @@ func (cp *CargoPackage) Condition(ctx context.Context, source string, scm scm.Sc
 		return false, "", errors.New("no version defined")
 	}
 
+	if !cp.spec.Age.IsZero() {
+		return cp.conditionAge(ctx, versionToCheck)
+	}
+
 	_, versions, err := cp.getVersions(ctx)
 	if err != nil {
 		return false, "", fmt.Errorf("getting cargo package version: %w", err)
@@ -49,6 +53,34 @@ func (cp *CargoPackage) Condition(ctx context.Context, source string, scm scm.Sc
 		if v == versionToCheck {
 			return true, fmt.Sprintf("release version %q available\n", versionToCheck), nil
 		}
+	}
+
+	return false, fmt.Sprintf("version %q doesn't exist\n", versionToCheck), nil
+}
+
+// conditionAge checks a version is published and matches the age filter. It looks the version
+// up among every published version, so one still cooling down isn't reported as missing.
+func (cp *CargoPackage) conditionAge(ctx context.Context, versionToCheck string) (bool, string, error) {
+	packageData, err := cp.getPackageData(ctx)
+	if err != nil {
+		return false, "", fmt.Errorf("getting cargo package version: %w", err)
+	}
+
+	for _, v := range packageData.Versions {
+		if v.Yanked || v.Num != versionToCheck {
+			continue
+		}
+
+		date, found := releaseDate(v)
+		if !found {
+			return false, fmt.Sprintf("version %q has no release date on the registry, so the age filter can't be applied: remove it from the condition\n", versionToCheck), nil
+		}
+
+		if !cp.spec.Age.Matches(date) {
+			return false, fmt.Sprintf("version %q released on %s doesn't match the age filter\n", versionToCheck, date), nil
+		}
+
+		return true, fmt.Sprintf("release version %q available and matching the age filter\n", versionToCheck), nil
 	}
 
 	return false, fmt.Sprintf("version %q doesn't exist\n", versionToCheck), nil

@@ -185,6 +185,10 @@ func New(spec interface{}) (*Shell, error) {
 		return nil, &ErrEmptyCommand{}
 	}
 
+	if pathresolver.IsManifestPath(newSpec.WorkDir) {
+		return nil, fmt.Errorf("workdir %q is not allowed: the shell resource does not support %q paths", newSpec.WorkDir, pathresolver.ManifestPrefix)
+	}
+
 	interpreter := getDefaultShell()
 	if newSpec.Shell != "" {
 		interpreter = newSpec.Shell

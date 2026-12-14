@@ -80,6 +80,8 @@ func (p *Pipeline) Init(config *config.Config, options Options) error {
 	// baseDir is where the relative paths of this manifest resolve from when a resource
 	// is not attached to an scm. Empty keeps them relative to the process working directory.
 	baseDir := config.BaseDir()
+	// assets is where the "manifest://" paths of this manifest resolve.
+	assets := config.ManifestAssets()
 
 	// Init context resource size
 	p.SCMs = make(map[string]scm.Scm, len(config.Spec.SCMs))
@@ -97,15 +99,8 @@ func (p *Pipeline) Init(config *config.Config, options Options) error {
 	p.Report.PipelineID = config.Spec.PipelineID
 	p.Report.Labels = config.Spec.Labels
 
-	// Init scm
-	for id, scmConfig := range config.Spec.SCMs {
-		// Init Sources[id]
-		var err error
-
-		p.SCMs[id], err = newScm(scmConfig, baseDir, config.Spec.PipelineID)
-		if err != nil {
-			return err
-		}
+	if err := p.initScms(baseDir); err != nil {
+		return err
 	}
 
 	// Init actions
@@ -161,6 +156,7 @@ func (p *Pipeline) Init(config *config.Config, options Options) error {
 			},
 			Scm:     scmPointer,
 			BaseDir: baseDir,
+			Assets:  assets,
 		}
 
 		r := p.Sources[id].Result
@@ -201,6 +197,7 @@ func (p *Pipeline) Init(config *config.Config, options Options) error {
 			},
 			Scm:     scmPointer,
 			BaseDir: baseDir,
+			Assets:  assets,
 		}
 
 		r := p.Conditions[id].Result
@@ -241,6 +238,7 @@ func (p *Pipeline) Init(config *config.Config, options Options) error {
 			},
 			Scm:     scmPointer,
 			BaseDir: baseDir,
+			Assets:  assets,
 		}
 
 		r := p.Targets[id].Result
@@ -726,7 +724,7 @@ func (p *Pipeline) Update() error {
 	for id, scmConfig := range p.Config.Spec.SCMs {
 		var err error
 
-		p.SCMs[id], err = newScm(scmConfig, p.Config.BaseDir(), p.Config.Spec.PipelineID)
+		p.SCMs[id], err = newScm(scmConfig, p.Config.BaseDir(), p.Config.Spec.PipelineID, p.Options.LocalCheckout)
 		if err != nil {
 			return err
 		}

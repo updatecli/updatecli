@@ -803,7 +803,7 @@ func TestFile_TargetMultiples(t *testing.T) {
 			}
 
 			gotResultTarget := result.Target{}
-			gotErr := f.Target(context.Background(), tt.inputSourceValue, mockSCM, pathresolver.New(mockSCM, ""), tt.dryRun, &gotResultTarget)
+			gotErr := f.Target(context.Background(), tt.inputSourceValue, mockSCM, pathresolver.New(mockSCM, "", pathresolver.ManifestAssets{}), tt.dryRun, &gotResultTarget)
 
 			if tt.wantedErr {
 				assert.Error(t, gotErr)
@@ -978,7 +978,7 @@ func TestFile_TargetFromSCM(t *testing.T) {
 
 			gotResultTarget := result.Target{}
 
-			gotErr := f.Target(context.Background(), tt.inputSourceValue, tt.scm, pathresolver.New(tt.scm, ""), tt.dryRun, &gotResultTarget)
+			gotErr := f.Target(context.Background(), tt.inputSourceValue, tt.scm, pathresolver.New(tt.scm, "", pathresolver.ManifestAssets{}), tt.dryRun, &gotResultTarget)
 
 			if tt.wantedErr {
 				assert.Error(t, gotErr)

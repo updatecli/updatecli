@@ -84,6 +84,17 @@ type Spec struct {
 	//   * with the kind "latest", the version is the "latest" dist-tag of the package.
 	//
 	VersionFilter version.Filter `yaml:",omitempty"`
+	// "allowdeprecatedversion" includes deprecated releases in the list of candidate versions.
+	// If every release is deprecated, all releases remain candidates with either setting.
+	//
+	// compatible:
+	//   * source
+	//   * condition
+	//
+	// default:
+	//   false
+	//
+	AllowDeprecatedVersion bool `yaml:",omitempty"`
 	// "npmrcpath" defines the path of the .npmrc file.
 	//
 	// compatible:
@@ -152,6 +163,9 @@ type Repository struct {
 
 // githubHost is the host of the default npm repository shorthand.
 const githubHost = "github.com"
+
+// errAllMatchingVersionsDeprecated reports a version filter matching deprecated versions only
+var errAllMatchingVersionsDeprecated = errors.New("deprecated")
 
 // repositoryShorthandHosts maps the npm repository shorthand prefixes to their host.
 var repositoryShorthandHosts = map[string]string{
@@ -343,16 +357,16 @@ func (n *Npm) getVersions(ctx context.Context) (v string, versions []string, err
 	publishedVersions := []string{}
 	deprecatedVersions := []string{}
 	for _, value := range n.data.Versions {
-		if message, ok := value.Deprecated.(string); ok && message != "" {
+		if message, ok := value.Deprecated.(string); !n.spec.AllowDeprecatedVersion && ok && message != "" {
 			deprecatedVersions = append(deprecatedVersions, value.Version)
 			continue
 		}
 		publishedVersions = append(publishedVersions, value.Version)
 	}
 
-	// A deprecated version, such as react-native "1000.0.0", must never be suggested, unless
-	// the maintainers deprecated every version.
-	if len(publishedVersions) == 0 {
+	// Keep fully deprecated packages resolvable even with the default filter.
+	allDeprecated := len(publishedVersions) == 0
+	if allDeprecated {
 		publishedVersions = deprecatedVersions
 	} else if len(deprecatedVersions) > 0 {
 		log.Debugf("ignoring deprecated versions of the npm package %q: %v\n", n.spec.Name, deprecatedVersions)
@@ -406,6 +420,10 @@ func (n *Npm) getVersions(ctx context.Context) (v string, versions []string, err
 		// release date, which the age filter can't check
 		if !n.spec.Age.IsZero() && len(versions) == 0 && age.MatchesUndated(&n.versionFilter, publishedVersions, dated) {
 			return "", versions, fmt.Errorf("%w for the npm package %q: the registry reports no release date for the versions matching %q", age.ErrNoVersionMatchingAge, n.spec.Name, n.versionFilter.Pattern)
+		}
+
+		if !allDeprecated && n.versionFilter.Matches(deprecatedVersions) {
+			return "", nil, fmt.Errorf("every version of the npm package %q matching %q is %w", n.spec.Name, n.versionFilter.Pattern, errAllMatchingVersionsDeprecated)
 		}
 		return "", nil, err
 	}
@@ -541,11 +559,12 @@ func getOrderedVersions(data []byte) ([]string, error) {
 // to identify the resource without any sensitive information or context specific data.
 func (n *Npm) ReportConfig() interface{} {
 	return Spec{
-		Name:          n.spec.Name,
-		Version:       n.spec.Version,
-		URL:           redact.URL(n.spec.URL),
-		VersionFilter: n.spec.VersionFilter,
-		NpmrcPath:     n.spec.NpmrcPath,
-		Age:           n.spec.Age,
+		Name:                   n.spec.Name,
+		Version:                n.spec.Version,
+		URL:                    redact.URL(n.spec.URL),
+		VersionFilter:          n.spec.VersionFilter,
+		AllowDeprecatedVersion: n.spec.AllowDeprecatedVersion,
+		NpmrcPath:              n.spec.NpmrcPath,
+		Age:                    n.spec.Age,
 	}
 }

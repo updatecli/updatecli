@@ -8,6 +8,7 @@ import (
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 )
 
 // FindFilesMatchingPathPattern returns a list of files matching a file pattern.
@@ -21,6 +22,12 @@ func FindFilesMatchingPathPattern(rootDir, filePathPattern string) ([]string, er
 		log.Debugln("file path is an URL, skipping file search")
 
 		return []string{filePathPattern}, nil
+	}
+
+	// A "manifest://" pattern would be matched against the checkout and find nothing.
+	if pathresolver.IsManifestPath(filePathPattern) {
+		return nil, fmt.Errorf("pattern %q is not supported: \"searchpattern\" does not accept %q paths",
+			filePathPattern, pathresolver.ManifestPrefix)
 	}
 
 	filePathPattern = strings.TrimPrefix(filePathPattern, "file://")

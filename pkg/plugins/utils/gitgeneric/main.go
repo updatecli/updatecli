@@ -1279,7 +1279,8 @@ func (g GoGit) PushTag(tag string, username string, password string, workingDir 
 func (g GoGit) RemoteURLs(workingDir string) (map[string]string, error) {
 	remoteList := make(map[string]string)
 
-	gitRepository, err := git.PlainOpenWithOptions(workingDir, &git.PlainOpenOptions{DetectDotGit: true})
+	// The common directory holds the config, and so the remotes, of a linked worktree.
+	gitRepository, err := git.PlainOpenWithOptions(workingDir, &git.PlainOpenOptions{DetectDotGit: true, EnableDotGitCommonDir: true})
 	if err != nil {
 		return remoteList, fmt.Errorf("opening %q git directory: %w", workingDir, err)
 	}
@@ -1290,6 +1291,10 @@ func (g GoGit) RemoteURLs(workingDir string) (map[string]string, error) {
 	}
 
 	for _, r := range list {
+		// A remote section can lack a url, such as one only holding a fetch refspec.
+		if len(r.Config().URLs) == 0 {
+			continue
+		}
 		remoteList[r.Config().Name] = r.Config().URLs[0]
 	}
 

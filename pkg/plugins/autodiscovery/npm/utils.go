@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 
 	"github.com/Masterminds/semver/v3"
 )
@@ -38,20 +39,14 @@ func searchPackageJsonFiles(rootDir string) ([]string, error) {
 
 	log.Debugf("Looking for package.json files in %q", rootDir)
 
-	// To do switch to WalkDir which is more efficient, introduced in 1.16
-	err := filepath.Walk(rootDir, func(path string, info fs.FileInfo, err error) error {
-		if err != nil {
-			log.Warningf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
-			return err
-		}
-
+	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
 		// Updatecli should ignore all package.json from the directory named "node_modules"
 		// as they are automatically installed by npm
-		if info.IsDir() && info.Name() == "node_modules" {
+		if d.IsDir() && d.Name() == "node_modules" {
 			return filepath.SkipDir
 		}
 
-		if info.Name() == PackageJsonFile {
+		if d.Name() == PackageJsonFile {
 			foundFiles = append(foundFiles, path)
 		}
 
@@ -257,7 +252,11 @@ func getTargetCommand(cmd, dependencyName string, exact bool) string {
 		return fmt.Sprintf("yarn add --mode update-lockfile%s %s@{{ source %q }}", yarnExactFlag, dependencyName, npmIdentifier)
 	case "pnpm":
 		log.Infof("In the current state, pnpm package update does not support dry-run mode")
-		return fmt.Sprintf("pnpm add --lockfile-only%s %s@{{ source %q }}", npmExactFlag, dependencyName, npmIdentifier)
+		if exact {
+			return fmt.Sprintf("pnpm add --lockfile-only --save-exact %s@{{ source %q }}", dependencyName, npmIdentifier)
+		}
+		// Since pnpm 11.28.0, "pnpm add" drops the range prefix; "pkg@^<version>" would resolve past the source version.
+		return fmt.Sprintf("pnpm update --lockfile-only %s@{{ source %q }}", dependencyName, npmIdentifier)
 	}
 
 	return "false"

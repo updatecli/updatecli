@@ -40,6 +40,9 @@ conditions:
 {{- if .SourceRegistryToken }}
       registrytoken: '{{ .SourceRegistryToken }}'
 {{- end }}
+{{- if .SourceAllowDeprecatedVersion }}
+      allowdeprecatedversion: true
+{{- end }}
 {{- template "age" .SourceAge }}
       versionfilter:
         kind: '{{ .SourceVersionFilterKind }}'
@@ -152,18 +155,19 @@ targets:
 )
 
 type manifestTemplateParams struct {
-	ManifestName               string
-	SourceID                   string
-	SourceName                 string
-	SourceKind                 string
-	SourceNPMName              string
-	SourceVersionFilterKind    string
-	SourceVersionFilterPattern string
-	SourceVersionFilterRegex   string
-	SourceNpmrcPath            string
-	SourceURL                  string
-	SourceRegistryToken        string
-	SourceAge                  age.Spec
+	ManifestName                 string
+	SourceID                     string
+	SourceName                   string
+	SourceKind                   string
+	SourceNPMName                string
+	SourceVersionFilterKind      string
+	SourceVersionFilterPattern   string
+	SourceVersionFilterRegex     string
+	SourceNpmrcPath              string
+	SourceURL                    string
+	SourceRegistryToken          string
+	SourceAllowDeprecatedVersion bool
+	SourceAge                    age.Spec
 	// Vulnerability switches the manifest to a security update of the package, when set.
 	Vulnerability *vulnerability.Spec
 	// CurrentVersion is the package version checked against the OSV database by security updates.
