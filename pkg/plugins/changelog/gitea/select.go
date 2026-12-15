@@ -2,6 +2,7 @@ package gitea
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -98,15 +99,8 @@ func filterReleases(releases []*scm.Release, from, to string) []*scm.Release {
 		return nil
 	}
 
-	fromIndex, toIndex := -1, -1
-	for i, release := range releases {
-		if vprefix.Equal(release.Tag, from) {
-			fromIndex = i
-		}
-		if vprefix.Equal(release.Tag, to) {
-			toIndex = i
-		}
-	}
+	fromIndex := slices.IndexFunc(releases, func(r *scm.Release) bool { return vprefix.Equal(r.Tag, from) })
+	toIndex := slices.IndexFunc(releases, func(r *scm.Release) bool { return vprefix.Equal(r.Tag, to) })
 
 	if to == "" {
 		if fromIndex < 0 {
