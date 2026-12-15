@@ -105,6 +105,21 @@ func TestChangelogRange(t *testing.T) {
 		},
 	}, gotResult)
 
+	// A target that go.dev doesn't list yet is still included
+	gotResult = language.Changelog("1.22.1", "1.22.3")
+	assert.Equal(t, &result.Changelogs{
+		{
+			Title: "1.22.2",
+			Body:  "Golang changelog for version \"1.22.2\" is available on \"https://go.dev/doc/devel/release#go1.22.minor\"",
+			URL:   "https://go.dev/doc/devel/release#go1.22.minor",
+		},
+		{
+			Title: "1.22.3",
+			Body:  "Golang changelog for version \"1.22.3\" is available on \"https://go.dev/doc/devel/release#go1.22.minor\"",
+			URL:   "https://go.dev/doc/devel/release#go1.22.minor",
+		},
+	}, gotResult)
+
 	// Without a usable range, only the target version is returned
 	gotResult = language.Changelog("1.23.0", "1.22.1")
 	assert.Equal(t, &result.Changelogs{

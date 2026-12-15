@@ -4,12 +4,16 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 )
+
+// changelogTimeout bounds the go.dev request made to build a changelog range
+const changelogTimeout = 30 * time.Second
 
 // Changelog returns a link to the release notes of every Golang version
 // after "from" up to and including "to".
@@ -53,7 +57,10 @@ func (l *Language) changelogRange(from string, toVersion *semver.Version) *resul
 		return nil
 	}
 
-	versions, err := l.stableVersions(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), changelogTimeout)
+	defer cancel()
+
+	versions, err := l.stableVersions(ctx)
 	if err != nil {
 		log.Debugf("ignoring changelog range, failing to retrieve Golang versions: %s", err)
 		return nil
@@ -75,6 +82,11 @@ func (l *Language) changelogRange(from string, toVersion *semver.Version) *resul
 	}
 
 	sort.Sort(semver.Collection(inRange))
+
+	// With an age filter, to may not be listed on go.dev yet, keep its entry anyway
+	if !inRange[len(inRange)-1].Equal(toVersion) {
+		inRange = append(inRange, toVersion)
+	}
 
 	changelogs := make(result.Changelogs, 0, len(inRange))
 	for _, v := range inRange {
