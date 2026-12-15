@@ -95,6 +95,8 @@ it is the convention across the history, so please follow it.
 
 The repository provides a pull request template; filling it in is the quickest route to a review.
 
+Maintainers cutting a release follow link:RELEASE.md[RELEASE.md].
+
 == Contribute
 
 They're multiple ways to contribute which don't necessarily involve coding, like providing feedback,
