@@ -54,4 +54,4 @@ The draft can carry the pre-release flag, which stops it from becoming Latest. C
 
 ## 5. Check Udash
 
-The [Udash dashboard](https://app.uda.sh/updatecli/scm/dashboard?filter=eyJkYXRlUmFuZ2UiOlswLDI0XSwic2VsZWN0ZWRMYWJlbHMiOlt7ImtleSI6InJlbGVhc2UiLCJ2YWx1ZSI6InVwZGF0ZWNsaSJ9XSwic2VsZWN0ZWRSZXN1bHRzIjpbXSwic2VsZWN0ZWRPcGVuQWN0aW9uIjpudWxsfQ) should be all green. The link filters on the `release=updatecli` label over a 24h window.
+The [Udash dashboard](https://updatecli.uda.sh/scm/dashboard?filter=eyJkYXRlUmFuZ2UiOlswLDI0XSwic2VsZWN0ZWRMYWJlbHMiOlt7ImtleSI6InJlbGVhc2UiLCJ2YWx1ZSI6bnVsbH1dLCJzZWxlY3RlZFJlc3VsdHMiOltdLCJzZWxlY3RlZE9wZW5BY3Rpb24iOm51bGx9) should be all green. The link filters on the `release` label over a 24h window.
