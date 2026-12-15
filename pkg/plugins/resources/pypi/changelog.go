@@ -10,7 +10,6 @@ import (
 
 	giteaChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitea"
 	githubChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/github/v3"
-	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
 )
 
 // Changelog returns release notes for the package between the from and to versions.
@@ -32,10 +31,7 @@ func (p *Pypi) Changelog(from, to string) *result.Changelogs {
 			changelogFromGitHub,
 			giteaChangelog.SearchRepository,
 		} {
-			// PyPI versions rarely have the "v" prefix but release tags often do.
-			if releases := vprefix.Search(from, to, func(from, to string) *result.Changelogs {
-				return search(sourceURL, from, to)
-			}); releases != nil {
+			if releases := search(sourceURL, from, to); releases != nil {
 				return releases
 			}
 		}

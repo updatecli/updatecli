@@ -67,11 +67,18 @@ func TestFilteredRelease(t *testing.T) {
 			expectedResult: []string{"1.0.0"},
 		},
 		{
+			name:           "Test range of several versions",
+			from:           "0.9.0",
+			to:             "1.1.0",
+			input:          []string{"0.8.0", "0.9.0", "", "1.0.0", "1.1.0", "1.2.0"},
+			expectedResult: []string{"", "1.0.0", "1.1.0"},
+		},
+		{
 			name:           "Test diff of from to",
 			from:           "1.0.0",
 			to:             "1.1.0",
 			input:          []string{"0.9.0", "", "1.0.0", "1.1.0"},
-			expectedResult: []string{"1.0.0", "1.1.0"},
+			expectedResult: []string{"1.1.0"},
 		},
 	}
 

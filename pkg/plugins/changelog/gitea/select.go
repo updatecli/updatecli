@@ -2,12 +2,14 @@ package gitea
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/drone/go-scm/scm"
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
@@ -89,22 +91,16 @@ func selectReleases(releases []*scm.Release, filter version.Filter, from, to str
 	return filterReleases(results, from, to)
 }
 
-// filterReleases selects an inclusive range from releases ordered newest first.
+// filterReleases selects the releases after "from" up to and including "to",
+// from releases ordered newest first.
 func filterReleases(releases []*scm.Release, from, to string) []*scm.Release {
 	if from == "" && to == "" {
 		// Without either version there is no range, and returning every release would flood the changelog.
 		return nil
 	}
 
-	fromIndex, toIndex := -1, -1
-	for i, release := range releases {
-		if release.Tag == from {
-			fromIndex = i
-		}
-		if release.Tag == to {
-			toIndex = i
-		}
-	}
+	fromIndex := slices.IndexFunc(releases, func(r *scm.Release) bool { return vprefix.Equal(r.Tag, from) })
+	toIndex := slices.IndexFunc(releases, func(r *scm.Release) bool { return vprefix.Equal(r.Tag, to) })
 
 	if to == "" {
 		if fromIndex < 0 {
@@ -123,9 +119,9 @@ func filterReleases(releases []*scm.Release, from, to string) []*scm.Release {
 		log.Debugf("Gitea release version %q not found, returning only %q", from, to)
 		return releases[toIndex : toIndex+1]
 	}
-	if fromIndex < toIndex {
-		// Match the GitHub changelog fallback for downgrades.
+	if fromIndex <= toIndex {
+		// Same version, or a downgrade, which matches the GitHub changelog fallback.
 		return releases[fromIndex : fromIndex+1]
 	}
-	return releases[toIndex : fromIndex+1]
+	return releases[toIndex:fromIndex]
 }
