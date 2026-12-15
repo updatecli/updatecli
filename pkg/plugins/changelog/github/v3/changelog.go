@@ -6,6 +6,7 @@ import (
 	"github.com/google/go-github/v69/github"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
+	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 
 	"github.com/updatecli/updatecli/pkg/plugins/scms/github/token"
@@ -92,16 +93,15 @@ func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 		log.Debugf("version filter of kind %q not supported. Feel free to open an issue explaining your need", c.VersionFilter.Kind)
 	}
 
-	allReleases = filterReleases(allReleases, from, to)
-
 	if allReleases != nil {
 		if Catalog == nil {
 			Catalog = make(map[string][]*github.RepositoryRelease)
 		}
+		// Unfiltered, since filtering leaves out "from" and could not run again.
 		Catalog[releasesID] = allReleases
 	}
 
-	return convertToChangelog(allReleases), nil
+	return convertToChangelog(filterReleases(allReleases, from, to)), nil
 }
 
 // filterReleases filters releases between two versions
@@ -117,19 +117,18 @@ func filterReleases(allReleases []*github.RepositoryRelease, from, to string) []
 	foundTo := false
 
 	for _, release := range allReleases {
-
-		if to != "" {
-			if release.GetTagName() == to {
-				foundTo = true
+		if from != "" && vprefix.Equal(release.GetTagName(), from) {
+			// The old version's notes are already deployed, so keep them only
+			// when "from" is also "to", or is reached first (a downgrade).
+			if !foundTo {
+				filteredReleases = append(filteredReleases, release)
 			}
+			foundFrom = true
+			break
 		}
 
-		if from != "" {
-			if release.GetTagName() == from {
-				filteredReleases = append(filteredReleases, release)
-				foundFrom = true
-				break
-			}
+		if to != "" && vprefix.Equal(release.GetTagName(), to) {
+			foundTo = true
 		}
 
 		if foundTo {

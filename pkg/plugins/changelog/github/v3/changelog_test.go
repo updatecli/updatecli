@@ -77,7 +77,6 @@ func TestSearch(t *testing.T) {
 			to:   "v0.99.3",
 			expectedResult: result.Changelogs{
 				{Title: "v0.99.3"},
-				{Title: "v0.99.2"},
 			},
 		},
 		{
@@ -93,7 +92,6 @@ func TestSearch(t *testing.T) {
 			to:   "v0.99.3",
 			expectedResult: result.Changelogs{
 				{Title: "v0.99.3"},
-				{Title: "v0.99.2"},
 			},
 		},
 	}
@@ -112,6 +110,76 @@ func TestSearch(t *testing.T) {
 
 			for i := range tt.expectedResult {
 				assert.Equal(t, tt.expectedResult[i].Title, gotResults[i].Title)
+			}
+		})
+	}
+}
+
+func TestSearchReleaseRange(t *testing.T) {
+	var releases []*github.RepositoryRelease
+	for _, tag := range []string{"v6.2.4", "v6.2.3", "v6.2.2", "v6.2.1", "v6.2.0", "v6.1.0", "v6.0.1"} {
+		releases = append(releases, &github.RepositoryRelease{
+			TagName: github.Ptr(tag),
+			HTMLURL: github.Ptr("https://github.com/owner/repo/releases/tag/" + tag),
+		})
+	}
+
+	testdata := []struct {
+		name     string
+		from     string
+		to       string
+		expected []string
+	}{
+		{
+			name:     "from without v prefix",
+			from:     "6.1.0",
+			to:       "v6.2.4",
+			expected: []string{"v6.2.4", "v6.2.3", "v6.2.2", "v6.2.1", "v6.2.0"},
+		},
+		{
+			name:     "same version",
+			from:     "v6.2.0",
+			to:       "v6.2.0",
+			expected: []string{"v6.2.0"},
+		},
+		{
+			name:     "downgrade",
+			from:     "v6.2.4",
+			to:       "v6.2.0",
+			expected: []string{"v6.2.4"},
+		},
+		{
+			name:     "to without v prefix",
+			from:     "v6.1.0",
+			to:       "6.2.4",
+			expected: []string{"v6.2.4", "v6.2.3", "v6.2.2", "v6.2.1", "v6.2.0"},
+		},
+	}
+
+	for _, tt := range testdata {
+		t.Run(tt.name, func(t *testing.T) {
+			c := Changelog{
+				Owner:         "owner",
+				Repository:    "repo",
+				Token:         "unused",
+				VersionFilter: version.Filter{Kind: "semver"},
+			}
+
+			Catalog = map[string][]*github.RepositoryRelease{
+				generateCatalogID(c.URL, c.Owner, c.Repository, tt.from, tt.to): releases,
+			}
+			t.Cleanup(func() { Catalog = nil })
+
+			// The second search is served from the cache filled by the first.
+			for range 2 {
+				got, err := c.Search(tt.from, tt.to)
+				require.NoError(t, err)
+
+				var gotTitles []string
+				for _, r := range got {
+					gotTitles = append(gotTitles, r.Title)
+				}
+				assert.Equal(t, tt.expected, gotTitles)
 			}
 		})
 	}

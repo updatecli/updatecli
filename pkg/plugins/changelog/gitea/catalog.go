@@ -6,6 +6,7 @@ import (
 
 	"github.com/drone/go-scm/scm"
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
 )
 
 var (
@@ -46,7 +47,7 @@ func publishedReleases(id, to string, fetch func() ([]*scm.Release, error)) ([]*
 	}
 
 	hasTo := func() bool {
-		return to == "" || slices.ContainsFunc(entry.releases, func(r *scm.Release) bool { return r.Tag == to })
+		return to == "" || slices.ContainsFunc(entry.releases, func(r *scm.Release) bool { return vprefix.Equal(r.Tag, to) })
 	}
 
 	if entry.loaded && (hasTo() || entry.missing[to]) {
