@@ -54,15 +54,19 @@ func (g *Gitea) tagChangelog(tag string) *result.Changelogs {
 	baseURL.Fragment = ""
 	baseURL.RawFragment = ""
 
+	tagURL := fmt.Sprintf("%s/%s/%s/src/tag/%s",
+		strings.TrimRight(baseURL.String(), "/"),
+		url.PathEscape(g.spec.Owner),
+		url.PathEscape(g.spec.Repository),
+		url.PathEscape(tag),
+	)
+
 	return &result.Changelogs{
 		{
 			Title: tag,
-			URL: fmt.Sprintf("%s/%s/%s/src/tag/%s",
-				strings.TrimRight(baseURL.String(), "/"),
-				url.PathEscape(g.spec.Owner),
-				url.PathEscape(g.spec.Repository),
-				url.PathEscape(tag),
-			),
+			// Pull request bodies only show Title and Body, so put the link there too.
+			Body: fmt.Sprintf("No release notes found for tag %q, see %s", tag, tagURL),
+			URL:  tagURL,
 		},
 	}
 }

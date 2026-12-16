@@ -60,6 +60,7 @@ func TestChangelog(t *testing.T) {
 				return &result.Changelogs{
 					{
 						Title: "release/v1.1.0",
+						Body:  "No release notes found for tag \"release/v1.1.0\", see " + base + "/updatecli/tags-only/src/tag/release%2Fv1.1.0",
 						URL:   base + "/updatecli/tags-only/src/tag/release%2Fv1.1.0",
 					},
 				}
@@ -81,6 +82,7 @@ func TestChangelog(t *testing.T) {
 				return &result.Changelogs{
 					{
 						Title: "release-2",
+						Body:  "No release notes found for tag \"release-2\", see " + base + "/updatecli/backport/src/tag/release-2",
 						URL:   base + "/updatecli/backport/src/tag/release-2",
 					},
 				}
@@ -101,6 +103,7 @@ func TestChangelog(t *testing.T) {
 				return &result.Changelogs{
 					{
 						Title: "version",
+						Body:  "No release notes found for tag \"version\", see " + base + "/updatecli/names/src/tag/version",
 						URL:   base + "/updatecli/names/src/tag/version",
 					},
 				}
@@ -117,6 +120,7 @@ func TestChangelog(t *testing.T) {
 				return &result.Changelogs{
 					{
 						Title: "v1.1.0",
+						Body:  "No release notes found for tag \"v1.1.0\", see " + base + "/updatecli/broken/src/tag/v1.1.0",
 						URL:   base + "/updatecli/broken/src/tag/v1.1.0",
 					},
 				}
@@ -158,6 +162,7 @@ func TestTagChangelogDropsQueryAndFragment(t *testing.T) {
 	assert.Equal(t, &result.Changelogs{
 		{
 			Title: "v1.1.0",
+			Body:  "No release notes found for tag \"v1.1.0\", see https://example.test/forge/o/r/src/tag/v1.1.0",
 			URL:   "https://example.test/forge/o/r/src/tag/v1.1.0",
 		},
 	}, g.tagChangelog("v1.1.0"))
