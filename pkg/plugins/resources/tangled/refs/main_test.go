@@ -31,7 +31,7 @@ func TestSources(t *testing.T) {
 				fmt.Fprint(w, `{"cursor":"next","tags":[{"name":"v2.0.0"}]}`)
 			} else {
 				assert.Equal(t, "next", q.Get("cursor"))
-				fmt.Fprint(w, `{"tags":[{"name":"v1.2.3"},{"name":"v1.0.0"}]}`)
+				fmt.Fprint(w, `{"tags":[{"name":"v1.2.3"},{"name":"v1.0.0"},{"name":"Jan-02-2006"}]}`)
 			}
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
@@ -55,6 +55,13 @@ func TestSources(t *testing.T) {
 	ok, _, err := tag.Condition(t.Context(), "v1.0.0", nil, pathresolver.Resolver{})
 	require.NoError(t, err)
 	require.True(t, ok)
+	spec["versionfilter"] = map[string]any{"kind": "time", "pattern": "Jan-2-2006"}
+	dateTag, err := New(Tag, spec)
+	require.NoError(t, err)
+	dateTag.client.HTTP.Transport = srv.Client().Transport
+	var dateOut result.Source
+	require.Error(t, dateTag.Source(t.Context(), pathresolver.Resolver{}, &dateOut))
+	require.NotEqual(t, result.SUCCESS, dateOut.Result)
 	spec["versionfilter"] = map[string]any{"pattern": "absent"}
 	missing, err := New(Branch, spec)
 	require.NoError(t, err)

@@ -104,6 +104,9 @@ func (r *Resource) Source(ctx context.Context, _ pathresolver.Resolver, out *res
 	if err != nil {
 		return fmt.Errorf("selecting %s matching %q: %w", r.kind, r.spec.VersionFilter.Pattern, err)
 	}
+	if match.GetVersion() == "" {
+		return fmt.Errorf("selecting %s matching %q: empty reference name", r.kind, r.spec.VersionFilter.Pattern)
+	}
 	out.Information = match.GetVersion()
 	out.Result = result.SUCCESS
 	out.Description = fmt.Sprintf("Found %s %q", r.kind, out.Information)

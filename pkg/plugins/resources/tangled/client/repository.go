@@ -46,7 +46,7 @@ func (r *RepoSpec) Validate() error {
 
 func ValidateEndpoint(raw string) error {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "?#") {
 		return fmt.Errorf("expected an HTTPS endpoint without credentials, query or fragment")
 	}
 	return nil
