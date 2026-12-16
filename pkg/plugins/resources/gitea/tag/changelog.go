@@ -3,15 +3,17 @@ package tag
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	giteaChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitea"
+	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
 )
 
 // Changelog returns the release notes of the releases matching the tags between two versions.
-// When none of those tags has a release, it returns a link to the new tag.
+// When the new tag has no release, it returns a link to the new tag.
 func (g *Gitea) Changelog(from, to string) *result.Changelogs {
 	changelog := giteaChangelog.Changelog{
 		URL:           g.spec.URL,
@@ -25,7 +27,9 @@ func (g *Gitea) Changelog(from, to string) *result.Changelogs {
 	if err != nil {
 		log.Debugf("failed to retrieve Gitea release notes for tag %q: %s", to, err)
 	}
-	if len(changelogs) > 0 {
+	// Release notes that don't include the target tag would describe an older
+	// version, e.g. when releases weren't created in version order.
+	if slices.ContainsFunc(changelogs, func(c result.Changelog) bool { return vprefix.Equal(c.Title, to) }) {
 		return &changelogs
 	}
 
@@ -44,6 +48,11 @@ func (g *Gitea) tagChangelog(tag string) *result.Changelogs {
 		return nil
 	}
 	baseURL.User = nil
+	// The tag path goes after the installation prefix, not into a query or fragment.
+	baseURL.RawQuery = ""
+	baseURL.ForceQuery = false
+	baseURL.Fragment = ""
+	baseURL.RawFragment = ""
 
 	return &result.Changelogs{
 		{

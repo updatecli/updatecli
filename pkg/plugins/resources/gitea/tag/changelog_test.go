@@ -66,6 +66,27 @@ func TestChangelog(t *testing.T) {
 			},
 		},
 		{
+			// Tags that aren't semver keep the server's order, and release-1
+			// was created after release-2, so the server lists it first.
+			name:       "releases out of version order",
+			repository: "backport",
+			status:     http.StatusOK,
+			releases: `[
+				{"tag_name":"release-1","body":"Backport","published_at":"2026-01-03T00:00:00Z"},
+				{"tag_name":"release-2","body":"New","published_at":"2026-01-02T00:00:00Z"}
+			]`,
+			from: "release-1",
+			to:   "release-2",
+			want: func(base string) *result.Changelogs {
+				return &result.Changelogs{
+					{
+						Title: "release-2",
+						URL:   base + "/updatecli/backport/src/tag/release-2",
+					},
+				}
+			},
+		},
+		{
 			name:       "releases endpoint fails",
 			repository: "broken",
 			status:     http.StatusNotFound,
@@ -104,4 +125,20 @@ func TestChangelog(t *testing.T) {
 			assert.Equal(t, tt.want(server.URL), g.Changelog(tt.from, tt.to))
 		})
 	}
+}
+
+func TestTagChangelogDropsQueryAndFragment(t *testing.T) {
+	g, err := New(map[string]interface{}{
+		"url":        "https://example.test/forge/?view=1#top",
+		"owner":      "o",
+		"repository": "r",
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, &result.Changelogs{
+		{
+			Title: "v1.1.0",
+			URL:   "https://example.test/forge/o/r/src/tag/v1.1.0",
+		},
+	}, g.tagChangelog("v1.1.0"))
 }
