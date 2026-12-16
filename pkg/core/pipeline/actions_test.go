@@ -123,3 +123,21 @@ func TestRunCleanActionsOncePerPullRequest(t *testing.T) {
 	require.NoError(t, published.RunCleanActions(context.Background(), handled))
 	assert.Equal(t, 2, handler.cleanCounter, "a pull request published during this execution isn't cleaned")
 }
+
+func TestCanReconcileAction(t *testing.T) {
+	p := Pipeline{Targets: map[string]target.Target{
+		"rename": {Config: target.Config{DependsOnChange: true}},
+		"other":  {},
+	}}
+	success := []string{"version"}
+	assert.False(t, p.canReconcileAction(success, nil, nil), "push disabled")
+	p.Options.Target.Push = true
+	p.Options.Target.DryRun = true
+	assert.False(t, p.canReconcileAction(success, nil, nil))
+	p.Options.Target.DryRun = false
+	assert.True(t, p.canReconcileAction(success, nil, nil))
+	assert.True(t, p.canReconcileAction(success, []string{"rename"}, nil))
+	assert.False(t, p.canReconcileAction(success, []string{"other"}, nil))
+	assert.False(t, p.canReconcileAction(nil, []string{"rename"}, nil))
+	assert.False(t, p.canReconcileAction(success, nil, []string{"other"}))
+}

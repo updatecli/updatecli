@@ -52,9 +52,10 @@ type Spec struct {
 }
 
 type Tangled struct {
-	Spec    Spec
-	working string
-	force   bool
+	Spec      Spec
+	working   string
+	force     bool
+	temporary bool
 }
 
 var knotHost = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*(:[0-9]+)?$`)
@@ -89,10 +90,11 @@ func New(raw any, pipelineID string) (*Tangled, error) {
 	s.Branch = cmp.Or(s.Branch, "main")
 	s.User = cmp.Or(s.User, gitgeneric.DefaultGitCommitUserName)
 	s.Email = cmp.Or(s.Email, gitgeneric.DefaultGitCommitEmailAddress)
-	if s.Directory == "" {
+	temporary := s.Directory == ""
+	if temporary {
 		s.Directory = filepath.Join(tmp.Directory, Kind, strings.ReplaceAll(s.Knot, ":", "_"), strings.ReplaceAll(s.Owner, ":", "_"), s.Repository)
 	}
-	g := &Tangled{Spec: s, working: s.Branch}
+	g := &Tangled{Spec: s, working: s.Branch, temporary: temporary}
 	if pipelineID != "" && (s.WorkingBranch == nil || *s.WorkingBranch) {
 		prefix, sep := "updatecli", "_"
 		if s.WorkingBranchPrefix != nil {

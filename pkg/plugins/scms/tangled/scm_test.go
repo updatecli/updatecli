@@ -165,6 +165,9 @@ func TestSSH(t *testing.T) {
 			require.Equal(t, []string{"version"}, changed)
 			require.NoError(t, g.Add([]string{name}))
 			require.NoError(t, g.Commit(t.Context(), "update version"))
+			_, _, titles, err := g.PublishedChanges()
+			require.NoError(t, err)
+			require.Empty(t, titles, "local commits are not eligible for recovery")
 			require.NoError(t, g.Checkout())
 			base, head, err := g.PatchRange()
 			require.NoError(t, err)
@@ -177,6 +180,26 @@ func TestSSH(t *testing.T) {
 			ref, err := remote.Reference(plumbing.NewBranchReferenceName(g.working), true)
 			require.NoError(t, err)
 			require.Equal(t, head, ref.Hash().String())
+			publishedBase, publishedHead, titles, err := g.PublishedChanges()
+			require.NoError(t, err)
+			require.Equal(t, base, publishedBase)
+			require.Equal(t, head, publishedHead)
+			require.Equal(t, []string{"chore: update version"}, titles)
+			other := *g
+			other.Spec.Email = "other@example.com"
+			_, _, titles, err = other.PublishedChanges()
+			require.NoError(t, err)
+			require.Empty(t, titles)
+
+			// A shell target in diff mode can leave tracked files modified.
+			require.NoError(t, os.WriteFile(name, []byte("rendered"), 0644))
+			require.ErrorIs(t, g.Checkout(), git.ErrUnstagedChanges)
+			managed := *g
+			managed.temporary = true
+			require.NoError(t, managed.Checkout())
+			contents, err := os.ReadFile(name)
+			require.NoError(t, err)
+			require.Equal(t, "v1", string(contents))
 			exists, err := g.IsRemoteWorkingBranchExist()
 			require.NoError(t, err)
 			require.True(t, exists)

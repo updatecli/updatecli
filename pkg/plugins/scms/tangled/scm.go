@@ -165,10 +165,12 @@ func (g *Tangled) Checkout() error {
 	if start == nil {
 		start = base
 	}
+	// Shell targets can write files even during diff. Discard these
+	// uncommitted changes only in Updatecli's temporary working copy.
 	if local == nil {
-		return w.Checkout(&git.CheckoutOptions{Create: true, Branch: branch, Hash: start.Hash})
+		return w.Checkout(&git.CheckoutOptions{Create: true, Branch: branch, Hash: start.Hash, Force: g.temporary})
 	}
-	if err := w.Checkout(&git.CheckoutOptions{Branch: branch}); err != nil {
+	if err := w.Checkout(&git.CheckoutOptions{Branch: branch, Force: g.temporary}); err != nil {
 		return err
 	}
 	if start.Hash != local.Hash {
@@ -466,4 +468,49 @@ func (g *Tangled) CleanWorkingBranch() (bool, error) {
 		RequireRemoteRefs: []config.RefSpec{config.RefSpec(local.Name() + ":" + remote.Name())},
 	})
 	return err == nil, err
+}
+
+// PublishedChanges returns the range and commit titles of a previously
+// pushed automation branch. A local-only commit, an empty diff or a branch
+// with unrelated commits must not trigger a review on an unchanged run.
+func (g *Tangled) PublishedChanges() (base, head string, titles []string, err error) {
+	r, err := g.open()
+	if err != nil {
+		return "", "", nil, err
+	}
+	defer r.Close()
+	remote, err := commitAt(r, tracking(g.working))
+	if errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return "", "", nil, nil
+	}
+	if err != nil {
+		return "", "", nil, err
+	}
+	local, err := r.Reference(plumbing.NewBranchReferenceName(g.working), true)
+	if errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return "", "", nil, nil
+	}
+	if err != nil {
+		return "", "", nil, err
+	}
+	target, err := commitAt(r, tracking(g.Spec.Branch))
+	if err != nil {
+		return "", "", nil, err
+	}
+	if local.Hash() != remote.Hash || remote.TreeHash == target.TreeHash {
+		return "", "", nil, nil
+	}
+	for c := remote; c.Hash != target.Hash; {
+		if c.NumParents() != 1 || c.Author.Email != g.Spec.Email || c.Author.Name != g.Spec.User {
+			return "", "", nil, nil
+		}
+		title, _, _ := strings.Cut(c.Message, "\n")
+		titles = append(titles, title)
+		c, err = c.Parent(0)
+		if err != nil {
+			return "", "", nil, err
+		}
+	}
+	slices.Reverse(titles)
+	return target.Hash.String(), remote.Hash.String(), titles, nil
 }

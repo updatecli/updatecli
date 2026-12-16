@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -47,8 +49,8 @@ func TestPullRequest(t *testing.T) {
 			assert.NoError(t, err)
 			fmt.Fprintf(w, `{"items":[
 				{"uri":%q,"author":"did:plc:other","cid":"other","state":"open","value":%s},
-				{"uri":%q,"author":"did:plc:bot","cid":"current","state":"open","value":%s}
-			]}`, uri+"-other", record, uri, record)
+				{"uri":%q,"author":"did:plc:bot","cid":"current","state":%q,"value":%s}
+			]}`, uri+"-other", record, uri, *ticket.State, record)
 		case "org.tangled.temp.review.listPatches":
 			assert.Empty(t, auth)
 			assert.Equal(t, uri, r.URL.Query().Get("ticket"))
@@ -129,7 +131,18 @@ func TestPullRequest(t *testing.T) {
 	target := plumbing.NewRemoteReferenceName("origin", "main")
 	require.NoError(t, r.Storer.SetReference(plumbing.NewHashReference(target, base)))
 	require.NoError(t, g.Checkout())
-	head := commit("new version")
+	push := func(version string) plumbing.Hash {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "version"), []byte(version), 0600))
+		require.NoError(t, g.Add([]string{"version"}))
+		require.NoError(t, g.Commit(t.Context(), version))
+		ref, err := r.Head()
+		require.NoError(t, err)
+		remote := plumbing.NewRemoteReferenceName("origin", ref.Name().Short())
+		require.NoError(t, r.Storer.SetReference(plumbing.NewHashReference(remote, ref.Hash())))
+		return ref.Hash()
+	}
+	head := push("new version")
 	a, err := New(Spec{Username: "did:plc:bot", Password: "app password", PDS: srv.URL, Body: "report"}, g)
 	require.NoError(t, err)
 	a.client.HTTP.Transport = srv.Client().Transport
@@ -140,7 +153,12 @@ func TestPullRequest(t *testing.T) {
 	require.Equal(t, []string{"com.atproto.repo.createRecord", "org.tangled.review.submitPatch", "com.atproto.repo.deleteRecord"}, writes)
 	failPatch = false
 	writes = nil
-	require.NoError(t, a.CreateAction(t.Context(), &out, false))
+	// No target changes on retry. The already pushed version still needs a PR.
+	published, err := a.ReconcileAction(t.Context(), &out)
+	require.NoError(t, err)
+	require.True(t, published)
+	require.Equal(t, []string{"com.atproto.repo.createRecord", "org.tangled.review.submitPatch"}, writes)
+	require.Contains(t, out.Targets[0].Description, "new version")
 	require.Equal(t, "https://tangled.org/did:plc:owner/project/pulls/abc", out.Link)
 	require.Equal(t, base.String(), patch.Base.Oid)
 	require.Equal(t, head.String(), patch.Head.Oid)
@@ -154,11 +172,33 @@ func TestPullRequest(t *testing.T) {
 	require.NoError(t, a.CreateAction(t.Context(), &out, false))
 	require.NoError(t, a.CleanAction(t.Context(), &out))
 	require.Empty(t, writes)
-	head = commit("second update")
+	published, err = a.ReconcileAction(t.Context(), &found)
+	require.NoError(t, err)
+	require.False(t, published)
+	require.Empty(t, writes)
+	head = push("second update")
 	out.Title = "New title"
 	require.NoError(t, a.CreateAction(t.Context(), &out, false))
 	require.Equal(t, []string{"com.atproto.repo.putRecord", "org.tangled.review.submitPatch"}, writes)
 	require.Equal(t, head.String(), patch.Head.Oid)
+	// Recover a failed patch submission without rewriting the existing ticket.
+	writes = nil
+	head = push("third update")
+	ticket.Body.MarkupMarkdown.Text = "Edited during review"
+	published, err = a.ReconcileAction(t.Context(), &reports.Action{})
+	require.NoError(t, err)
+	require.True(t, published)
+	require.Equal(t, []string{"org.tangled.review.submitPatch"}, writes)
+	require.Equal(t, head.String(), patch.Head.Oid)
+	writes = nil
+	for _, state := range []string{"closed", "completed"} {
+		ticket.State = &state
+		published, err = a.ReconcileAction(t.Context(), &reports.Action{Title: "Retry"})
+		require.NoError(t, err)
+		require.False(t, published)
+		require.Empty(t, writes)
+	}
+	ticket.State = new("open")
 	require.NoError(t, r.Storer.SetReference(plumbing.NewHashReference(target, head)))
 	require.NoError(t, a.CleanAction(t.Context(), &out))
 	require.Equal(t, "closed", *ticket.State)
