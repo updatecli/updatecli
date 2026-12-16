@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/vulnerability"
 )
 
 func stubPackageManagers(t *testing.T, script string, commands ...string) string {
@@ -25,7 +26,7 @@ func stubPackageManagers(t *testing.T, script string, commands ...string) string
 	return bin
 }
 
-func TestDiscoverManifestsPackageManagerCommands(t *testing.T) {
+func TestDiscoverManifestsChecksPackageManagersOncePerScan(t *testing.T) {
 	bin := stubPackageManagers(t, `echo "$@" >> "$0.log"
 echo "$NPM_VERSION"
 `, "npm", "yarn")
@@ -56,6 +57,27 @@ echo "$NPM_VERSION"
 			assert.Contains(t, string(manifest), tt.command)
 		}
 	}
+
+	for _, cmd := range []string{"npm", "yarn"} {
+		probes, err := os.ReadFile(filepath.Join(bin, cmd+".log"))
+		require.NoError(t, err)
+		assert.Equal(t, "--version\n--version\n", string(probes), cmd)
+	}
+}
+
+// A failed npm check at the workspace root must not skip security updates for its members.
+func TestDiscoverManifestsRetriesNpm(t *testing.T) {
+	stubPackageManagers(t, `if [ ! -f "$0.checked" ]; then
+    : > "$0.checked"
+    exit 1
+fi
+echo 8.0.0
+`, "npm")
+
+	manifests := discoverManifests(t, Spec{Vulnerability: &vulnerability.Spec{}}, "testdata/npmworkspace")
+	require.Len(t, manifests, 1)
+	assert.Contains(t, manifests[0], "kind: 'vulnerability/osv'")
+	assert.Contains(t, manifests[0], "version: '1.2.6'")
 }
 
 // TestRoutineVersionFilterLockOutOfSync checks that a locked version the package.json constraint
