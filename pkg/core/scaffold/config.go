@@ -28,6 +28,8 @@ var (
 	assetScmGitlabPartialConfig string
 	//go:embed assets/updatecli.d/_scm.stash.yaml
 	assetScmStashPartialConfig string
+	//go:embed assets/updatecli.d/_scm.tangled.yaml
+	assetScmTangledPartialConfig string
 
 	//go:embed assets/values.yaml
 	assetValues string
@@ -58,6 +60,10 @@ var (
 		{
 			Path:    "updatecli.d/_scm.stash.yaml",
 			Content: assetScmStashPartialConfig,
+		},
+		{
+			Path:    "updatecli.d/_scm.tangled.yaml",
+			Content: assetScmTangledPartialConfig,
 		},
 		{
 			Path:    "updatecli.d/default.example.yaml",

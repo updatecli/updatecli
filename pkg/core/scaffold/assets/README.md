@@ -40,6 +40,31 @@ Notes:
 - Any `--values` files specified at runtime override the defaults in this bundle.
 - Replace `<policy-name>` and `v1.0.0` with your registry path and version.
 
+## TANGLED
+
+Set `scm.kind: tangled`, `scm.owner` (handle or DID), and `scm.repository` in
+`values.yaml`. For Git pushes, authenticate with your SSH agent, or set one of
+`scm.sshkeyenv` (a variable holding a private key) and `scm.sshkeypath`.
+SSH host keys must be present in `known_hosts`; `scm.knot` selects the Git SSH
+host, while optional `scm.apiurl` selects the HTTPS Bobbin index for repository
+and branch/tag lookups. Neither setting replaces the bot's PDS credentials.
+
+To open pull requests, also set `scm.pds` (your bot's HTTPS personal data server)
+and `scm.username` (bot handle or DID), and export `TANGLED_APP_PASSWORD` as an
+app password for that account. The action uses the PDS and repository-scoped
+service authorization, not the SSH key. Leave the default separate working
+branch enabled for pull requests; a direct push to the target branch cannot
+create a review. Restrict pushes to the bot's working branches to the bot:
+their commit history is used to recover a missing review after a successful
+push, and Git author metadata alone does not establish who pushed it.
+
+Use `tangled/branch` and `tangled/tag` as sources to list repository refs from
+Bobbin. Both accept `owner`, `repository`, optional `apiurl`, and a
+`versionfilter` (default: latest). As conditions they test the source value,
+or an explicit `branch` or `tag` respectively. These resources do not write
+refs; unlike Git or forge branch/tag targets, they cannot create or delete
+branches or tags.
+
 ## AUTHENTICATION
 
 Authenticate with your OCI registry before publishing or pulling private bundles:
