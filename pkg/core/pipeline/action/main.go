@@ -17,12 +17,14 @@ import (
 	gitea "github.com/updatecli/updatecli/pkg/plugins/resources/gitea/pullrequest"
 	gitlab "github.com/updatecli/updatecli/pkg/plugins/resources/gitlab/mergerequest"
 	stash "github.com/updatecli/updatecli/pkg/plugins/resources/stash/pullrequest"
+	tangledpr "github.com/updatecli/updatecli/pkg/plugins/resources/tangled/pullrequest"
 	azuredevopsscm "github.com/updatecli/updatecli/pkg/plugins/scms/azuredevops"
 	bitbucketscm "github.com/updatecli/updatecli/pkg/plugins/scms/bitbucket"
 	giteascm "github.com/updatecli/updatecli/pkg/plugins/scms/gitea"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/github"
 	gitlabscm "github.com/updatecli/updatecli/pkg/plugins/scms/gitlab"
 	stashscm "github.com/updatecli/updatecli/pkg/plugins/scms/stash"
+	"github.com/updatecli/updatecli/pkg/plugins/scms/tangled"
 )
 
 const (
@@ -218,6 +220,17 @@ func (a *Action) generateActionHandler() error {
 
 		a.Handler = &g
 
+	case tangledpr.Kind:
+		g, ok := scmHandler.(*tangled.Tangled)
+		if !ok || a.Scm.Config.Kind != tangled.Kind {
+			return fmt.Errorf("scm of kind %q is not compatible with action of kind %q", a.Scm.Config.Kind, a.Config.Kind)
+		}
+		pr, err := tangledpr.New(a.Config.Spec, g)
+		if err != nil {
+			return err
+		}
+		a.Handler = pr
+
 	case giteaPullRequestIdentifier, giteaIdentifier:
 		if a.Scm.Config.Kind != giteaIdentifier {
 			return fmt.Errorf("scm of kind %q is not compatible with action of kind %q",
@@ -319,6 +332,7 @@ func GetActionMapping() map[string]interface{} {
 		azureDevopsPullRequestIdentifier: &azuredevops.Spec{},
 		githubPullRequestIdentifier:      &github.ActionSpec{},
 		giteaPullRequestIdentifier:       &gitea.Spec{},
+		tangledpr.Kind:                   &tangledpr.Spec{},
 		stashPullRequestIdentifier:       &stash.Spec{},
 		gitlabMergeRequestIdentifier:     &gitlab.Spec{},
 		bitbucketPullRequestIdentifier:   &bitbucket.Spec{},

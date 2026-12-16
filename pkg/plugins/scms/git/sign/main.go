@@ -36,6 +36,9 @@ func GetCommitSignKey(armoredKeyRing string, keyPassphrase string) (*openpgp.Ent
 	}
 
 	key := es[0]
+	if key.PrivateKey == nil {
+		return nil, fmt.Errorf("GPG key does not have a private key for signing")
+	}
 	err = key.PrivateKey.Decrypt([]byte(keyPassphrase))
 
 	if err != nil {
@@ -106,11 +109,6 @@ func ValidateGPGKey(armoredKeyRing, passphrase string) error {
 	entity, err := GetCommitSignKey(armoredKeyRing, passphrase)
 	if err != nil {
 		return fmt.Errorf("failed to load GPG key: %w", err)
-	}
-
-	// Check if the key can sign
-	if entity.PrivateKey == nil {
-		return fmt.Errorf("GPG key does not have a private key for signing")
 	}
 
 	if entity.PrivateKey.Encrypted {

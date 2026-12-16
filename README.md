@@ -14,7 +14,6 @@
 [![Last Commit](https://img.shields.io/github/last-commit/updatecli/updatecli)](https://github.com/updatecli/updatecli/commits/main)
 [![Mentioned in Awesome Go](https://awesome.re/mentioned-badge.svg)](https://github.com/avelino/awesome-go)
 
-
 _"Automatically open a PR on your Git repository when a file update is needed"_
 
 Updatecli is a universal declarative update policy engine. Designed to be used from everywhere, each Updatecli "run" detects if a file needs to be updated using a tailored update policy then apply changes.
@@ -59,16 +58,17 @@ Find the full list and documentation on [www.updatecli.io](https://www.updatecli
 
 ## Feature
 
-| SCM Platform | Supported | Capabilities | Plugin |
-|---|---|---|---|
-| GitHub | ✅ | Clone, branch, commit, push, Pull Requests, releases | `github` |
-| GitLab | ✅ | Clone, branch, commit, push, Merge Requests, releases | `gitlab` |
-| Gitea | ✅ | Clone, branch, commit, push, Pull Requests, releases | `gitea` |
-| Forgejo | ✅ | Compatible through Gitea API support | `gitea` |
-| Bitbucket Cloud | ✅ | Clone, branch, commit, push, Pull Requests | `bitbucket` |
-| Bitbucket Server / Stash | ✅ | Clone, branch, commit, push, Pull Requests | `stash` |
-| Azure DevOps | ✅ | Clone, branch, commit, push, Pull Requests | `azuredevops` |
-| Generic Git Repository | ✅ | Clone, branch, commit, push | `git` |
+| SCM Platform             | Supported | Capabilities                                                       | Plugin        |
+| ------------------------ | --------- | ------------------------------------------------------------------ | ------------- |
+| GitHub                   | ✅        | Clone, branch, commit, push, Pull Requests, releases               | `github`      |
+| GitLab                   | ✅        | Clone, branch, commit, push, Merge Requests, releases              | `gitlab`      |
+| Gitea                    | ✅        | Clone, branch, commit, push, Pull Requests, releases               | `gitea`       |
+| Forgejo                  | ✅        | Compatible through Gitea API support                               | `gitea`       |
+| Bitbucket Cloud          | ✅        | Clone, branch, commit, push, Pull Requests                         | `bitbucket`   |
+| Bitbucket Server / Stash | ✅        | Clone, branch, commit, push, Pull Requests                         | `stash`       |
+| Azure DevOps             | ✅        | Clone, branch, commit, push, Pull Requests                         | `azuredevops` |
+| Tangled                  | ✅        | SSH clone and push, commits, pull requests, branch and tag sources | `tangled`     |
+| Generic Git Repository   | ✅        | Clone, branch, commit, push                                        | `git`         |
 
 - **Declarative** — Define your update policy once in YAML; Updatecli handles detection and application.
 - **30+ integrations** — Docker, Helm, GitHub releases, npm, PyPI, Terraform, AWS AMIs, and more — out of the box.

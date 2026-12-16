@@ -27,6 +27,7 @@ func TestRun(t *testing.T) {
 	assert.FileExists(t, filepath.Join(testRootDir, "updatecli.d", "_scm.gitea.yaml"))
 	assert.FileExists(t, filepath.Join(testRootDir, "updatecli.d", "_scm.gitlab.yaml"))
 	assert.FileExists(t, filepath.Join(testRootDir, "updatecli.d", "_scm.stash.yaml"))
+	assert.FileExists(t, filepath.Join(testRootDir, "updatecli.d", "_scm.tangled.yaml"))
 	assert.FileExists(t, filepath.Join(testRootDir, "updatecli.d", "default.example.yaml"))
 
 	assert.FileExists(t, filepath.Join(testRootDir, "README.md"))

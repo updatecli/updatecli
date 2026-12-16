@@ -19,6 +19,7 @@ import (
 	"github.com/updatecli/updatecli/pkg/plugins/scms/gitlab"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/gitlabsearch"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/stash"
+	"github.com/updatecli/updatecli/pkg/plugins/scms/tangled"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/gitgeneric"
 )
 
@@ -165,6 +166,7 @@ func GetScmMapping() map[string]interface{} {
 		bitbucketIdentifier:         &bitbucket.Spec{},
 		gitIdentifier:               &git.Spec{},
 		giteaIdentifier:             &gitea.Spec{},
+		tangled.Kind:                &tangled.Spec{},
 		githubIdentifier:            &github.Spec{},
 		gitlabIdentifier:            &gitlab.Spec{},
 		stashIdentifier:             &stash.Spec{},

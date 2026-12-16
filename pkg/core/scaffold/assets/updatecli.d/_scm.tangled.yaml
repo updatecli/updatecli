@@ -1,0 +1,37 @@
+# {{ if and .scm.enabled (eq .scm.kind "tangled") }}
+scms:
+  default:
+    kind: tangled
+    spec:
+      owner: '{{ .scm.owner }}'
+      repository: '{{ .scm.repository }}'
+      # {{ if .scm.branch }}
+      branch: '{{ .scm.branch }}'
+      # {{ end }}
+      # {{ if .scm.knot }}
+      knot: '{{ .scm.knot }}'
+      # {{ end }}
+      # {{ if .scm.sshkeypath }}
+      sshkeypath: '{{ .scm.sshkeypath }}'
+      # {{ end }}
+      # {{ if .scm.sshkeyenv }}
+      sshkey: {{ requiredEnv .scm.sshkeyenv | quote }}
+      # {{ end }}
+      # {{ if .scm.user }}
+      user: '{{ .scm.user }}'
+      # {{ end }}
+      # {{ if .scm.email }}
+      email: '{{ .scm.email }}'
+      # {{ end }}
+
+# {{ if .scm.pds }}
+actions:
+  default:
+    kind: tangled/pullrequest
+    scmid: default
+    spec:
+      pds: '{{ .scm.pds }}'
+      username: '{{ .scm.username }}'
+      password: '{{ requiredEnv "TANGLED_APP_PASSWORD" }}'
+# {{ end }}
+# {{ end }}

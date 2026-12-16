@@ -7,7 +7,7 @@ scm:
   # When disabled, Updatecli will not open PRs or push changes.
   enabled: true
 
-  # SCM provider kind (supported: github, gitlab, gitea, bitbucket, stash).
+  # SCM provider kind (supported: github, gitlab, gitea, bitbucket, stash, tangled).
   # Use lowercase values.
   kind: github
 
@@ -28,6 +28,14 @@ scm:
   # email: updatecli-bot@example.com
   # branch: main
   
+  # Tangled defaults to the SSH agent. Choose at most one key setting below.
+  # sshkeyenv names a variable containing a raw or base64-encoded private key.
+  # For pull requests, set username and pds and export TANGLED_APP_PASSWORD.
+  # sshkeyenv: UPDATECLI_SSH_KEY
+  # sshkeypath: /path/to/id_ed25519
+  # knot: tangled.org
+  # pds: https://pds.example.org
+
   limit: 3
 
 # Example: to disable SCM during local dry-runs, set `scm.enabled: false`.

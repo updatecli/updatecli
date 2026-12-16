@@ -44,6 +44,7 @@ import (
 	stashBranch "github.com/updatecli/updatecli/pkg/plugins/resources/stash/branch"
 	stashTag "github.com/updatecli/updatecli/pkg/plugins/resources/stash/tag"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/systemd"
+	tangled "github.com/updatecli/updatecli/pkg/plugins/resources/tangled/refs"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/temurin"
 	terraformLock "github.com/updatecli/updatecli/pkg/plugins/resources/terraform/lock"
 	terraformProvider "github.com/updatecli/updatecli/pkg/plugins/resources/terraform/provider"
@@ -256,6 +257,9 @@ func New(rs ResourceConfig) (resource Resource, err error) {
 
 		return hcl.New(rs.Spec)
 
+	case tangled.Branch, tangled.Tag:
+		return tangled.New(kind, rs.Spec)
+
 	case "temurin":
 
 		return temurin.New(rs.Spec)
@@ -354,6 +358,8 @@ func GetResourceMapping() map[string]interface{} {
 		"stash/branch":       &stashBranch.Spec{},
 		"stash/tag":          &stashTag.Spec{},
 		"systemd":            &systemd.Spec{},
+		tangled.Branch:       &tangled.Spec{},
+		tangled.Tag:          &tangled.Spec{},
 		"temurin":            &temurin.Spec{},
 		"terraform/file":     &hcl.Spec{},
 		"terraform/lock":     &terraformLock.Spec{},
