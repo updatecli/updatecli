@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -140,4 +141,65 @@ func TestCanReconcileAction(t *testing.T) {
 	assert.False(t, p.canReconcileAction(success, []string{"other"}, nil))
 	assert.False(t, p.canReconcileAction(nil, []string{"rename"}, nil))
 	assert.False(t, p.canReconcileAction(success, nil, []string{"other"}))
+}
+
+func TestRecoveryKeyDistinguishesActions(t *testing.T) {
+	first := recoveryKey("scm", "pipeline", "bot-one")
+	assert.Equal(t, first, recoveryKey("scm", "pipeline", "bot-one"))
+	assert.NotEqual(t, first, recoveryKey("scm", "pipeline", "bot-two"))
+}
+
+type mockRecoveryHandler struct {
+	mockActionHandler
+	checkErr     error
+	reconcileErr error
+	checks       int
+	reconciles   int
+}
+
+func (m *mockRecoveryHandler) CheckActionExist(context.Context, *reports.Action) error {
+	m.checks++
+	return m.checkErr
+}
+
+func (m *mockRecoveryHandler) ReconcileAction(context.Context, *reports.Action) (bool, error) {
+	m.reconciles++
+	return false, m.reconcileErr
+}
+
+type mockPublishedChangesSCM struct {
+	mockBranchScm
+	head string
+}
+
+func (m *mockPublishedChangesSCM) PublishedChanges() (string, string, []string, error) {
+	return "base", m.head, nil, nil
+}
+
+func TestReconcileNoChangeAction(t *testing.T) {
+	lookupErr := errors.New("lookup unavailable")
+	for _, tt := range []struct {
+		name       string
+		head       string
+		wantErr    error
+		wantChecks int
+		wantRetry  int
+	}{
+		{name: "read-only lookup failure does not fail apply", wantChecks: 1},
+		{name: "pending publication failure fails apply", head: "commit", wantErr: lookupErr, wantRetry: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			handler := &mockRecoveryHandler{checkErr: lookupErr, reconcileErr: lookupErr}
+			sc := &mockPublishedChangesSCM{head: tt.head}
+			a := action.Action{Handler: handler, Scm: &scm.Scm{Handler: sc}}
+			_, err := reconcileNoChangeAction(context.Background(), &a, handler)
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tt.wantErr)
+			}
+			assert.Equal(t, tt.wantChecks, handler.checks)
+			assert.Equal(t, tt.wantRetry, handler.reconciles)
+		})
+	}
 }

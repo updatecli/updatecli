@@ -24,6 +24,33 @@ type actionReconciler interface {
 	ReconcileAction(context.Context, *reports.Action) (published bool, err error)
 }
 
+// recoveryKey identifies an action within a pipeline, including its SCM.
+func recoveryKey(scmID, pipelineID, actionID string) string {
+	return fmt.Sprintf("%q|%q|%q", scmID, pipelineID, actionID)
+}
+
+// reconcileNoChangeAction treats a read-only lookup as advisory while preserving
+// errors when a previously pushed change still needs publication.
+func reconcileNoChangeAction(ctx context.Context, a *action.Action, reconciler actionReconciler) (bool, error) {
+	if a.Scm != nil {
+		if scm, ok := a.Scm.Handler.(interface {
+			PublishedChanges() (base, head string, titles []string, err error)
+		}); ok {
+			_, head, _, err := scm.PublishedChanges()
+			if err != nil {
+				return false, err
+			}
+			if head == "" {
+				if err := a.Handler.CheckActionExist(ctx, &a.Report); err != nil {
+					log.Warningf("Action lookup failed: %s", err)
+				}
+				return false, nil
+			}
+		}
+	}
+	return reconciler.ReconcileAction(ctx, &a.Report)
+}
+
 // RunActions runs all actions defined in the configuration.
 func (p *Pipeline) RunActions(ctx context.Context) error {
 
@@ -93,7 +120,7 @@ func (p *Pipeline) RunActions(ctx context.Context) error {
 		}
 
 		// alreadyCheckedAction is used to avoid checking the same action multiple times
-		alreadyCheckedAction := p.Report.Targets[relatedTargets[0]].Scm.ID + p.ID
+		alreadyCheckedAction := recoveryKey(p.Report.Targets[relatedTargets[0]].Scm.ID, p.ID, id)
 
 		if _, ok := p.SCMs[action.Config.ScmID]; !ok {
 			return fmt.Errorf("scm id %q couldn't be found", action.Config.ScmID)
@@ -141,7 +168,7 @@ func (p *Pipeline) RunActions(ctx context.Context) error {
 				action.Report.ID = p.actionReportID()
 				action.Report.Title = action.Title
 				action.Report.PipelineTitle = p.Name
-				action.Published, err = reconciler.ReconcileAction(ctx, &action.Report)
+				action.Published, err = reconcileNoChangeAction(ctx, &action, reconciler)
 				if err != nil {
 					return err
 				}
