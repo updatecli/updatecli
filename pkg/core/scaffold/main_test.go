@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/updatecli/updatecli/pkg/core/config"
+	"go.yaml.in/yaml/v4"
 )
 
 func TestRun(t *testing.T) {
@@ -38,4 +40,39 @@ func TestRun(t *testing.T) {
 
 	// Cleanup after test
 	os.RemoveAll(testRootDir)
+}
+
+func TestTangledScaffoldEscapesScalarValues(t *testing.T) {
+	t.Setenv("TANGLED_APP_PASSWORD", "pass'word: #hash")
+	t.Setenv("TANGLED_SSH_KEY", "key'line")
+	fields := map[string]string{
+		"owner": "O'Brien", "repository": "repo: #one", "branch": "branch'one",
+		"knot": "knot: #one", "sshkeypath": "path'one", "user": "O'Brien",
+		"email": "mail'one@example.com", "pds": "https://pds.example/#one",
+		"username": "user'one",
+	}
+	values := map[string]interface{}{"enabled": true, "kind": "tangled", "sshkeyenv": "TANGLED_SSH_KEY"}
+	for key, value := range fields {
+		values[key] = value
+	}
+	tmpl := config.Template{Values: map[string]interface{}{"scm": values}}
+	rendered, err := tmpl.NewStringTemplate([]byte(assetScmTangledPartialConfig))
+	require.NoError(t, err)
+	var manifest struct {
+		SCMs map[string]struct {
+			Spec map[string]string `yaml:"spec"`
+		} `yaml:"scms"`
+		Actions map[string]struct {
+			Spec map[string]string `yaml:"spec"`
+		} `yaml:"actions"`
+	}
+	require.NoError(t, yaml.Unmarshal(rendered, &manifest))
+	for _, key := range []string{"owner", "repository", "branch", "knot", "sshkeypath", "user", "email"} {
+		assert.Equal(t, fields[key], manifest.SCMs["default"].Spec[key], key)
+	}
+	assert.Equal(t, "key'line", manifest.SCMs["default"].Spec["sshkey"])
+	for _, key := range []string{"pds", "username"} {
+		assert.Equal(t, fields[key], manifest.Actions["default"].Spec[key], key)
+	}
+	assert.Equal(t, "pass'word: #hash", manifest.Actions["default"].Spec["password"])
 }
