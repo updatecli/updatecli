@@ -36,6 +36,9 @@ type Spec struct {
 	// "branch" is the target branch. Defaults to main.
 	Branch string `yaml:",omitempty"`
 	// "workingbranch" creates a separate branch per pipeline. Defaults to true.
+	// Restrict pushes to these branches to the automation account. Recovery
+	// uses their commit history to publish missing reviews under the action's
+	// identity; a Git author name and email do not prove who pushed a commit.
 	WorkingBranch          *bool   `yaml:",omitempty"`
 	WorkingBranchPrefix    *string `yaml:",omitempty"`
 	WorkingBranchSeparator *string `yaml:",omitempty"`

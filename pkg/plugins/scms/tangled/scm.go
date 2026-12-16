@@ -554,9 +554,22 @@ func (g *Tangled) PublishedChanges() (base, head string, titles []string, err er
 	if local.Hash() != remote.Hash || remote.TreeHash == target.TreeHash {
 		return "", "", nil, nil
 	}
-	for c := remote; c.Hash != target.Hash; {
+	bases, err := target.MergeBase(remote)
+	if err != nil {
+		return "", "", nil, err
+	}
+	if len(bases) == 0 || bases[0].TreeHash == remote.TreeHash {
+		return "", "", nil, nil
+	}
+	mergeBase := bases[0]
+	for c := remote; c.Hash != mergeBase.Hash; {
 		if c.NumParents() != 1 || c.Author.Email != g.Spec.Email || c.Author.Name != g.Spec.User {
 			return "", "", nil, nil
+		}
+		if g.Spec.GPG.SigningKey != "" {
+			if _, err := c.Verify(g.Spec.GPG.SigningKey); err != nil {
+				return "", "", nil, fmt.Errorf("verify Tangled recovery commit %s: %w", c.Hash, err)
+			}
 		}
 		title, _, _ := strings.Cut(c.Message, "\n")
 		titles = append(titles, title)
@@ -566,5 +579,5 @@ func (g *Tangled) PublishedChanges() (base, head string, titles []string, err er
 		}
 	}
 	slices.Reverse(titles)
-	return target.Hash.String(), remote.Hash.String(), titles, nil
+	return mergeBase.Hash.String(), remote.Hash.String(), titles, nil
 }

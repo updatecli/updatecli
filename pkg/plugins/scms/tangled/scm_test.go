@@ -126,7 +126,8 @@ func serveSSH(t *testing.T, remote *git.Repository) (host, keyPath string) {
 func TestSSH(t *testing.T) {
 	for _, format := range []config.ObjectFormat{config.SHA1, config.SHA256} {
 		t.Run(string(format), func(t *testing.T) {
-			remote, err := git.PlainInit(t.TempDir(), false, git.WithObjectFormat(format))
+			remoteDir := t.TempDir()
+			remote, err := git.PlainInit(remoteDir, false, git.WithObjectFormat(format))
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = remote.Close() })
 			w, err := commitWorktree(*remote)
@@ -204,6 +205,25 @@ func TestSSH(t *testing.T) {
 			_, _, titles, err = other.PublishedChanges()
 			require.NoError(t, err)
 			require.Empty(t, titles)
+
+			// An unrelated upstream update must not hide a published review.
+			require.NoError(t, os.WriteFile(filepath.Join(remoteDir, "upstream"), []byte("new"), 0600))
+			_, err = w.Add("upstream")
+			require.NoError(t, err)
+			advanced, err := w.Commit("upstream", &git.CommitOptions{Author: &object.Signature{Name: "Alice", Email: "a@example.com", When: time.Now()}})
+			require.NoError(t, err)
+			require.NoError(t, remote.Storer.SetReference(plumbing.NewHashReference(plumbing.Main, advanced)))
+			_, err = g.Clone()
+			require.NoError(t, err)
+			publishedBase, publishedHead, titles, err = g.PublishedChanges()
+			require.NoError(t, err)
+			require.Equal(t, base, publishedBase)
+			require.Equal(t, head, publishedHead)
+			require.Equal(t, []string{"chore: update version"}, titles)
+			require.NoError(t, w.Reset(&git.ResetOptions{Mode: git.HardReset, Commit: seed}))
+			require.NoError(t, remote.Storer.SetReference(plumbing.NewHashReference(plumbing.Main, seed)))
+			_, err = g.Clone()
+			require.NoError(t, err)
 
 			// A shell target in diff mode can leave tracked files modified.
 			require.NoError(t, os.WriteFile(name, []byte("rendered"), 0644))
