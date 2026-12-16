@@ -107,7 +107,11 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 	}
 
 	foundFiles, err := searchPackageJsonFiles(searchFromDir)
+	if err != nil {
+		return nil, err
+	}
 
+	tmpl, err := template.New("manifest").Parse(age.ManifestTemplate + vulnerability.ManifestTemplate + manifestTemplate)
 	if err != nil {
 		return nil, err
 	}
@@ -240,12 +244,6 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 				}
 				if lockSupport.pnpm {
 					params.TargetPnpmCommand = getTargetCommand("pnpm", dependencyName, exact)
-				}
-
-				tmpl, err := template.New("manifest").Parse(age.ManifestTemplate + vulnerability.ManifestTemplate + manifestTemplate)
-				if err != nil {
-					log.Debugln(err)
-					continue
 				}
 
 				manifest := bytes.Buffer{}
