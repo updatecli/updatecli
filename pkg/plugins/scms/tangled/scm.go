@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/config"
 	"github.com/go-git/go-git/v6/plumbing"
@@ -246,11 +247,32 @@ func (g *Tangled) Commit(ctx context.Context, message string) error {
 	}
 	opts := &git.CommitOptions{Author: &object.Signature{Name: g.Spec.User, Email: g.Spec.Email, When: time.Now()}}
 	if g.Spec.GPG.SigningKey != "" {
+		// The shared loader assumes an armored ring always contains a key.
+		entities, err := openpgp.ReadArmoredKeyRing(strings.NewReader(g.Spec.GPG.SigningKey))
+		if err != nil {
+			return fmt.Errorf("load Tangled commit signing key: %w", err)
+		}
+		if len(entities) == 0 {
+			return fmt.Errorf("load Tangled commit signing key: GPG key ring contains no keys")
+		}
 		key, err := sign.GetCommitSignKey(g.Spec.GPG.SigningKey, g.Spec.GPG.Passphrase)
 		if err != nil {
 			return fmt.Errorf("load Tangled commit signing key: %w", err)
 		}
+		if err := key.DecryptPrivateKeys([]byte(g.Spec.GPG.Passphrase)); err != nil {
+			return fmt.Errorf("unlock Tangled commit signing key: %w", err)
+		}
 		opts.Signer = gpgSigner{key}
+	} else {
+		// go-git ignores errors reading global config and can otherwise commit
+		// unsigned despite a local commit.gpgSign=true requirement.
+		cfg, err := r.Config()
+		if err != nil {
+			return err
+		}
+		if cfg.Commit.GpgSign == config.OptBoolTrue {
+			return fmt.Errorf("%w for Tangled checkout %q with commit.gpgSign enabled. Configure spec.gpg.signingkey with an armored GPG private key", git.ErrNoObjectSigner, g.GetDirectory())
+		}
 	}
 	if g.Spec.CommitMessage.IsSquash() {
 		base, _, err := g.patchRange(r)
@@ -434,13 +456,45 @@ func (g *Tangled) emptyBranch(r *git.Repository) (*plumbing.Reference, error) {
 	return local, nil
 }
 
+func (g *Tangled) liveEmptyBranch(r *git.Repository) (*plumbing.Reference, error) {
+	local, err := g.emptyBranch(r)
+	if err != nil || local == nil {
+		return nil, err
+	}
+	opts, err := g.sshOptions()
+	if err != nil {
+		return nil, err
+	}
+	origin, err := r.Remote(git.DefaultRemoteName)
+	if err != nil {
+		return nil, err
+	}
+	refs, err := origin.List(&git.ListOptions{ClientOptions: opts})
+	if err != nil {
+		return nil, err
+	}
+	var working, target plumbing.Hash
+	for _, ref := range refs {
+		switch ref.Name() {
+		case plumbing.NewBranchReferenceName(g.working):
+			working = ref.Hash()
+		case plumbing.NewBranchReferenceName(g.Spec.Branch):
+			target = ref.Hash()
+		}
+	}
+	if working != local.Hash() || target != local.Hash() {
+		return nil, nil
+	}
+	return local, nil
+}
+
 func (g *Tangled) WorkingBranchEmpty() (bool, error) {
 	r, err := g.open()
 	if err != nil {
 		return false, err
 	}
 	defer r.Close()
-	ref, err := g.emptyBranch(r)
+	ref, err := g.liveEmptyBranch(r)
 	return ref != nil, err
 }
 
@@ -450,7 +504,7 @@ func (g *Tangled) CleanWorkingBranch() (bool, error) {
 		return false, err
 	}
 	defer r.Close()
-	local, err := g.emptyBranch(r)
+	local, err := g.liveEmptyBranch(r)
 	if err != nil || local == nil {
 		return false, err
 	}
@@ -465,7 +519,7 @@ func (g *Tangled) CleanWorkingBranch() (bool, error) {
 	err = r.Push(&git.PushOptions{
 		ClientOptions:     opts,
 		RefSpecs:          []config.RefSpec{config.RefSpec(":" + remote.Name())},
-		RequireRemoteRefs: []config.RefSpec{config.RefSpec(local.Name() + ":" + remote.Name())},
+		RequireRemoteRefs: []config.RefSpec{config.RefSpec(local.Hash().String() + ":" + remote.Name().String())},
 	})
 	return err == nil, err
 }

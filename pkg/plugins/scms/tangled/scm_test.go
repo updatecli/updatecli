@@ -48,6 +48,20 @@ func TestNew(t *testing.T) {
 	}
 }
 
+func TestDefaultDirectoryDistinguishesSSHOrigins(t *testing.T) {
+	makeSCM := func(knot string) *Tangled {
+		t.Helper()
+		g, err := New(map[string]any{"owner": "alice.tngl.sh", "repository": "project", "knot": knot}, "test")
+		require.NoError(t, err)
+		return g
+	}
+	a := makeSCM("knot.example:2222")
+	b := makeSCM("knot.example_2222")
+	require.NotEqual(t, a.GetURL(), b.GetURL())
+	require.NotEqual(t, a.GetDirectory(), b.GetDirectory())
+	require.Equal(t, a.GetDirectory(), makeSCM("knot.example:2222").GetDirectory())
+}
+
 func TestInvalidSSHKey(t *testing.T) {
 	for _, value := range []string{"invalid-base64", base64.StdEncoding.EncodeToString([]byte("invalid key")), "-----BEGIN OPENSSH PRIVATE KEY-----\nmalformed"} {
 		g, err := New(map[string]any{"owner": "alice.tngl.sh", "repository": "project", "sshkey": value}, "test")
@@ -231,6 +245,24 @@ func TestSSH(t *testing.T) {
 			reset, err = g.Push()
 			require.NoError(t, err)
 			require.True(t, reset)
+			// Fresh remote commits must keep the review open even when local refs
+			// still match their last fetched snapshot.
+			localEmpty, err := remote.Reference(ref.Name(), true)
+			require.NoError(t, err)
+			require.NoError(t, remote.Storer.SetReference(ref))
+			empty, err = g.WorkingBranchEmpty()
+			require.NoError(t, err)
+			require.False(t, empty)
+			require.NoError(t, remote.Storer.SetReference(localEmpty))
+			// Advance only the target while the working branch stays empty.
+			require.NoError(t, remote.Storer.SetReference(plumbing.NewHashReference(plumbing.Main, seed)))
+			empty, err = g.WorkingBranchEmpty()
+			require.NoError(t, err)
+			require.False(t, empty)
+			cleaned, err = g.CleanWorkingBranch()
+			require.NoError(t, err)
+			require.False(t, cleaned)
+			require.NoError(t, remote.Storer.SetReference(plumbing.NewHashReference(plumbing.Main, next)))
 			cleaned, err = g.CleanWorkingBranch()
 			require.NoError(t, err)
 			require.True(t, cleaned)

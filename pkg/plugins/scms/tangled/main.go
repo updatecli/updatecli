@@ -3,6 +3,7 @@ package tangled
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -92,7 +93,8 @@ func New(raw any, pipelineID string) (*Tangled, error) {
 	s.Email = cmp.Or(s.Email, gitgeneric.DefaultGitCommitEmailAddress)
 	temporary := s.Directory == ""
 	if temporary {
-		s.Directory = filepath.Join(tmp.Directory, Kind, strings.ReplaceAll(s.Knot, ":", "_"), strings.ReplaceAll(s.Owner, ":", "_"), s.Repository)
+		origin := sha256.Sum256([]byte((&Tangled{Spec: s}).GetURL()))
+		s.Directory = filepath.Join(tmp.Directory, Kind, fmt.Sprintf("%x", origin[:16]))
 	}
 	g := &Tangled{Spec: s, working: s.Branch, temporary: temporary}
 	if pipelineID != "" && (s.WorkingBranch == nil || *s.WorkingBranch) {

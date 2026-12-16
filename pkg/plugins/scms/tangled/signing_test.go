@@ -91,3 +91,69 @@ func TestCommitSigning(t *testing.T) {
 	g.Spec.GPG.SigningKey = buf.String()
 	require.ErrorContains(t, g.Commit(t.Context(), "invalid key"), "does not have a private key")
 }
+
+func TestCommitRejectsEmptyGPGKeyRing(t *testing.T) {
+	dir := t.TempDir()
+	g, err := New(map[string]any{"owner": "alice.tngl.sh", "repository": "project", "directory": dir,
+		"gpg": map[string]any{"signingkey": "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n-----END PGP PRIVATE KEY BLOCK-----\n"}}, "test")
+	require.NoError(t, err)
+	r, err := git.PlainInit(dir, false)
+	require.NoError(t, err)
+	defer r.Close()
+	_, err = r.CreateRemote(&config.RemoteConfig{Name: "origin", URLs: []string{g.GetURL()}})
+	require.NoError(t, err)
+	require.NotPanics(t, func() { err = g.Commit(t.Context(), "invalid") })
+	require.ErrorContains(t, err, "signing key")
+}
+
+func TestCommitRespectsLocalSigningWhenGlobalConfigFails(t *testing.T) {
+	dir := t.TempDir()
+	g, err := New(map[string]any{"owner": "alice.tngl.sh", "repository": "project", "directory": dir}, "test")
+	require.NoError(t, err)
+	r, err := git.PlainInit(dir, false)
+	require.NoError(t, err)
+	defer r.Close()
+	_, err = r.CreateRemote(&config.RemoteConfig{Name: "origin", URLs: []string{g.GetURL()}})
+	require.NoError(t, err)
+	cfg, err := r.Config()
+	require.NoError(t, err)
+	cfg.Commit.GpgSign = config.OptBoolTrue
+	require.NoError(t, r.SetConfig(cfg))
+	t.Setenv("GIT_CONFIG_GLOBAL", t.TempDir())
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "version"), []byte("v1"), 0600))
+	require.NoError(t, g.Add([]string{"version"}))
+	err = g.Commit(t.Context(), "unsigned")
+	require.ErrorIs(t, err, git.ErrNoObjectSigner)
+	_, err = r.Head()
+	require.Error(t, err, "a failed signing policy must not advance HEAD")
+}
+
+func TestEncryptedSigningSubkey(t *testing.T) {
+	key, err := openpgp.NewEntity("Updatecli", "", "bot@example.com", nil)
+	require.NoError(t, err)
+	require.NoError(t, key.AddSigningSubkey(nil))
+	require.NoError(t, key.EncryptPrivateKeys([]byte("secret"), nil))
+	var buf strings.Builder
+	writer, err := armor.Encode(&buf, openpgp.PrivateKeyType, nil)
+	require.NoError(t, err)
+	require.NoError(t, key.SerializePrivateWithoutSigning(writer, nil))
+	require.NoError(t, writer.Close())
+	dir := t.TempDir()
+	g, err := New(map[string]any{"owner": "alice.tngl.sh", "repository": "project", "directory": dir,
+		"gpg": map[string]any{"signingkey": buf.String(), "passphrase": "secret"}}, "test")
+	require.NoError(t, err)
+	r, err := git.PlainInit(dir, false)
+	require.NoError(t, err)
+	defer r.Close()
+	_, err = r.CreateRemote(&config.RemoteConfig{Name: "origin", URLs: []string{g.GetURL()}})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "version"), []byte("v1"), 0600))
+	require.NoError(t, g.Add([]string{"version"}))
+	require.NoError(t, g.Commit(t.Context(), "signed"))
+	head, err := r.Head()
+	require.NoError(t, err)
+	commit, err := r.CommitObject(head.Hash())
+	require.NoError(t, err)
+	_, err = commit.Verify(buf.String())
+	require.NoError(t, err)
+}
