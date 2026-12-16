@@ -187,8 +187,6 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 					dependencyName,
 					dependencyVersion)
 
-				exact := isExactVersion(dependencyVersion)
-
 				params := manifestTemplateParams{
 					ManifestName:    fmt.Sprintf("Bump %q package version", dependencyName),
 					SourceID:        npmIdentifier,
@@ -202,14 +200,8 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 					// Therefor we must escape it for Dasel query to work
 					TargetKey:                fmt.Sprintf("%s.%s", dependencyType, strings.ReplaceAll(dependencyName, ".", `\.`)),
 					TargetPackageJsonEnabled: !lockSupport.yarn && !lockSupport.pnpm && !lockSupport.npm,
-					TargetYarnCleanupEnabled: lockSupport.yarn,
-					TargetPnpmCleanupEnabled: lockSupport.pnpm,
-					TargetNPMCleanupEnabled:  lockSupport.npm,
 					TargetWorkdir:            filepath.Dir(relativeFoundFile),
 					TargetLockFilePrefix:     lockFilePrefix,
-					TargetNPMCommand:         getTargetCommand(npmIdentifier, dependencyName, exact),
-					TargetYarnCommand:        getTargetCommand("yarn", dependencyName, exact),
-					TargetPnpmCommand:        getTargetCommand("pnpm", dependencyName, exact),
 					File:                     relativeFoundFile,
 					ScmID:                    n.scmID,
 				}
@@ -243,6 +235,17 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 					params.SourceRegistryToken = n.registryToken
 					params.SourceAllowDeprecatedVersion = n.spec.AllowDeprecatedVersion
 					params.SourceAge = n.ageFilter.Spec
+				}
+
+				exact := isExactVersion(dependencyVersion)
+				if lockSupport.npm {
+					params.TargetNPMCommand = getTargetCommand(npmIdentifier, dependencyName, exact)
+				}
+				if lockSupport.yarn {
+					params.TargetYarnCommand = getTargetCommand("yarn", dependencyName, exact)
+				}
+				if lockSupport.pnpm {
+					params.TargetPnpmCommand = getTargetCommand("pnpm", dependencyName, exact)
 				}
 
 				tmpl, err := template.New("manifest").Parse(age.ManifestTemplate + vulnerability.ManifestTemplate + manifestTemplate)

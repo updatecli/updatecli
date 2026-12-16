@@ -64,7 +64,7 @@ targets:
       key: '{{ .TargetKey }}'
     sourceid: '{{ .SourceID }}'
 {{ end }}
-{{- if .TargetNPMCleanupEnabled }}
+{{- if .TargetNPMCommand }}
   package-lock.json:
     name: '{{ .TargetName }}'
 {{- if .TargetPackageJsonEnabled }}
@@ -93,7 +93,7 @@ targets:
         {{ end }}
       workdir: '{{ .TargetWorkdir }}'
 {{ end }}
-{{- if .TargetYarnCleanupEnabled }}
+{{- if .TargetYarnCommand }}
   yarn.lock:
     name: '{{ .TargetName }}'
 {{- if .TargetPackageJsonEnabled }}
@@ -122,7 +122,7 @@ targets:
         {{ end }}
       workdir: '{{ .TargetWorkdir }}'
 {{ end }}
-{{- if .TargetPnpmCleanupEnabled }}
+{{- if .TargetPnpmCommand }}
   pnpm-lock.yaml:
     name: '{{ .TargetName }}'
 {{- if .TargetPackageJsonEnabled }}
@@ -176,9 +176,6 @@ type manifestTemplateParams struct {
 	TargetName               string
 	TargetKey                string
 	TargetPackageJsonEnabled bool
-	TargetYarnCleanupEnabled bool
-	TargetPnpmCleanupEnabled bool
-	TargetNPMCleanupEnabled  bool
 	TargetWorkdir            string
 	// TargetLockFilePrefix is the path from TargetWorkdir to the lock file directory, such as "../../" for a workspace project.
 	TargetLockFilePrefix string
