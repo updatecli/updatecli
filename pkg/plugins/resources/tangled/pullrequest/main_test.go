@@ -19,8 +19,18 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/updatecli/updatecli/pkg/core/reports"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/tangled"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/action"
 	api "tangled.org/core/api/org_tangled"
 )
+
+func TestIntroduction(t *testing.T) {
+	report := reports.Action{PipelineTitle: "Update", ID: "pipeline"}.ToActionsMarkdownString()
+	body, err := action.GeneratePullRequestBodyMarkdown("Reviewer notes\n\nAnother paragraph", report)
+	require.NoError(t, err)
+	require.Equal(t, "Reviewer notes\n\nAnother paragraph", introduction(body))
+	require.Empty(t, introduction(report))
+	require.Empty(t, introduction("unstructured review text"))
+}
 
 func TestPullRequest(t *testing.T) {
 	const did = "did:plc:project"
@@ -28,7 +38,7 @@ func TestPullRequest(t *testing.T) {
 	var ticket *api.TrackTicket
 	var patch *api.ReviewSubmitPatch_Patch
 	var writes []string
-	var failPatch bool
+	var failPatch, failRollback bool
 
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		method := strings.TrimPrefix(r.URL.Path, "/xrpc/")
@@ -55,6 +65,10 @@ func TestPullRequest(t *testing.T) {
 			assert.Empty(t, auth)
 			assert.Equal(t, uri, r.URL.Query().Get("ticket"))
 			assert.Equal(t, "desc", r.URL.Query().Get("order"))
+			if patch == nil {
+				fmt.Fprint(w, `{"items":[]}`)
+				return
+			}
 			fmt.Fprintf(w, `{"items":[{"value":{"$type":"org.tangled.review.patch","base":{"oid":%q},"head":{"oid":%q},"source":{"repo":%q,"branch":%q}}}]}`, patch.Base.Oid, patch.Head.Oid, did, *patch.SourceBranch)
 		case "com.atproto.server.createSession":
 			assert.Empty(t, auth)
@@ -96,6 +110,10 @@ func TestPullRequest(t *testing.T) {
 				assert.Equal(t, "updatecli_main_test", *patch.SourceBranch)
 				fmt.Fprint(w, `{}`)
 			case "com.atproto.repo.deleteRecord":
+				if failRollback {
+					http.Error(w, `{"error":"Rejected"}`, 400)
+					return
+				}
 				assert.Equal(t, "abc", body.Rkey)
 				assert.Equal(t, "current", body.SwapRecord)
 				ticket = nil
@@ -147,18 +165,18 @@ func TestPullRequest(t *testing.T) {
 	require.NoError(t, err)
 	a.client.HTTP.Transport = srv.Client().Transport
 	out := reports.Action{Title: "Update"}
-	failPatch = true
-	require.ErrorContains(t, a.CreateAction(t.Context(), &out, false), "submit Tangled patch")
-	require.Nil(t, ticket)
+	failPatch, failRollback = true, true
+	require.ErrorContains(t, a.CreateAction(t.Context(), &out, false), "remove empty ticket")
+	require.NotNil(t, ticket)
+	require.Contains(t, ticket.Body.MarkupMarkdown.Text, sourceMarker(did, a.source))
 	require.Equal(t, []string{"com.atproto.repo.createRecord", "org.tangled.review.submitPatch", "com.atproto.repo.deleteRecord"}, writes)
-	failPatch = false
+	failPatch, failRollback = false, false
 	writes = nil
 	// No target changes on retry. The already pushed version still needs a PR.
 	published, err := a.ReconcileAction(t.Context(), &out)
 	require.NoError(t, err)
 	require.True(t, published)
-	require.Equal(t, []string{"com.atproto.repo.createRecord", "org.tangled.review.submitPatch"}, writes)
-	require.Contains(t, out.Targets[0].Description, "new version")
+	require.Equal(t, []string{"org.tangled.review.submitPatch"}, writes)
 	require.Equal(t, "https://tangled.org/did:plc:owner/project/pulls/abc", out.Link)
 	require.Equal(t, base.String(), patch.Base.Oid)
 	require.Equal(t, head.String(), patch.Head.Oid)
@@ -167,7 +185,7 @@ func TestPullRequest(t *testing.T) {
 	require.NoError(t, a.CheckActionExist(t.Context(), &found))
 	require.Equal(t, out.Link, found.Link)
 	require.Equal(t, out.Title, found.Title)
-	require.Equal(t, "report", found.Description)
+	require.Equal(t, "report\n"+sourceMarker(did, a.source), found.Description)
 	writes = nil
 	require.NoError(t, a.CreateAction(t.Context(), &out, false))
 	require.NoError(t, a.CleanAction(t.Context(), &out))
@@ -181,6 +199,18 @@ func TestPullRequest(t *testing.T) {
 	require.NoError(t, a.CreateAction(t.Context(), &out, false))
 	require.Equal(t, []string{"com.atproto.repo.putRecord", "org.tangled.review.submitPatch"}, writes)
 	require.Equal(t, head.String(), patch.Head.Oid)
+	// Updating generated content retains reviewer prose before the report.
+	a.spec.Body = ""
+	generated, err := action.GeneratePullRequestBodyMarkdown("Reviewer notes", reports.Action{PipelineTitle: "Update", ID: "pipeline"}.ToActionsMarkdownString())
+	require.NoError(t, err)
+	ticket.Body.MarkupMarkdown.Text = generated + "\n" + sourceMarker(did, a.source)
+	writes = nil
+	require.NoError(t, a.CreateAction(t.Context(), &reports.Action{PipelineTitle: "Updated", ID: "pipeline"}, false))
+	require.Equal(t, []string{"com.atproto.repo.putRecord"}, writes)
+	require.Contains(t, ticket.Body.MarkupMarkdown.Text, "Reviewer notes")
+	require.Contains(t, ticket.Body.MarkupMarkdown.Text, "# Updated\n\nPipeline ID:")
+	require.Contains(t, ticket.Body.MarkupMarkdown.Text, sourceMarker(did, a.source))
+	a.spec.Body = "report"
 	// Recover a failed patch submission without rewriting the existing ticket.
 	writes = nil
 	head = push("third update")
@@ -200,7 +230,12 @@ func TestPullRequest(t *testing.T) {
 	}
 	ticket.State = new("open")
 	require.NoError(t, r.Storer.SetReference(plumbing.NewHashReference(target, head)))
-	require.NoError(t, a.CleanAction(t.Context(), &out))
+	checks := 0
+	require.NoError(t, a.cleanAction(t.Context(), &out, func() (bool, error) { checks++; return checks == 1, nil }))
+	require.Equal(t, 2, checks)
+	require.Equal(t, "open", *ticket.State)
+	require.Empty(t, writes)
+	require.NoError(t, a.cleanAction(t.Context(), &out, func() (bool, error) { return true, nil }))
 	require.Equal(t, "closed", *ticket.State)
 	require.Empty(t, out.Link)
 }

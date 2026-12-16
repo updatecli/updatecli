@@ -5,6 +5,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -72,6 +74,22 @@ type pull struct {
 	latest *api.ReviewPatch
 }
 
+// A ticket exists before its initial review round. Record its source on the
+// ticket so an interrupted publication can be resumed after a restart.
+func sourceMarker(repo, branch string) string {
+	return "<!-- updatecli-tangled-source: " + url.QueryEscape(repo) + " " + url.QueryEscape(branch) + " -->"
+}
+
+var reportStart = regexp.MustCompile("(?m)^# [^\\n]*\\n\\nPipeline ID: `")
+
+func introduction(body string) string {
+	loc := reportStart.FindStringIndex(body)
+	if loc == nil {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(body[:loc[0]]), "---"))
+}
+
 func ticketKey(raw, did string) (string, error) {
 	uri, err := syntax.ParseATURI(raw)
 	if err != nil || uri.Authority().String() != did || uri.Collection().String() != api.TrackTicketNSID || uri.RecordKey() == "" {
@@ -113,15 +131,19 @@ func (a *Action) find(ctx context.Context, did, retryHead string) (*pull, error)
 			if err != nil {
 				return nil, fmt.Errorf("list Tangled review rounds: %w", err)
 			}
-			if len(rounds.Items) == 0 || rounds.Items[0] == nil || rounds.Items[0].Value == nil {
-				continue
+			var patch *api.ReviewPatch
+			if len(rounds.Items) != 0 && rounds.Items[0] != nil && rounds.Items[0].Value != nil {
+				patch, _ = rounds.Items[0].Value.Val.(*api.ReviewPatch)
 			}
-			patch, ok := rounds.Items[0].Value.Val.(*api.ReviewPatch)
-			if !ok || patch.Source == nil || patch.Source.Repo != did || patch.Source.Branch != a.source {
+			if patch == nil {
+				if ticket.Body == nil || ticket.Body.MarkupMarkdown == nil || !strings.Contains(ticket.Body.MarkupMarkdown.Text, sourceMarker(did, a.source)) {
+					continue
+				}
+			} else if patch.Source == nil || patch.Source.Repo != did || patch.Source.Branch != a.source {
 				continue
 			}
 			if item.State != "open" {
-				if patch.Head != nil && patch.Head.Oid == retryHead {
+				if patch != nil && patch.Head != nil && patch.Head.Oid == retryHead {
 					return &pull{closed: true}, nil
 				}
 				continue
@@ -299,7 +321,7 @@ func (a *Action) ReconcileAction(ctx context.Context, out *reports.Action) (bool
 			return false, nil
 		}
 		a.report(out, p)
-		if p.latest.Head != nil && p.latest.Head.Oid == head {
+		if p.latest != nil && p.latest.Head != nil && p.latest.Head.Oid == head {
 			return false, nil
 		}
 		w, err := a.login(ctx, repo)
@@ -341,10 +363,18 @@ func (a *Action) publish(ctx context.Context, out *reports.Action, resetDescript
 				return err
 			}
 		}
-		body, err = action.GeneratePullRequestBodyMarkdown("", markdown)
+		intro := ""
+		if !resetDescription {
+			intro = introduction(previous.Description)
+		}
+		body, err = action.GeneratePullRequestBodyMarkdown(intro, markdown)
 		if err != nil {
 			return err
 		}
+	}
+	marker := sourceMarker(repo.DID, a.source)
+	if creating || strings.Contains(previous.Description, marker) {
+		body += "\n" + marker
 	}
 	changed := creating || previous.Title != title || previous.Description != body
 	patch := p.latest
@@ -380,7 +410,11 @@ func (a *Action) publish(ctx context.Context, out *reports.Action, resetDescript
 }
 
 func (a *Action) CleanAction(ctx context.Context, out *reports.Action) error {
-	empty, err := a.scm.WorkingBranchEmpty()
+	return a.cleanAction(ctx, out, a.scm.WorkingBranchEmpty)
+}
+
+func (a *Action) cleanAction(ctx context.Context, out *reports.Action, branchEmpty func() (bool, error)) error {
+	empty, err := branchEmpty()
 	if err != nil || !empty {
 		return err
 	}
@@ -394,6 +428,12 @@ func (a *Action) CleanAction(ctx context.Context, out *reports.Action) error {
 	}
 	w, err := a.login(ctx, repo)
 	if err != nil {
+		return err
+	}
+	// Recheck after ticket lookup and authentication. The ticket CID guards
+	// edits, but does not detect a concurrent push to the Git branch.
+	empty, err = branchEmpty()
+	if err != nil || !empty {
 		return err
 	}
 	p.record.State = new("closed")
