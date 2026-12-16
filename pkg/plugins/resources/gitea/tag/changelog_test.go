@@ -87,6 +87,26 @@ func TestChangelog(t *testing.T) {
 			},
 		},
 		{
+			// Only the exact tag counts, "ersion" is not the release for "version".
+			name:       "non-version tag only matches exactly",
+			repository: "names",
+			status:     http.StatusOK,
+			releases: `[
+				{"tag_name":"ersion","body":"Other","published_at":"2026-01-02T00:00:00Z"},
+				{"tag_name":"base","body":"Old","published_at":"2026-01-01T00:00:00Z"}
+			]`,
+			from: "base",
+			to:   "version",
+			want: func(base string) *result.Changelogs {
+				return &result.Changelogs{
+					{
+						Title: "version",
+						URL:   base + "/updatecli/names/src/tag/version",
+					},
+				}
+			},
+		},
+		{
 			name:       "releases endpoint fails",
 			repository: "broken",
 			status:     http.StatusNotFound,

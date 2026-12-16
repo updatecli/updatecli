@@ -9,7 +9,6 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	giteaChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitea"
-	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
 )
 
 // Changelog returns the release notes of the releases matching the tags between two versions.
@@ -28,8 +27,9 @@ func (g *Gitea) Changelog(from, to string) *result.Changelogs {
 		log.Debugf("failed to retrieve Gitea release notes for tag %q: %s", to, err)
 	}
 	// Release notes that don't include the target tag would describe an older
-	// version, e.g. when releases weren't created in version order.
-	if slices.ContainsFunc(changelogs, func(c result.Changelog) bool { return vprefix.Equal(c.Title, to) }) {
+	// version, e.g. when releases weren't created in version order. Tags come
+	// straight from the repository, so compare them as is.
+	if slices.ContainsFunc(changelogs, func(c result.Changelog) bool { return c.Title == to }) {
 		return &changelogs
 	}
 
