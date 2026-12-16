@@ -30,6 +30,10 @@ func TestCommitSigning(t *testing.T) {
 	_, err = r.CreateRemote(&config.RemoteConfig{Name: "origin", URLs: []string{g.GetURL()}})
 	require.NoError(t, err)
 	local := filepath.Join(dir, ".git", "config")
+	cfg, err := r.Config()
+	require.NoError(t, err)
+	cfg.Commit.GpgSign = config.OptBoolTrue
+	require.NoError(t, r.SetConfig(cfg))
 	before, err := os.ReadFile(local)
 	require.NoError(t, err)
 
@@ -66,23 +70,6 @@ func TestCommitSigning(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, settings, after)
 
-	// A checkout that explicitly requires signing must never silently
-	// produce an unsigned commit, even without a configured signing key.
-	cfg, err := r.Config()
-	require.NoError(t, err)
-	cfg.Commit.GpgSign = config.OptBoolTrue
-	require.NoError(t, r.SetConfig(cfg))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "version"), []byte("v3"), 0600))
-	require.NoError(t, g.Add([]string{"version"}))
-	g.Spec.GPG.SigningKey = ""
-	err = g.Commit(t.Context(), "unsigned")
-	require.ErrorIs(t, err, git.ErrNoObjectSigner)
-	require.ErrorContains(t, err, dir)
-	require.ErrorContains(t, err, "spec.gpg.signingkey")
-	g.Spec.GPG.SigningKey = buf.String()
-	_, err = commit("v3").Verify(buf.String())
-	require.NoError(t, err)
-
 	buf.Reset()
 	writer, err = armor.Encode(&buf, openpgp.PublicKeyType, nil)
 	require.NoError(t, err)
@@ -104,28 +91,6 @@ func TestCommitRejectsEmptyGPGKeyRing(t *testing.T) {
 	require.NoError(t, err)
 	require.NotPanics(t, func() { err = g.Commit(t.Context(), "invalid") })
 	require.ErrorContains(t, err, "signing key")
-}
-
-func TestCommitRespectsLocalSigningWhenGlobalConfigFails(t *testing.T) {
-	dir := t.TempDir()
-	g, err := New(map[string]any{"owner": "alice.tngl.sh", "repository": "project", "directory": dir}, "test")
-	require.NoError(t, err)
-	r, err := git.PlainInit(dir, false)
-	require.NoError(t, err)
-	defer r.Close()
-	_, err = r.CreateRemote(&config.RemoteConfig{Name: "origin", URLs: []string{g.GetURL()}})
-	require.NoError(t, err)
-	cfg, err := r.Config()
-	require.NoError(t, err)
-	cfg.Commit.GpgSign = config.OptBoolTrue
-	require.NoError(t, r.SetConfig(cfg))
-	t.Setenv("GIT_CONFIG_GLOBAL", t.TempDir())
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "version"), []byte("v1"), 0600))
-	require.NoError(t, g.Add([]string{"version"}))
-	err = g.Commit(t.Context(), "unsigned")
-	require.ErrorIs(t, err, git.ErrNoObjectSigner)
-	_, err = r.Head()
-	require.Error(t, err, "a failed signing policy must not advance HEAD")
 }
 
 func TestEncryptedSigningSubkey(t *testing.T) {

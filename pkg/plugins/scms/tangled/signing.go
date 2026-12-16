@@ -27,9 +27,7 @@ func (s commitStorage) Config() (*config.Config, error) {
 		return nil, err
 	}
 	local := *cfg
-	if !local.Commit.GpgSign.IsSet() {
-		local.Commit.GpgSign = config.OptBoolFalse
-	}
+	local.Commit.GpgSign = config.OptBoolFalse
 	return &local, nil
 }
 

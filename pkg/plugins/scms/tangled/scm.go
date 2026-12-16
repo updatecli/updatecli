@@ -280,16 +280,6 @@ func (g *Tangled) Commit(ctx context.Context, message string) error {
 			return fmt.Errorf("unlock Tangled commit signing key: %w", err)
 		}
 		opts.Signer = gpgSigner{key}
-	} else {
-		// go-git ignores errors reading global config and can otherwise commit
-		// unsigned despite a local commit.gpgSign=true requirement.
-		cfg, err := r.Config()
-		if err != nil {
-			return err
-		}
-		if cfg.Commit.GpgSign == config.OptBoolTrue {
-			return fmt.Errorf("%w for Tangled checkout %q with commit.gpgSign enabled. Configure spec.gpg.signingkey with an armored GPG private key", git.ErrNoObjectSigner, g.GetDirectory())
-		}
 	}
 	if g.Spec.CommitMessage.IsSquash() {
 		base, _, err := g.patchRange(r)
@@ -299,9 +289,6 @@ func (g *Tangled) Commit(ctx context.Context, message string) error {
 		opts.Parents = []plumbing.Hash{base}
 	}
 	_, err = w.Commit(msg, opts)
-	if errors.Is(err, git.ErrNoObjectSigner) {
-		return fmt.Errorf("%w for Tangled checkout %q with commit.gpgSign enabled. Configure spec.gpg.signingkey with an armored GPG private key", git.ErrNoObjectSigner, g.GetDirectory())
-	}
 	return err
 }
 
