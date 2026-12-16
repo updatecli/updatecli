@@ -106,11 +106,9 @@ func New(rs ResourceConfig) (resource Resource, err error) {
 
 	switch kind {
 	case "aws/ami":
-
 		return awsami.New(rs.Spec)
 
 	case "aws/eksaddon":
-
 		return eksaddon.New(rs.Spec)
 
 	case "aws/eksami":

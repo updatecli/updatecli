@@ -69,7 +69,7 @@ func New(raw any, pipelineID string) (*Tangled, error) {
 	if err := mapstructure.Decode(raw, &s); err != nil {
 		return nil, err
 	}
-	if err := s.RepoSpec.Validate(); err != nil {
+	if err := s.Validate(); err != nil {
 		return nil, err
 	}
 	s.Knot = cmp.Or(s.Knot, "tangled.org")

@@ -174,7 +174,7 @@ func TestSSH(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, up)
 			name := filepath.Join(dir, "version")
-			require.NoError(t, os.WriteFile(name, []byte("v1"), 0644))
+			require.NoError(t, os.WriteFile(name, []byte("v1"), 0600))
 			changed, err := g.GetChangedFiles(dir)
 			require.NoError(t, err)
 			require.Equal(t, []string{"version"}, changed)
@@ -226,7 +226,7 @@ func TestSSH(t *testing.T) {
 			require.NoError(t, err)
 
 			// A shell target in diff mode can leave tracked files modified.
-			require.NoError(t, os.WriteFile(name, []byte("rendered"), 0644))
+			require.NoError(t, os.WriteFile(name, []byte("rendered"), 0600))
 			require.ErrorIs(t, g.Checkout(), git.ErrUnstagedChanges)
 			managed := *g
 			managed.temporary = true
