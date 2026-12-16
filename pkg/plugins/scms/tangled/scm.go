@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +24,22 @@ import (
 	"github.com/updatecli/updatecli/pkg/plugins/scms/git/sign"
 )
 
+// Bound both connection setup and subsequent SSH protocol I/O.
+func dialKnot(ctx context.Context, network, addr string) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+	deadline, _ := ctx.Deadline()
+	if err := conn.SetDeadline(deadline); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
 type knotSSH struct{ *ssh.Transport }
 
 // The knot accepts GIT_PROTOCOL but doesn't acknowledge the SSH env request.
@@ -36,7 +53,7 @@ func (k knotSSH) Handshake(ctx context.Context, req *transport.Request) (transpo
 // Tangled's new repositories use SHA-256, while migrated repositories use
 // SHA-1. Unlike v5, go-git v6 negotiates the format per repository.
 func (g *Tangled) sshOptions() ([]client.Option, error) {
-	var options ssh.Options
+	options := ssh.Options{DialContext: dialKnot}
 	switch {
 	case g.Spec.SSHKey != "":
 		raw := strings.TrimSpace(g.Spec.SSHKey)
