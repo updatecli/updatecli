@@ -570,11 +570,6 @@ func (g *Tangled) PublishedChanges() (base, head string, titles []string, err er
 		if c.NumParents() != 1 || c.Author.Email != g.Spec.Email || c.Author.Name != g.Spec.User {
 			return "", "", nil, nil
 		}
-		if g.Spec.GPG.SigningKey != "" {
-			if _, err := c.Verify(g.Spec.GPG.SigningKey); err != nil {
-				return "", "", nil, fmt.Errorf("verify Tangled recovery commit %s: %w", c.Hash, err)
-			}
-		}
 		title, _, _ := strings.Cut(c.Message, "\n")
 		titles = append(titles, title)
 		c, err = c.Parent(0)
