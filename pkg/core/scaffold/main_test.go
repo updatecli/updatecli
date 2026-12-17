@@ -49,6 +49,7 @@ func TestTangledScaffoldEscapesScalarValues(t *testing.T) {
 		"owner": "O'Brien", "repository": "repo: #one", "branch": "branch'one",
 		"knot": "knot: #one", "sshkeypath": "path'one", "user": "O'Brien",
 		"email": "mail'one@example.com", "pds": "https://pds.example/#one",
+		"apiurl":   "https://api.example.org/path#one",
 		"username": "user'one",
 	}
 	values := map[string]interface{}{"enabled": true, "kind": "tangled", "sshkeyenv": "TANGLED_SSH_KEY"}
@@ -67,7 +68,7 @@ func TestTangledScaffoldEscapesScalarValues(t *testing.T) {
 		} `yaml:"actions"`
 	}
 	require.NoError(t, yaml.Unmarshal(rendered, &manifest))
-	for _, key := range []string{"owner", "repository", "branch", "knot", "sshkeypath", "user", "email"} {
+	for _, key := range []string{"owner", "repository", "apiurl", "branch", "knot", "sshkeypath", "user", "email"} {
 		assert.Equal(t, fields[key], manifest.SCMs["default"].Spec[key], key)
 	}
 	assert.Equal(t, "key'line", manifest.SCMs["default"].Spec["sshkey"])

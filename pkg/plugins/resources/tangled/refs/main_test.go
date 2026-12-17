@@ -55,6 +55,28 @@ func TestSources(t *testing.T) {
 	ok, _, err := tag.Condition(t.Context(), "v1.0.0", nil, pathresolver.Resolver{})
 	require.NoError(t, err)
 	require.True(t, ok)
+	spec["tag"] = "v1.0.0"
+	tagCondition, err := New(Tag, spec)
+	require.NoError(t, err)
+	tagCondition.client.HTTP.Transport = srv.Client().Transport
+	ok, message, err := tagCondition.Condition(t.Context(), "absent", nil, pathresolver.Resolver{})
+	require.NoError(t, err)
+	require.True(t, ok, message)
+	spec["tag"] = "absent"
+	missingTag, err := New(Tag, spec)
+	require.NoError(t, err)
+	missingTag.client.HTTP.Transport = srv.Client().Transport
+	ok, message, err = missingTag.Condition(t.Context(), "v1.0.0", nil, pathresolver.Resolver{})
+	require.NoError(t, err)
+	require.False(t, ok, message)
+	assert.Contains(t, message, `"absent"`)
+	spec["branch"] = "old"
+	branchCondition, err := New(Branch, spec)
+	require.NoError(t, err)
+	branchCondition.client.HTTP.Transport = srv.Client().Transport
+	ok, message, err = branchCondition.Condition(t.Context(), "absent", nil, pathresolver.Resolver{})
+	require.NoError(t, err)
+	require.True(t, ok, message)
 	spec["versionfilter"] = map[string]any{"kind": "time", "pattern": "Jan-2-2006"}
 	dateTag, err := New(Tag, spec)
 	require.NoError(t, err)

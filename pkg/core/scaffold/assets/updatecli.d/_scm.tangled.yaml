@@ -5,6 +5,9 @@ scms:
     spec:
       owner: {{ .scm.owner | quote }}
       repository: {{ .scm.repository | quote }}
+      # {{ if .scm.apiurl }}
+      apiurl: {{ .scm.apiurl | quote }}
+      # {{ end }}
       # {{ if .scm.branch }}
       branch: {{ .scm.branch | quote }}
       # {{ end }}

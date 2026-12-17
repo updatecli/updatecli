@@ -22,8 +22,12 @@ const (
 
 type Spec struct {
 	client.RepoSpec `yaml:",inline" mapstructure:",squash"`
-	// "versionfilter" selects a branch or tag by name. Defaults to latest.
+	// "versionfilter" selects a branch or tag by name for sources. Defaults to latest.
 	VersionFilter version.Filter `yaml:",omitempty"`
+	// "branch" overrides the source value for a branch existence condition.
+	Branch string `yaml:",omitempty"`
+	// "tag" overrides the source value for a tag existence condition.
+	Tag string `yaml:",omitempty"`
 }
 
 type Resource struct {
@@ -114,14 +118,20 @@ func (r *Resource) Source(ctx context.Context, _ pathresolver.Resolver, out *res
 }
 
 func (r *Resource) Condition(ctx context.Context, source string, _ scm.ScmHandler, _ pathresolver.Resolver) (bool, string, error) {
+	name := source
+	if r.kind == Branch && r.spec.Branch != "" {
+		name = r.spec.Branch
+	} else if r.kind == Tag && r.spec.Tag != "" {
+		name = r.spec.Tag
+	}
 	names, err := r.names(ctx)
 	if err != nil {
 		return false, "", err
 	}
-	if slices.Contains(names, source) {
-		return true, fmt.Sprintf("Found %s %q", r.kind, source), nil
+	if slices.Contains(names, name) {
+		return true, fmt.Sprintf("Found %s %q", r.kind, name), nil
 	}
-	return false, fmt.Sprintf("No %s named %q", r.kind, source), nil
+	return false, fmt.Sprintf("No %s named %q", r.kind, name), nil
 }
 
 func (r *Resource) Target(context.Context, string, scm.ScmHandler, pathresolver.Resolver, bool, *result.Target) error {
