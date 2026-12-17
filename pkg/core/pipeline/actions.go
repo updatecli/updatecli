@@ -18,39 +18,6 @@ var (
 	CheckedPipelines []string
 )
 
-// actionReconciler can finish publishing a previously pushed change when
-// this run did not need to modify the working branch.
-type actionReconciler interface {
-	ReconcileAction(context.Context, *reports.Action) (published bool, err error)
-}
-
-// recoveryKey identifies an action within a pipeline, including its SCM.
-func recoveryKey(scmID, pipelineID, actionID string) string {
-	return fmt.Sprintf("%q|%q|%q", scmID, pipelineID, actionID)
-}
-
-// reconcileNoChangeAction treats a read-only lookup as advisory while preserving
-// errors when a previously pushed change still needs publication.
-func reconcileNoChangeAction(ctx context.Context, a *action.Action, reconciler actionReconciler) (bool, error) {
-	if a.Scm != nil {
-		if scm, ok := a.Scm.Handler.(interface {
-			PublishedChanges() (base, head string, titles []string, err error)
-		}); ok {
-			_, head, _, err := scm.PublishedChanges()
-			if err != nil {
-				return false, err
-			}
-			if head == "" {
-				if err := a.Handler.CheckActionExist(ctx, &a.Report); err != nil {
-					log.Warningf("Action lookup failed: %s", err)
-				}
-				return false, nil
-			}
-		}
-	}
-	return reconciler.ReconcileAction(ctx, &a.Report)
-}
-
 // RunActions runs all actions defined in the configuration.
 func (p *Pipeline) RunActions(ctx context.Context) error {
 
@@ -120,7 +87,7 @@ func (p *Pipeline) RunActions(ctx context.Context) error {
 		}
 
 		// alreadyCheckedAction is used to avoid checking the same action multiple times
-		alreadyCheckedAction := recoveryKey(p.Report.Targets[relatedTargets[0]].Scm.ID, p.ID, id)
+		alreadyCheckedAction := p.Report.Targets[relatedTargets[0]].Scm.ID + p.ID
 
 		if _, ok := p.SCMs[action.Config.ScmID]; !ok {
 			return fmt.Errorf("scm id %q couldn't be found", action.Config.ScmID)
@@ -140,7 +107,7 @@ func (p *Pipeline) RunActions(ctx context.Context) error {
 			return err
 		}
 
-		failedTargetIDs, attentionTargetIDs, successTargetIDs, skippedTargetIDs := p.GetTargetsIDByResult(relatedTargets)
+		failedTargetIDs, attentionTargetIDs, _, skippedTargetIDs := p.GetTargetsIDByResult(relatedTargets)
 
 		// Ignoring failed targets
 		if len(failedTargetIDs) > 0 {
@@ -156,29 +123,27 @@ func (p *Pipeline) RunActions(ctx context.Context) error {
 			log.Debugf("%d/%d target(s) (%s) skipped for action %q", len(skippedTargetIDs), len(relatedTargets), strings.Join(skippedTargetIDs, ","), id)
 		}
 
+		// If no target require attention while processing action in a attention state,
+		// then we skip the action
 		if len(attentionTargetIDs) == 0 {
-			if slices.Contains(CheckedPipelines, alreadyCheckedAction) {
-				continue
-			}
+			// If nothing changed within associated target, then we want to be sure that
+			// we don't have an open pull request or an open issue before skipping the action
+			// The goal is to identify pull request opened in previous Updatecli execution.
+			if len(relatedTargets) > 0 {
+				if !slices.Contains(CheckedPipelines, alreadyCheckedAction) {
 
-			// A push can succeed even when publishing its review fails. Retry
-			// only on apply, after the targets have confirmed the desired state.
-			reconciler, ok := action.Handler.(actionReconciler)
-			if ok && p.canReconcileAction(successTargetIDs, skippedTargetIDs, failedTargetIDs) {
-				action.Report.ID = p.actionReportID()
-				action.Report.Title = action.Title
-				action.Report.PipelineTitle = p.Name
-				action.Published, err = reconcileNoChangeAction(ctx, &action, reconciler)
-				if err != nil {
-					return err
+					err = action.Handler.CheckActionExist(ctx, &action.Report)
+					if err != nil {
+						log.Warningf("Action %q failed: %s", id, err.Error())
+					}
+
+					CheckedPipelines = append(CheckedPipelines, alreadyCheckedAction)
+					if action.Report.Link == "" {
+						log.Infof("No follow up action needed")
+					}
+
+					p.Report.Actions[id] = &action.Report
 				}
-				p.Actions[id] = action
-			} else if err := action.Handler.CheckActionExist(ctx, &action.Report); err != nil {
-				log.Warningf("Action %q failed: %s", id, err.Error())
-			}
-			CheckedPipelines = append(CheckedPipelines, alreadyCheckedAction)
-			if action.Report.Link == "" {
-				log.Infof("No follow up action needed")
 			}
 			continue
 		}
@@ -270,21 +235,6 @@ func (p *Pipeline) RunActions(ctx context.Context) error {
 		p.Actions[id] = action
 	}
 	return nil
-}
-
-func (p *Pipeline) canReconcileAction(succeeded, skipped, failed []string) bool {
-	if p.Options.Target.DryRun || !p.Options.Target.Push || p.Report.Result == result.FAILURE ||
-		len(succeeded) == 0 || len(failed) != 0 {
-		return false
-	}
-	// A dependent target such as a job rename is intentionally skipped
-	// when its prerequisite already has the desired value.
-	for _, id := range skipped {
-		if !p.Targets[id].Config.DependsOnChange {
-			return false
-		}
-	}
-	return true
 }
 
 // RunCleanActions executes clean up operation which depends on the action plugin.

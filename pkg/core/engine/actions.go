@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
@@ -14,7 +13,6 @@ import (
 // RunActions runs all actions defined in the configuration.
 func (e *Engine) runActions(ctx context.Context) error {
 
-	e.failedTangledActions = nil
 	errs := []string{}
 
 	log.Title("Actions")
@@ -26,7 +24,6 @@ func (e *Engine) runActions(ctx context.Context) error {
 		if len(pipeline.Actions) > 0 && !e.skipsActions(pipeline) {
 			stopCapture := pipeline.CaptureConsoleOutput()
 			if err := pipeline.RunActions(ctx); err != nil {
-				e.keepFailedTangledBranches(pipeline)
 				errs = append(errs, err.Error())
 				pipeline.Report.Result = result.FAILURE
 				log.Errorf("action stage:\t%q", err.Error())
@@ -44,7 +41,6 @@ func (e *Engine) runActions(ctx context.Context) error {
 		if len(pipeline.Actions) > 0 && !e.skipsActions(pipeline) {
 			stopCapture := pipeline.CaptureConsoleOutput()
 			if err := pipeline.RunCleanActions(ctx, handled); err != nil {
-				e.keepFailedTangledBranches(pipeline)
 				errs = append(errs, "cleaning: "+err.Error())
 				pipeline.Report.Result = result.FAILURE
 				log.Errorf("cleaning action stage:\t%q", err.Error())
@@ -60,24 +56,6 @@ func (e *Engine) runActions(ctx context.Context) error {
 	}
 
 	return nil
-}
-
-// A failed Tangled action may still own an open ticket. Unlike other review
-// providers, its cleanup needs the live working ref to retry closing it.
-func (e *Engine) keepFailedTangledBranches(p *pipeline.Pipeline) {
-	for _, a := range p.Actions {
-		if a.Config.Kind != "tangled/pullrequest" || a.Scm == nil || a.Scm.Handler == nil {
-			continue
-		}
-		url := a.Scm.Handler.GetURL()
-		_, branch, _ := a.Scm.Handler.GetBranches()
-		if e.failedTangledActions == nil {
-			e.failedTangledActions = make(map[string][]string)
-		}
-		if !slices.Contains(e.failedTangledActions[url], branch) {
-			e.failedTangledActions[url] = append(e.failedTangledActions[url], branch)
-		}
-	}
 }
 
 /*

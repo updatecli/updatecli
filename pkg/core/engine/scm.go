@@ -392,7 +392,7 @@ func (e *Engine) pruneSCMBranches() error {
 			}
 
 			stopCapture := e.captureSCMConsoleOutput(url, branch)
-			if err := pruneSCMBranch(*scmHandlerPtr, url, branch, slices.Contains(inconclusiveSCM[url], branch) || slices.Contains(e.failedTangledActions[url], branch)); err != nil {
+			if err := pruneSCMBranch(*scmHandlerPtr, url, branch, slices.Contains(inconclusiveSCM[url], branch)); err != nil {
 				log.Errorf("%s", err)
 				errs = append(errs, err.Error())
 			}

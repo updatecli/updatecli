@@ -9,7 +9,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/updatecli/updatecli/pkg/core/config"
 	"github.com/updatecli/updatecli/pkg/core/pipeline"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/action"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/resource"
@@ -46,8 +45,6 @@ type mockPushScm struct {
 func (m *mockPushScm) GetURL() string {
 	return m.url
 }
-
-func (m *mockPushScm) Summary() string { return m.url }
 
 func (m *mockPushScm) GetDirectory() string {
 	return m.directory
@@ -248,40 +245,12 @@ func TestInitSCMFailedClone(t *testing.T) {
 
 type recordingActionHandler struct {
 	action.ActionHandler
-	cleaned  int
-	cleanErr error
+	cleaned int
 }
 
 func (h *recordingActionHandler) CleanAction(ctx context.Context, report *reports.Action) error {
 	h.cleaned++
-	return h.cleanErr
-}
-
-func TestFailedTangledCloseKeepsWorkingBranchForRetry(t *testing.T) {
-	const url = "ssh://example.com/org/repo"
-	failed := &recordingActionHandler{cleanErr: errors.New("ticket service unavailable")}
-	scmMock := &mockPushScm{url: url, workingBranch: "updatecli_main", targetBranch: "main"}
-	var handler scm.ScmHandler = scmMock
-	s := scm.Scm{Handler: handler}
-	p := &pipeline.Pipeline{
-		Name:    "test",
-		Config:  &config.Config{},
-		Targets: map[string]target.Target{"t": {Scm: &handler, Result: &result.Target{Result: result.SUCCESS}}},
-		Actions: map[string]action.Action{"review": {Handler: failed, Scm: &s, Config: action.Config{Kind: "tangled/pullrequest"}}},
-	}
-	e := Engine{Pipelines: []*pipeline.Pipeline{p}}
-	require.ErrorContains(t, e.runActions(context.Background()), "ticket service unavailable")
-	require.Equal(t, 1, failed.cleaned)
-	require.NoError(t, e.pruneSCMBranches())
-	assert.Zero(t, scmMock.cleanWorkingBranchCounter, "a failed close must retain the Git ref needed by the next run")
-
-	// Other providers keep the existing pruning behavior, including failures.
-	a := p.Actions["review"]
-	a.Config.Kind = "github/pullrequest"
-	p.Actions["review"] = a
-	require.ErrorContains(t, e.runActions(context.Background()), "ticket service unavailable")
-	require.NoError(t, e.pruneSCMBranches())
-	assert.Equal(t, 1, scmMock.cleanWorkingBranchCounter)
+	return nil
 }
 
 func TestRunActionsSkipsFailedClonePipeline(t *testing.T) {

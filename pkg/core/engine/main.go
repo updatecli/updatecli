@@ -26,8 +26,6 @@ type Engine struct {
 	tracer         trace.Tracer
 	sourceCache    *cache.SourceCache
 	publishErr     error
-	// Tangled needs its working ref to retry a ticket close after an action error.
-	failedTangledActions map[string][]string
 	// failedSCMs maps the directory of each scm that couldn't be cloned to its error
 	failedSCMs *sync.Map
 }
