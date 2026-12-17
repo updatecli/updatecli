@@ -67,7 +67,6 @@ func New(raw any, g *tangled.Tangled) (*Action, error) {
 }
 
 type pull struct {
-	closed bool
 	key    string
 	cid    string
 	record *api.TrackTicket
@@ -100,13 +99,7 @@ func ticketKey(raw, did string) (string, error) {
 
 // Pulls are tickets with a target branch. Only the patch identifies the
 // source repository and branch, which may also belong to a fork.
-// During recovery also look for a closed or merged review of this exact
-// head, so a deliberate closure does not create another pull request.
-func (a *Action) find(ctx context.Context, did, retryHead string) (*pull, error) {
-	status := "open"
-	if retryHead != "" {
-		status = ""
-	}
+func (a *Action) find(ctx context.Context, did string) (*pull, error) {
 	author, err := a.client.AccountDID(ctx, a.spec.Username)
 	if err != nil {
 		return nil, err
@@ -114,13 +107,13 @@ func (a *Action) find(ctx context.Context, did, retryHead string) (*pull, error)
 	index := a.client.Index()
 	cursor := ""
 	for {
-		page, err := api.RepoListPulls(ctx, index, author, cursor, 100, 0, "desc", status, did)
+		page, err := api.RepoListPulls(ctx, index, author, cursor, 100, 0, "desc", "open", did)
 		if err != nil {
 			return nil, fmt.Errorf("list Tangled pulls: %w", err)
 		}
 		for _, item := range page.Items {
 			// Some Bobbin versions return other authors despite the filter.
-			if item == nil || item.Author == nil || *item.Author != author || item.Value == nil || (item.State != "open" && retryHead == "") {
+			if item == nil || item.Author == nil || *item.Author != author || item.Value == nil || item.State != "open" {
 				continue
 			}
 			ticket, ok := item.Value.Val.(*api.TrackTicket)
@@ -140,12 +133,6 @@ func (a *Action) find(ctx context.Context, did, retryHead string) (*pull, error)
 					continue
 				}
 			} else if patch.Source == nil || patch.Source.Repo != did || patch.Source.Branch != a.source {
-				continue
-			}
-			if item.State != "open" {
-				if patch != nil && patch.Head != nil && patch.Head.Oid == retryHead {
-					return &pull{closed: true}, nil
-				}
 				continue
 			}
 			key, err := ticketKey(item.Uri, did)
@@ -182,7 +169,7 @@ func (a *Action) CheckActionExist(ctx context.Context, out *reports.Action) erro
 	if err != nil {
 		return err
 	}
-	p, err := a.find(ctx, repo.DID, "")
+	p, err := a.find(ctx, repo.DID)
 	if err != nil {
 		return err
 	}
@@ -209,7 +196,7 @@ func (a *Action) login(ctx context.Context, repo client.Resolved) (*writer, erro
 		Identifier: a.spec.Username, Password: a.spec.Password,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("Tangled PDS login: %w", err)
+		return nil, fmt.Errorf("tangled PDS login: %w", err)
 	}
 	pds.Auth = &xrpc.AuthInfo{AccessJwt: session.AccessJwt}
 	return &writer{client: a.client, pds: pds, repo: repo}, nil
@@ -291,55 +278,11 @@ func (a *Action) CreateAction(ctx context.Context, out *reports.Action, resetDes
 	if err != nil {
 		return err
 	}
-	p, err := a.find(ctx, repo.DID, "")
+	p, err := a.find(ctx, repo.DID)
 	if err != nil {
 		return err
 	}
 	return a.publish(ctx, out, resetDescription, repo, p, base, head)
-}
-
-// ReconcileAction recovers a missing ticket or review round after a push
-// succeeded. Preserve existing ticket text when only the patch is missing.
-func (a *Action) ReconcileAction(ctx context.Context, out *reports.Action) (bool, error) {
-	base, head, titles, err := a.scm.PublishedChanges()
-	if err != nil {
-		return false, err
-	}
-	if head == "" {
-		return false, a.CheckActionExist(ctx, out)
-	}
-	repo, err := a.client.Resolve(ctx)
-	if err != nil {
-		return false, err
-	}
-	p, err := a.find(ctx, repo.DID, head)
-	if err != nil {
-		return false, err
-	}
-	if p != nil {
-		if p.closed {
-			return false, nil
-		}
-		a.report(out, p)
-		if p.latest != nil && p.latest.Head != nil && p.latest.Head.Oid == head {
-			return false, nil
-		}
-		w, err := a.login(ctx, repo)
-		if err != nil {
-			return false, err
-		}
-		if err := w.submit(ctx, p.key, a.source, base, head); err != nil {
-			return false, fmt.Errorf("submit Tangled patch: %w", err)
-		}
-		return true, nil
-	}
-	out.Targets = append(out.Targets, reports.ActionTarget{
-		ID: out.ID, Title: "Changes", Description: "- " + strings.Join(titles, "\n- "),
-	})
-	if err := a.publish(ctx, out, false, repo, nil, base, head); err != nil {
-		return false, err
-	}
-	return true, nil
 }
 
 func (a *Action) publish(ctx context.Context, out *reports.Action, resetDescription bool, repo client.Resolved, p *pull, base, head string) error {
@@ -422,7 +365,7 @@ func (a *Action) cleanAction(ctx context.Context, out *reports.Action, branchEmp
 	if err != nil {
 		return err
 	}
-	p, err := a.find(ctx, repo.DID, "")
+	p, err := a.find(ctx, repo.DID)
 	if err != nil || p == nil {
 		return err
 	}

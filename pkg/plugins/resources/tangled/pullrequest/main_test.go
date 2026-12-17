@@ -54,6 +54,7 @@ func TestPullRequest(t *testing.T) {
 			assert.Empty(t, auth)
 			assert.Equal(t, "did:plc:bot", r.URL.Query().Get("author"))
 			assert.Equal(t, did, r.URL.Query().Get("subject"))
+			assert.Equal(t, "open", r.URL.Query().Get("status"))
 			if ticket == nil {
 				fmt.Fprint(w, `{"items":[]}`)
 				return
@@ -94,7 +95,7 @@ func TestPullRequest(t *testing.T) {
 			switch method {
 			case "com.atproto.repo.createRecord", "com.atproto.repo.putRecord":
 				assert.Equal(t, api.TrackTicketNSID, body.Collection)
-				if ticket != nil {
+				if method == "com.atproto.repo.putRecord" {
 					assert.Equal(t, "abc", body.Rkey)
 					assert.Equal(t, "current", body.SwapRecord)
 				}
@@ -175,10 +176,9 @@ func TestPullRequest(t *testing.T) {
 	require.Equal(t, []string{"com.atproto.repo.createRecord", "org.tangled.review.submitPatch", "com.atproto.repo.deleteRecord"}, writes)
 	failPatch, failRollback = false, false
 	writes = nil
-	// No target changes on retry. The already pushed version still needs a PR.
-	published, err := a.ReconcileAction(t.Context(), &out)
-	require.NoError(t, err)
-	require.True(t, published)
+	// The failed initial round left a ticket with its source marker. A subsequent
+	// publication reuses it instead of creating another ticket.
+	require.NoError(t, a.CreateAction(t.Context(), &out, false))
 	require.Equal(t, []string{"org.tangled.review.submitPatch"}, writes)
 	require.Equal(t, "https://tangled.org/did:plc:owner/project/pulls/abc", out.Link)
 	require.Equal(t, base.String(), patch.Base.Oid)
@@ -193,9 +193,9 @@ func TestPullRequest(t *testing.T) {
 	require.NoError(t, a.CreateAction(t.Context(), &out, false))
 	require.NoError(t, a.CleanAction(t.Context(), &out))
 	require.Empty(t, writes)
-	published, err = a.ReconcileAction(t.Context(), &found)
-	require.NoError(t, err)
-	require.False(t, published)
+	var unchanged reports.Action
+	require.NoError(t, a.CheckActionExist(t.Context(), &unchanged))
+	require.Equal(t, out.Link, unchanged.Link)
 	require.Empty(t, writes)
 	head = push("second update")
 	out.Title = "New title"
@@ -216,23 +216,25 @@ func TestPullRequest(t *testing.T) {
 	require.Contains(t, ticket.Body.MarkupMarkdown.Text, "# Updated\n\nPipeline ID:")
 	require.Contains(t, ticket.Body.MarkupMarkdown.Text, sourceMarker(did, a.source))
 	a.spec.Body = "report"
-	// Recover a failed patch submission without rewriting the existing ticket.
+	// Retry a failed round through the normal publication path.
 	writes = nil
 	head = push("third update")
-	ticket.Body.MarkupMarkdown.Text = "Edited during review"
-	published, err = a.ReconcileAction(t.Context(), &reports.Action{})
-	require.NoError(t, err)
-	require.True(t, published)
+	failPatch = true
+	require.ErrorContains(t, a.CreateAction(t.Context(), &reports.Action{Title: "New title"}, false), "submit Tangled patch")
+	failPatch = false
+	writes = nil
+	require.NoError(t, a.CreateAction(t.Context(), &reports.Action{Title: "New title"}, false))
 	require.Equal(t, []string{"org.tangled.review.submitPatch"}, writes)
 	require.Equal(t, head.String(), patch.Head.Oid)
 	writes = nil
-	for _, state := range []string{"closed", "completed"} {
-		ticket.State = &state
-		published, err = a.ReconcileAction(t.Context(), &reports.Action{Title: "Retry"})
-		require.NoError(t, err)
-		require.False(t, published)
-		require.Empty(t, writes)
-	}
+	// A closed pull is not an open match; a later publication can create a new one.
+	ticket.State = new("closed")
+	var closed reports.Action
+	require.NoError(t, a.CheckActionExist(t.Context(), &closed))
+	require.Empty(t, closed.Link)
+	require.NoError(t, a.CreateAction(t.Context(), &reports.Action{Title: "Retry"}, false))
+	require.Equal(t, []string{"com.atproto.repo.createRecord", "org.tangled.review.submitPatch"}, writes)
+	writes = nil
 	ticket.State = new("open")
 	require.NoError(t, r.Storer.SetReference(plumbing.NewHashReference(target, head)))
 	checks := 0
