@@ -2,15 +2,67 @@ package pipeline
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/updatecli/updatecli/pkg/core/config"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/action"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/target"
 	"github.com/updatecli/updatecli/pkg/core/reports"
+	"github.com/updatecli/updatecli/pkg/core/result"
+	"github.com/updatecli/updatecli/pkg/plugins/autodiscovery/githubaction"
+	"go.yaml.in/yaml/v4"
 )
+
+func TestGitHubActionTitle(t *testing.T) {
+	tests := []struct {
+		uses   string
+		source string
+		ref    string
+	}{
+		{"actions/checkout@v4", "release", "v4.2.2"},
+		{"https://data.forgejo.org/actions/checkout@v4", "tag", "v4.4.0"},
+		{"actions/checkout@main", "branch", "main"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.source, func(t *testing.T) {
+			dir := t.TempDir()
+			workflow := "runs:\n  using: composite\n  steps:\n    - uses: " + tt.uses + "\n"
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "action.yml"), []byte(workflow), 0o600))
+			crawler, err := githubaction.New(githubaction.Spec{}, dir, "default", "pr")
+			require.NoError(t, err)
+			manifests, err := crawler.DiscoverManifests()
+			require.NoError(t, err)
+			require.Len(t, manifests, 1)
+
+			var cfg config.Config
+			require.NoError(t, yaml.Unmarshal(manifests[0], &cfg.Spec))
+			cfg.Spec.SCMs = map[string]scm.Config{"default": typedGithubSpec("")}
+			pr := cfg.Spec.Actions["pr"]
+			pr.Kind = "github/pullrequest"
+			pr.ScmID = "default"
+			cfg.Spec.Actions["pr"] = pr
+
+			p := Pipeline{CrawlerKind: "github/action"}
+			require.NoError(t, p.Init(&cfg, Options{}))
+			// The pipeline is rendered once before any source has run.
+			require.NoError(t, p.Update())
+
+			s := p.Sources[tt.source]
+			s.Output = tt.ref
+			s.Result.Result = result.SUCCESS
+			p.Sources[tt.source] = s
+			require.NoError(t, p.Update())
+			name, _, _ := strings.Cut(tt.uses, "@")
+			assert.Equal(t, "deps: update "+name+" to "+tt.ref, p.Actions["pr"].Title)
+		})
+	}
+}
 
 type mockActionHandler struct {
 	cleanCounter int
