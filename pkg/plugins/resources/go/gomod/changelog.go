@@ -16,6 +16,7 @@ func (g *GoMod) Changelog(from, to string) *result.Changelogs {
 		l, err := language.New(g.spec)
 		if err != nil {
 			log.Debugf("failed to init golang language: %s", err)
+			return nil
 		}
 
 		return l.Changelog(from, to)
@@ -24,6 +25,7 @@ func (g *GoMod) Changelog(from, to string) *result.Changelogs {
 		m, err := gomodule.New(g.spec)
 		if err != nil {
 			log.Debugf("failed to init golang module: %s", err)
+			return nil
 		}
 
 		return m.Changelog(from, to)
