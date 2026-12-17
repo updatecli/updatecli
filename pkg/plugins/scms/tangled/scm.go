@@ -282,11 +282,22 @@ func (g *Tangled) Commit(ctx context.Context, message string) error {
 		opts.Signer = gpgSigner{key}
 	}
 	if g.Spec.CommitMessage.IsSquash() {
-		base, _, err := g.patchRange(r)
+		target, err := commitAt(r, tracking(g.Spec.Branch))
 		if err != nil {
 			return err
 		}
-		opts.Parents = []plumbing.Hash{base}
+		head, err := commitAt(r, plumbing.NewBranchReferenceName(g.working))
+		if err != nil {
+			return err
+		}
+		ahead, err := target.IsAncestor(head)
+		if err != nil {
+			return err
+		}
+		if !ahead {
+			return fmt.Errorf("Tangled working branch is not ahead of target branch %q", g.Spec.Branch)
+		}
+		opts.Parents = []plumbing.Hash{target.Hash}
 	}
 	_, err = w.Commit(msg, opts)
 	return err
