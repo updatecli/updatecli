@@ -27,9 +27,12 @@ func TestIntroduction(t *testing.T) {
 	report := reports.Action{PipelineTitle: "Update", ID: "pipeline"}.ToActionsMarkdownString()
 	body, err := action.GeneratePullRequestBodyMarkdown("Reviewer notes\n\nAnother paragraph", report)
 	require.NoError(t, err)
-	require.Equal(t, "Reviewer notes\n\nAnother paragraph", introduction(body))
-	require.Empty(t, introduction(report))
-	require.Empty(t, introduction("unstructured review text"))
+	intro, _ := splitReport(body)
+	require.Equal(t, "Reviewer notes\n\nAnother paragraph", intro)
+	intro, _ = splitReport(report)
+	require.Empty(t, intro)
+	intro, _ = splitReport("unstructured review text")
+	require.Empty(t, intro)
 }
 
 func TestPullRequest(t *testing.T) {
@@ -201,13 +204,15 @@ func TestPullRequest(t *testing.T) {
 	require.Equal(t, head.String(), patch.Head.Oid)
 	// Updating generated content retains reviewer prose before the report.
 	a.spec.Body = ""
-	generated, err := action.GeneratePullRequestBodyMarkdown("Reviewer notes", reports.Action{PipelineTitle: "Update", ID: "pipeline"}.ToActionsMarkdownString())
+	previousReport := reports.Action{PipelineTitle: "Update", ID: "pipeline", Targets: []reports.ActionTarget{{ID: "old-target", Title: "Earlier target"}}}
+	generated, err := action.GeneratePullRequestBodyMarkdown("Reviewer notes", previousReport.ToActionsMarkdownString())
 	require.NoError(t, err)
 	ticket.Body.MarkupMarkdown.Text = generated + "\n" + sourceMarker(did, a.source)
 	writes = nil
 	require.NoError(t, a.CreateAction(t.Context(), &reports.Action{PipelineTitle: "Updated", ID: "pipeline"}, false))
 	require.Equal(t, []string{"com.atproto.repo.putRecord"}, writes)
 	require.Contains(t, ticket.Body.MarkupMarkdown.Text, "Reviewer notes")
+	require.Contains(t, ticket.Body.MarkupMarkdown.Text, "Earlier target")
 	require.Contains(t, ticket.Body.MarkupMarkdown.Text, "# Updated\n\nPipeline ID:")
 	require.Contains(t, ticket.Body.MarkupMarkdown.Text, sourceMarker(did, a.source))
 	a.spec.Body = "report"

@@ -82,12 +82,12 @@ func sourceMarker(repo, branch string) string {
 
 var reportStart = regexp.MustCompile("(?m)^# [^\\n]*\\n\\nPipeline ID: `")
 
-func introduction(body string) string {
+func splitReport(body string) (intro, report string) {
 	loc := reportStart.FindStringIndex(body)
 	if loc == nil {
-		return ""
+		return "", body
 	}
-	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(body[:loc[0]]), "---"))
+	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(body[:loc[0]]), "---")), body[loc[0]:]
 }
 
 func ticketKey(raw, did string) (string, error) {
@@ -357,16 +357,16 @@ func (a *Action) publish(ctx context.Context, out *reports.Action, resetDescript
 	if body == "" {
 		var err error
 		markdown := out.ToActionsMarkdownString()
+		intro := ""
 		if !resetDescription && previous.Description != "" {
-			markdown, err = reports.MergeFromMarkdown(previous.Description, markdown)
+			var oldReport string
+			intro, oldReport = splitReport(previous.Description)
+			markdown, err = reports.MergeFromMarkdown(oldReport, markdown)
 			if err != nil {
 				return err
 			}
 		}
-		intro := ""
-		if !resetDescription {
-			intro = introduction(previous.Description)
-		}
+
 		body, err = action.GeneratePullRequestBodyMarkdown(intro, markdown)
 		if err != nil {
 			return err
