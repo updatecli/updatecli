@@ -68,7 +68,7 @@ func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 		link := release.Link
 		if link == "" {
 			// go-scm may return an empty link even when html_url is present.
-			link = releaseURLPrefix + url.PathEscape(release.Tag)
+			link = releaseURLPrefix + EscapePathSegments(release.Tag)
 		}
 		changelogs = append(changelogs, result.Changelog{
 			Title:       release.Tag,

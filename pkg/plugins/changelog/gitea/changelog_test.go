@@ -235,6 +235,20 @@ func TestChangelogCache(t *testing.T) {
 	assert.Equal(t, int32(2), requests.Load())
 }
 
+func TestChangelogFallbackLinkKeepsTagSlashes(t *testing.T) {
+	resetCatalog(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		// No html_url, so Search builds the release link itself.
+		fmt.Fprint(w, `[{"tag_name":"release/v2.0.0"},{"tag_name":"release/v1.0.0"}]`)
+	}))
+	defer server.Close()
+
+	got := search(t, newChangelog(server.URL, "project"), "release/v1.0.0", "release/v2.0.0")
+	require.NotEmpty(t, got)
+	assert.Equal(t, server.URL+"/updatecli/project/releases/tag/release/v2.0.0", got[0].URL)
+}
+
 func TestListReleasesStuckPagination(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

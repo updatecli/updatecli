@@ -58,7 +58,7 @@ func (g *Gitea) tagChangelog(tag string) *result.Changelogs {
 		strings.TrimRight(baseURL.String(), "/"),
 		url.PathEscape(g.spec.Owner),
 		url.PathEscape(g.spec.Repository),
-		url.PathEscape(tag),
+		giteaChangelog.EscapePathSegments(tag),
 	)
 
 	return &result.Changelogs{

@@ -60,8 +60,8 @@ func TestChangelog(t *testing.T) {
 				return &result.Changelogs{
 					{
 						Title: "release/v1.1.0",
-						Body:  "No release notes found for tag \"release/v1.1.0\", see " + base + "/updatecli/tags-only/src/tag/release%2Fv1.1.0",
-						URL:   base + "/updatecli/tags-only/src/tag/release%2Fv1.1.0",
+						Body:  "No release notes found for tag \"release/v1.1.0\", see " + base + "/updatecli/tags-only/src/tag/release/v1.1.0",
+						URL:   base + "/updatecli/tags-only/src/tag/release/v1.1.0",
 					},
 				}
 			},
