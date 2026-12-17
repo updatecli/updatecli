@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -442,4 +443,51 @@ func TestChangelogRepositoryFailure(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Nil(t, m.Changelog("1.1.0", "1.2.0"))
+}
+
+// TestChangelogStalledBodyFallsBackToSecondRepository checks a repository that
+// sends HTTP 200 headers and stalls the body times out instead of blocking the
+// fallback to the remaining repositories.
+func TestChangelogStalledBodyFallsBackToSecondRepository(t *testing.T) {
+	previousTimeout := pomFetchTimeout
+	pomFetchTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { pomFetchTimeout = previousTimeout })
+
+	stop := make(chan struct{})
+	stalled := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusOK)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		select {
+		case <-r.Context().Done():
+		case <-stop:
+		}
+	}))
+	t.Cleanup(func() {
+		close(stop)
+		stalled.Close()
+	})
+
+	second := &fakeChangelogRepository{
+		poms: map[string]string{"1.2.0": pomWithSCM("https://github.com/owner/repo", "", "")},
+	}
+	secondServer := httptest.NewServer(second)
+	t.Cleanup(secondServer.Close)
+
+	calls := stubGitHubReleases(t, result.Changelogs{{Title: "v1.2.0", Body: "Fallback notes"}}, nil)
+
+	m, err := New(Spec{
+		Repositories: []string{stalled.URL, secondServer.URL},
+		GroupID:      "org.example",
+		ArtifactID:   "lib",
+	})
+	require.NoError(t, err)
+
+	changelogs := m.Changelog("1.1.0", "1.2.0")
+	require.NotNil(t, changelogs)
+	assert.Equal(t, result.Changelogs{{Title: "v1.2.0", Body: "Fallback notes"}}, *changelogs)
+	assert.Equal(t, []string{"owner/repo 1.1.0..1.2.0"}, *calls)
+	assert.Equal(t, []string{"/org/example/lib/1.2.0/lib-1.2.0.pom"}, second.requested)
 }

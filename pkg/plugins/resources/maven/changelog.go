@@ -2,6 +2,7 @@ package maven
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
@@ -112,11 +114,23 @@ func (m *Maven) sourceControlURL(version string) (string, error) {
 	return "", errors.Join(errs...)
 }
 
+// pomFetchTimeout bounds one pom file request and body read. It is a variable so
+// tests can exercise a stalled response without waiting thirty seconds.
+var pomFetchTimeout = 30 * time.Second
+
 // fetchPOM retrieves the content of a pom file. Credentials in the url are kept
 // so the request is authenticated the same way as the source one.
 func (m *Maven) fetchPOM(pomURL string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), pomFetchTimeout)
+	defer cancel()
+
 	// #nosec G107 // the url is built from the repository the user configured
-	resp, err := m.webClient.Get(pomURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pomURL, nil)
+	if err != nil {
+		return "", fmt.Errorf("requesting %s: %w", redact.URL(pomURL), err)
+	}
+
+	resp, err := m.webClient.Do(req)
 	if err != nil {
 		// The http client already masks the password of the url in its errors
 		return "", fmt.Errorf("requesting %s: %w", redact.URL(pomURL), err)
