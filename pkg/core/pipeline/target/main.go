@@ -157,12 +157,6 @@ func (t *Target) Run(ctx context.Context, source string, o *Options) (err error)
 		return err
 	}
 
-	if isGitBranch && !dryRun && o.ExistingOnly {
-		if skip, err := t.skipNewBranch(s); err != nil || skip {
-			return err
-		}
-	}
-
 	err = target.Target(ctx, source, s, pathresolver.New(s, t.BaseDir, t.Assets).ForTarget(), dryRun, t.Result)
 	if err != nil {
 		failTargetRun()
@@ -178,8 +172,16 @@ func (t *Target) Run(ctx context.Context, source string, o *Options) (err error)
 
 	if !o.DryRun {
 		if o.ExistingOnly {
-			if skip, err := t.skipNewBranch(s); err != nil || skip {
-				return err
+			exists, err := s.IsRemoteWorkingBranchExist()
+			if err != nil {
+				return fmt.Errorf("checking if remote branch exists: %w", err)
+			}
+
+			if !exists {
+				log.Infof("No new pipeline run will be created as the pipeline is running in existing-only mode")
+				t.Result.Result = result.SKIPPED
+				t.Result.Description = "pipeline is running in existing-only mode, skipping publish step"
+				return nil
 			}
 		}
 
@@ -220,19 +222,6 @@ func (t *Target) Run(ctx context.Context, source string, o *Options) (err error)
 	}
 
 	return nil
-}
-
-func (t *Target) skipNewBranch(s scm.ScmHandler) (bool, error) {
-	exists, err := s.IsRemoteWorkingBranchExist()
-	if err != nil {
-		return false, fmt.Errorf("checking if remote branch exists: %w", err)
-	}
-	if !exists {
-		log.Infof("No new pipeline run will be created as the pipeline is running in existing-only mode")
-		t.Result.Result = result.SKIPPED
-		t.Result.Description = "pipeline is running in existing-only mode, skipping publish step"
-	}
-	return !exists, nil
 }
 
 func (t *Target) PushCommits() (err error) {
