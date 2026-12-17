@@ -249,6 +249,20 @@ func TestChangelogFallbackLinkKeepsTagSlashes(t *testing.T) {
 	assert.Equal(t, server.URL+"/updatecli/project/releases/tag/release/v2.0.0", got[0].URL)
 }
 
+func TestChangelogFallbackLinkDropsQueryAndFragment(t *testing.T) {
+	resetCatalog(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `[{"tag_name":"v2.0.0"},{"tag_name":"v1.0.0"}]`)
+	}))
+	defer server.Close()
+
+	c := newChangelog(server.URL+"/forge/?access_token=secret#top", "project")
+	got := search(t, c, "v1.0.0", "v2.0.0")
+	require.NotEmpty(t, got)
+	assert.Equal(t, server.URL+"/forge/updatecli/project/releases/tag/v2.0.0", got[0].URL)
+}
+
 func TestListReleasesStuckPagination(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

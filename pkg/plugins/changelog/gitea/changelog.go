@@ -57,6 +57,11 @@ func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 		return nil, fmt.Errorf("parsing Gitea URL: %w", err)
 	}
 	baseURL.User = nil
+	// The release path goes after the installation prefix, not into a query or fragment.
+	baseURL.RawQuery = ""
+	baseURL.ForceQuery = false
+	baseURL.Fragment = ""
+	baseURL.RawFragment = ""
 	releaseURLPrefix := fmt.Sprintf("%s/%s/%s/releases/tag/",
 		strings.TrimRight(baseURL.String(), "/"),
 		url.PathEscape(c.Owner),
