@@ -9,6 +9,7 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	giteaChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitea"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 )
 
 // Changelog returns the release notes of the releases matching the tags between two versions.
@@ -24,7 +25,9 @@ func (g *Gitea) Changelog(from, to string) *result.Changelogs {
 
 	changelogs, err := changelog.Search(from, to)
 	if err != nil {
-		log.Debugf("failed to retrieve Gitea release notes for tag %q: %s", to, err)
+		// Errors from the client can quote the configured URL, credentials included.
+		log.Debugf("failed to retrieve Gitea release notes for tag %q: %s",
+			to, strings.ReplaceAll(err.Error(), g.spec.URL, redact.URL(g.spec.URL)))
 	}
 	// Release notes that don't include the target tag would describe an older
 	// version, e.g. when releases weren't created in version order. Tags come
@@ -44,7 +47,8 @@ func (g *Gitea) tagChangelog(tag string) *result.Changelogs {
 
 	baseURL, err := url.Parse(g.spec.URL)
 	if err != nil || baseURL.Host == "" {
-		log.Debugf("failed to build Gitea tag URL from %q: %v", g.spec.URL, err)
+		// The parse error quotes the raw URL, credentials included, so leave it out.
+		log.Debugf("failed to build Gitea tag URL from %q", redact.URL(g.spec.URL))
 		return nil
 	}
 	baseURL.User = nil
