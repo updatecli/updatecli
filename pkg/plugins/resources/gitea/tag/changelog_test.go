@@ -89,6 +89,27 @@ func TestChangelog(t *testing.T) {
 			},
 		},
 		{
+			// An older release in the range is not the release for the new tag,
+			// so its notes would describe the wrong version: link the tag instead.
+			name:       "intermediate release without a release for the new tag",
+			repository: "intermediate",
+			status:     http.StatusOK,
+			releases: `[
+				{"tag_name":"v1.1.0","body":"First","published_at":"2026-01-02T00:00:00Z"}
+			]`,
+			from: "v1.0.0",
+			to:   "v1.2.0",
+			want: func(base string) *result.Changelogs {
+				return &result.Changelogs{
+					{
+						Title: "v1.2.0",
+						Body:  "No release notes found for tag \"v1.2.0\", see " + base + "/updatecli/intermediate/src/tag/v1.2.0",
+						URL:   base + "/updatecli/intermediate/src/tag/v1.2.0",
+					},
+				}
+			},
+		},
+		{
 			// Only the exact tag counts, "ersion" is not the release for "version".
 			name:       "non-version tag only matches exactly",
 			repository: "names",
