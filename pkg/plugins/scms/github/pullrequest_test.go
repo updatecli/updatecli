@@ -2,6 +2,8 @@ package github
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -9,19 +11,24 @@ import (
 	"github.com/shurcooL/githubv4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/updatecli/updatecli/pkg/core/reports"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/github/client"
 )
 
 /*
-mockPullRequestClient implements the GitHub v4 client interface to answer the two queries
-used while cleaning a pull request:
+mockPullRequestClient answers the queries used to look up and clean a pull request:
+  - the parent of a fork
   - the head commit of the working branch
   - the pull request associated to the working branch
 
-Both answers are provided as a list so each call can return a different value, which is
-what happens when Updatecli waits for the GitHub API to catch up with what it just pushed.
+The branch and pull request answers can change between calls as the GitHub API
+catches up with what Updatecli just pushed.
 */
 type mockPullRequestClient struct {
+	queries              int
+	queryErr             error
+	pullRequestVariables map[string]interface{}
+
 	// remoteBranchHeadOids contains the head commit returned for each query
 	remoteBranchHeadOids []string
 	// pullRequests contains the pull request returned for each query.
@@ -33,6 +40,11 @@ type mockPullRequestClient struct {
 }
 
 func (m *mockPullRequestClient) Query(ctx context.Context, q interface{}, variables map[string]interface{}) error {
+	m.queries++
+	if m.queryErr != nil {
+		return m.queryErr
+	}
+
 	query := reflect.ValueOf(q).Elem()
 
 	repository := query.FieldByName("Repository")
@@ -41,7 +53,15 @@ func (m *mockPullRequestClient) Query(ctx context.Context, q interface{}, variab
 		return nil
 	}
 
+	if repository.FieldByName("Parent").IsValid() {
+		return json.Unmarshal([]byte(`{"repository": {
+			"owner": {"login": "user"}, "name": "fork",
+			"parent": {"owner": {"login": "upstream"}, "name": "project"}
+		}}`), q)
+	}
+
 	if pullRequests := repository.FieldByName("PullRequests"); pullRequests.IsValid() {
+		m.pullRequestVariables = variables
 		pullRequest := next(m.pullRequests, &m.pullRequestCounter)
 
 		nodes := []PullRequestApi{pullRequest}
@@ -112,6 +132,50 @@ func newTestPullRequest(c client.Client, remotePullRequest PullRequestApi) PullR
 		},
 		remotePullRequest: remotePullRequest,
 	}
+}
+
+func TestCheckActionExist(t *testing.T) {
+	spec := Spec{Owner: "user", Repository: "fork", Branch: "main"}
+
+	t.Run("look up the pull request directly", func(t *testing.T) {
+		existing := PullRequestApi{
+			ID:   "pr-id",
+			Url:  "https://github.com/user/fork/pull/1",
+			Body: "Update dependencies",
+		}
+		t.Cleanup(func() { delete(AnnouncedExistingPullRequest, existing.ID) })
+
+		c := &mockPullRequestClient{pullRequests: []PullRequestApi{existing}}
+		pr, err := NewAction(ActionSpec{}, &Github{Spec: spec, client: c})
+		require.NoError(t, err)
+
+		var report reports.Action
+		require.NoError(t, pr.CheckActionExist(t.Context(), &report))
+		assert.Equal(t, existing.Url, report.Link)
+		assert.Equal(t, 1, c.queries)
+		assert.Equal(t, githubv4.String("user"), c.pullRequestVariables[keyOwner])
+		assert.Equal(t, githubv4.String("fork"), c.pullRequestVariables[keyName])
+	})
+
+	t.Run("look up the pull request on the parent", func(t *testing.T) {
+		c := &mockPullRequestClient{}
+		pr, err := NewAction(ActionSpec{Parent: true}, &Github{Spec: spec, client: c})
+		require.NoError(t, err)
+		require.NoError(t, pr.CheckActionExist(t.Context(), &reports.Action{}))
+
+		assert.Equal(t, githubv4.String("upstream"), c.pullRequestVariables[keyOwner])
+		assert.Equal(t, githubv4.String("project"), c.pullRequestVariables[keyName])
+	})
+
+	t.Run("retry the pull request without querying the rate limit separately", func(t *testing.T) {
+		c := &mockPullRequestClient{queryErr: errors.New("You have exceeded a secondary rate limit.")}
+		pr, err := NewAction(ActionSpec{}, &Github{Spec: spec, client: c})
+		require.NoError(t, err)
+
+		err = pr.CheckActionExist(t.Context(), &reports.Action{})
+		require.ErrorContains(t, err, ErrAPIRateLimitExceededFinalAttempt)
+		assert.Equal(t, client.MaxRetry+1, c.queries)
+	})
 }
 
 func TestIsPullRequestEmpty(t *testing.T) {
