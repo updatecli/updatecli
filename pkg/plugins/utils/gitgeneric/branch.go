@@ -97,8 +97,7 @@ func (g GoGit) Branches(workingDir string) (branches []string, err error) {
 
 }
 
-// NewBranch create a tag then return a boolean to indicate if
-// the tag was created or not.
+// NewBranch creates a local branch at HEAD.
 func (g GoGit) NewBranch(branch, workingDir string) (bool, error) {
 
 	r, err := git.PlainOpen(workingDir)
@@ -117,13 +116,16 @@ func (g GoGit) NewBranch(branch, workingDir string) (bool, error) {
 		return false, fmt.Errorf("branch %q is not a branch", head.Name())
 	}
 
-	// Create a new plumbing.HashReference object with the name of the branch
-	// and the hash from the HEAD. The reference name should be a full reference
-	// name and not an abbreviated one, as is used on the git cli.
-	//
-	// For tags we should use `refs/tags/%s` instead of `refs/heads/%s` used
-	// for branches.
+	// A failed push can leave the branch at HEAD. Allow retrying it, but don't
+	// reset a local branch that points to another commit.
 	refName := plumbing.NewBranchReferenceName(branch)
+	existing, err := r.Reference(refName, true)
+	if err != nil && err != plumbing.ErrReferenceNotFound {
+		return false, err
+	}
+	if err == nil && existing.Hash() != head.Hash() {
+		return false, fmt.Errorf("local branch %q already exists at a different commit", branch)
+	}
 	ref := plumbing.NewHashReference(refName, head.Hash())
 
 	// The created reference is saved in the storage.
@@ -135,9 +137,8 @@ func (g GoGit) NewBranch(branch, workingDir string) (bool, error) {
 	return true, nil
 }
 
-// PushBranch publish a single branch created locally
-func (g GoGit) PushBranch(branch string, username string, password string, workingDir string, force bool) error {
-
+// PushBranch publishes a new branch. Unlike a working branch, it must never be force pushed.
+func (g GoGit) PushBranch(branch, username, password, workingDir string) error {
 	auth := transportHttp.BasicAuth{
 		Username: username, // anything except an empty string
 		Password: password,
@@ -149,23 +150,27 @@ func (g GoGit) PushBranch(branch string, username string, password string, worki
 		return fmt.Errorf("opening %q git directory: %s", workingDir, err)
 	}
 
-	log.Debugf("Pushing git branch: %q", branch)
-
-	// By default don't force push
-	refspec := config.RefSpec("refs/heads/" + branch + ":refs/heads/" + branch)
-
-	if force {
-		refspec = config.RefSpec("+refs/heads/" + branch + ":refs/heads/" + branch)
+	remote, err := r.Remote(DefaultRemoteReferenceName)
+	if err != nil {
+		return err
+	}
+	// go-git lists the first URL but pushes to the last one.
+	if urls := remote.Config().URLs; len(urls) > 1 && urls[0] != urls[len(urls)-1] {
+		return fmt.Errorf("cannot create branch %q with different fetch and push URLs", branch)
 	}
 
+	log.Debugf("Pushing git branch: %q", branch)
+
+	refspec := config.RefSpec("refs/heads/" + branch + ":refs/heads/" + branch)
+
 	po := &git.PushOptions{
-		RemoteName: "origin",
+		RemoteName: DefaultRemoteReferenceName,
 		Progress:   log.Progress(),
 		RefSpecs:   []config.RefSpec{refspec},
 		Auth:       &auth,
 	}
 
-	err = r.Push(po)
+	err = remote.Push(po)
 
 	if err != nil {
 		if err == git.NoErrAlreadyUpToDate {

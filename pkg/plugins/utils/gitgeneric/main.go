@@ -56,7 +56,7 @@ type GitHandler interface {
 	Pull(username, password, gitRepositoryPath, branch string, singleBranch, forceReset bool, depth *int) error
 	Push(username string, password string, workingDir string, force bool) (bool, error)
 	PushTag(tag string, username string, password string, workingDir string, force bool) error
-	PushBranch(branch string, username string, password string, workingDir string, force bool) error
+	PushBranch(branch, username, password, workingDir string) error
 	RemoteURLs(workingDir string) (map[string]string, error)
 	SanitizeBranchName(branch string) string
 	SquashCommit(repoDir, baseBranch, featureBranch string, options SquashCommitOptions) error
