@@ -24,6 +24,21 @@ func TestURL(t *testing.T) {
 			expected: "https://****:****@gitea.example/%zz",
 		},
 		{
+			name:     "redact credentials before a scheme delimiter in the query of an invalid URL",
+			input:    "_bot:s3cret@gitea.example/%zz?next=https://example.com",
+			expected: "****:****@gitea.example/%zz?next=https://example.com",
+		},
+		{
+			name:     "mask a secret query value after an @ in the query of an invalid URL",
+			input:    "https://example.com/%zz?email=a@b.example&token=abc#top",
+			expected: "https://****:****@b.example&token=****#top",
+		},
+		{
+			name:     "redact a password with an unescaped question mark from an invalid URL",
+			input:    "https://bot:s3?cret@gitea.example/%zz",
+			expected: "https://****:****@gitea.example/%zz",
+		},
+		{
 			name:     "mask secret query values and keep the others in order",
 			input:    "https://example.com/api?package=foo&access_token=abc&Private-Token=x&PRIVATE_TOKEN=def&b=2",
 			expected: "https://example.com/api?package=foo&access_token=****&Private-Token=x&PRIVATE_TOKEN=****&b=2",

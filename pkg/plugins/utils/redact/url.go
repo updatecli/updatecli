@@ -52,24 +52,55 @@ func URL(input string) string {
 }
 
 // redactInvalidURL hides the userinfo and secret query values of a URL that
-// url.Parse rejects. Credentials may contain unescaped "/", "#" or "@", so it
-// redacts up to the last "@": it may hide more than the userinfo, never less.
+// url.Parse rejects. Credentials may contain unescaped "/", "?", "#" or "@",
+// so it redacts up to the last "@": it may hide more than the userinfo, never
+// less.
 func redactInvalidURL(input string) string {
-	start := 0
-	if i := strings.Index(input, "://"); i >= 0 {
-		start = i + len("://")
-	}
+	start := schemeEnd(input)
 
 	if at := strings.LastIndex(input[start:], "@"); at >= 0 {
-		input = input[:start] + mask + ":" + mask + input[start+at:]
+		at += start
+		redacted := input[:start] + mask + ":" + mask + "@"
+		rest := input[at+len("@"):]
+		// A "?" before the "@" means the "@" may sit in query data: what
+		// follows it is then the end of the query, still to be masked.
+		if strings.Contains(input[start:at], "?") {
+			return redacted + maskQueryAndFragment(rest)
+		}
+		input = redacted + rest
 	}
 
 	before, query, found := strings.Cut(input, "?")
 	if !found {
 		return input
 	}
-	query, fragment, hasFragment := strings.Cut(query, "#")
-	output := before + "?" + maskQuery(query)
+	return before + "?" + maskQueryAndFragment(query)
+}
+
+// schemeEnd returns the index right after the "://" that follows a scheme at
+// the beginning of input, or 0 when input doesn't start with a scheme, so a
+// "://" in the path or query is ignored.
+func schemeEnd(input string) int {
+	i := strings.Index(input, "://")
+	if i <= 0 {
+		return 0
+	}
+	for j, c := range input[:i] {
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z':
+		case j > 0 && ('0' <= c && c <= '9' || c == '+' || c == '-' || c == '.'):
+		default:
+			return 0
+		}
+	}
+	return i + len("://")
+}
+
+// maskQueryAndFragment masks the secret values of a raw query that may be
+// followed by a "#" fragment, and keeps the fragment.
+func maskQueryAndFragment(rawQuery string) string {
+	query, fragment, hasFragment := strings.Cut(rawQuery, "#")
+	output := maskQuery(query)
 	if hasFragment {
 		output += "#" + fragment
 	}
