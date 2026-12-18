@@ -247,6 +247,12 @@ func TestRepositoryURL(t *testing.T) {
 		{name: "default registry over http", registry: "http://Registry.npmjs.org", defaults: []string{"https://registry.npmjs.org/"}, want: ""},
 		{name: "custom registry", registry: "https://user:pass@NPM.example.com/repo/?token=x", defaults: []string{"https://registry.npmjs.org"}, want: "https://npm.example.com/repo"},
 		{name: "no scheme", registry: "npm.example.com", want: "https://npm.example.com"},
+		{name: "https default port", registry: "https://npm.example.com:443/repo", want: "https://npm.example.com/repo"},
+		{name: "http default port", registry: "http://npm.example.com:80/repo", want: "http://npm.example.com/repo"},
+		{name: "https port over http", registry: "http://npm.example.com:443/repo", want: "http://npm.example.com:443/repo"},
+		{name: "other https port", registry: "https://npm.example.com:8443/repo", want: "https://npm.example.com:8443/repo"},
+		{name: "default registry on its default port", registry: "https://registry.npmjs.org:443", defaults: []string{"https://registry.npmjs.org"}, want: ""},
+		{name: "ipv6 host on its default port", registry: "https://[2001:db8::1]:443/repo", want: "https://[2001:db8::1]/repo"},
 	}
 
 	for _, tt := range tests {
@@ -936,4 +942,23 @@ func gitea(t *testing.T) string {
 	got, err := FromRepo("https://example.com/gitea", "", "org", "repo")
 	require.NoError(t, err)
 	return got
+}
+
+// TestCanonicalDefaultPort checks that a manifest purl naming a registry on the default
+// port of its scheme agrees with one naming it without port.
+func TestCanonicalDefaultPort(t *testing.T) {
+	tests := []struct {
+		purl string
+		want string
+	}{
+		{purl: "pkg:helm/mychart?repository_url=https://charts.example.com:443/stable", want: "pkg:helm/mychart?repository_url=https:%2F%2Fcharts.example.com%2Fstable"},
+		{purl: "pkg:helm/mychart?repository_url=http://charts.example.com:443/stable", want: "pkg:helm/mychart?repository_url=http:%2F%2Fcharts.example.com:443%2Fstable"},
+		{purl: "pkg:npm/left-pad?repository_url=https://registry.npmjs.org:443", want: "pkg:npm/left-pad"},
+	}
+
+	for _, tt := range tests {
+		got, err := Canonical(tt.purl)
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, got)
+	}
 }

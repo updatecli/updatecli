@@ -33,6 +33,11 @@ const (
 	// QualifierDownloadURL is the url a package is downloaded from. Updatecli never
 	// sets it, but a purl written in a manifest may.
 	QualifierDownloadURL = "download_url"
+
+	// schemeHTTP and schemeHTTPS are the web url schemes, whose default ports a
+	// canonical url leaves out.
+	schemeHTTP  = "http"
+	schemeHTTPS = "https"
 )
 
 var (
@@ -58,8 +63,8 @@ var (
 	// allowedSchemes lists the url schemes a purl url qualifier may use. Any other,
 	// such as "file", "unix" or a git remote helper, names no remote package.
 	allowedSchemes = map[string]bool{
-		"http":      true,
-		"https":     true,
+		schemeHTTP:  true,
+		schemeHTTPS: true,
 		"ssh":       true,
 		"git":       true,
 		"git+http":  true,
@@ -421,9 +426,10 @@ func withoutScheme(u string) string {
 	return u
 }
 
-// canonicalURL returns a url without credentials, query, fragment or trailing slash,
-// and with a lower-cased scheme and host. A url without scheme is taken as https.
-// It returns an empty string for a url checkURL refuses.
+// canonicalURL returns a url without credentials, query, fragment, trailing slash or
+// default port, 80 for http and 443 for https, and with a lower-cased scheme and host.
+// A url without scheme is taken as https. Any other port, such as 443 over http or
+// 8443 over https, is kept. It returns an empty string for a url checkURL refuses.
 func canonicalURL(raw string) string {
 	u, ok := checkURL(raw)
 	if !ok {
@@ -437,6 +443,9 @@ func canonicalURL(raw string) string {
 	u.RawFragment = ""
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Host = strings.ToLower(u.Host)
+	if port := u.Port(); u.Scheme == schemeHTTPS && port == "443" || u.Scheme == schemeHTTP && port == "80" {
+		u.Host = strings.TrimSuffix(u.Host, ":"+port)
+	}
 	u.Path = strings.TrimRight(u.Path, "/")
 	u.RawPath = ""
 
@@ -535,11 +544,11 @@ func canonicalQualifierURL(purlType, key, raw string) (string, error) {
 // left out, so a ssh and a https remote of a repository agree.
 func webPort(scheme, port string) string {
 	switch strings.TrimPrefix(strings.ToLower(scheme), "git+") {
-	case "https":
+	case schemeHTTPS:
 		if port != "443" {
 			return port
 		}
-	case "http":
+	case schemeHTTP:
 		if port != "80" {
 			return port
 		}
