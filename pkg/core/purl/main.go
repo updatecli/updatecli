@@ -330,7 +330,7 @@ func manifestPurlHoldsCredentials(raw string, p packageurl.PackageURL) error {
 // own purl type, any other one the generic type with a "vcs_url" qualifier, so
 // every resource reading the same repository reports the same purl.
 func FromRepoURL(repoURL string) (string, error) {
-	host, path, err := splitRepoURL(repoURL)
+	vcsScheme, host, path, err := splitRepoURL(repoURL)
 	if err != nil {
 		return "", err
 	}
@@ -348,32 +348,28 @@ func FromRepoURL(repoURL string) (string, error) {
 	}
 
 	return Build(packageurl.TypeGeneric, "", name, map[string]string{
-		QualifierVCSURL: "git+https://" + host + "/" + path,
+		QualifierVCSURL: vcsScheme + "://" + host + "/" + path,
 	})
 }
 
 // FromRepo returns the purl of the repository owner/repository served by the
 // instance at baseURL. An empty baseURL means the public service of defaultHost.
-// The path of baseURL is kept, so an instance served under a sub-path, such as
-// https://example.com/gitea, gives the same purl as a git url of the repository.
+// The scheme, port and path of baseURL are kept, so an instance served under a
+// sub-path, such as https://example.com/gitea, gives the same purl as a git url of
+// the repository.
 func FromRepo(baseURL, defaultHost, owner, repository string) (string, error) {
 	if owner == "" || repository == "" {
 		return "", errors.New("missing owner or repository")
 	}
 
-	base := defaultHost
+	base := "https://" + defaultHost
 	if baseURL != "" {
 		u, err := url.Parse(baseURL)
 		if err != nil || u.Host == "" || !allowedSchemes[strings.ToLower(u.Scheme)] || HidesCredentials(u) || misreadAuthority(u) {
 			return "", errors.New("parsing the instance url")
 		}
-		base = u.Hostname()
-		if strings.Contains(base, ":") {
-			base = "[" + base + "]"
-		}
-		if port := webPort(u.Scheme, u.Port()); port != "" {
-			base += ":" + port
-		}
+		// splitRepoURL normalizes the port as for any remote of the repository.
+		base = strings.ToLower(u.Scheme) + "://" + u.Host
 		// The escaped path keeps an encoded delimiter, such as "%3F", encoded, so it is
 		// not read as a query or a fragment of the url composed below, which refuses it.
 		if path := strings.Trim(u.EscapedPath(), "/"); path != "" {
@@ -381,7 +377,7 @@ func FromRepo(baseURL, defaultHost, owner, repository string) (string, error) {
 		}
 	}
 
-	return FromRepoURL("https://" + base + "/" + owner + "/" + repository)
+	return FromRepoURL(base + "/" + owner + "/" + repository)
 }
 
 // RepositoryURL returns the value of the "repository_url" qualifier for a package
@@ -519,11 +515,11 @@ func canonicalQualifierURL(purlType, key, raw string) (string, error) {
 		if !strings.Contains(repoURL, "://") {
 			repoURL = "https://" + repoURL
 		}
-		host, path, err := splitRepoURL(repoURL)
+		vcsScheme, host, path, err := splitRepoURL(repoURL)
 		if err != nil || path == "" {
 			return "", errQualifierCredentials
 		}
-		return "git+https://" + host + "/" + path, nil
+		return vcsScheme + "://" + host + "/" + path, nil
 	}
 
 	if !strings.Contains(raw, "://") {
@@ -566,17 +562,21 @@ func redactQualifiers(purl string) string {
 	return "pkg:" + purlType + "/..."
 }
 
-// splitRepoURL returns the lower-cased host and the repository path of a git url,
-// without credentials, default or non-web port (see webPort), ".git" suffix, or leading and trailing slashes.
+// splitRepoURL returns the "vcs_url" scheme, the lower-cased host and the repository
+// path of a git url, without credentials, default or non-web port (see webPort),
+// ".git" suffix, or leading and trailing slashes.
+// The scheme is "git+https", so the http(s) and ssh remotes of a repository agree,
+// except for a http url on port 443: "git+https" would make that port the default one
+// and drop it from the canonical form, so it stays "git+http" to keep it.
 // It refuses a url that may hide a secret or name the machine running Updatecli,
 // whose path would publish the local layout. Errors never quote the url.
-func splitRepoURL(repoURL string) (host, path string, err error) {
+func splitRepoURL(repoURL string) (vcsScheme, host, path string, err error) {
 	raw := strings.TrimSpace(repoURL)
 	if raw == "" {
-		return "", "", errors.New("empty repository url")
+		return "", "", "", errors.New("empty repository url")
 	}
 	if hasSpaceOrControl(raw) {
-		return "", "", errors.New("repository url: unsupported format")
+		return "", "", "", errors.New("repository url: unsupported format")
 	}
 
 	raw = strings.TrimPrefix(raw, "git+")
@@ -593,7 +593,7 @@ func splitRepoURL(repoURL string) (host, path string, err error) {
 		hostPart := before[strings.LastIndex(before, "@")+1:]
 		if !found || strings.Contains(before, "/") || strings.Contains(firstSegment, "@") || strings.HasPrefix(after, ":") ||
 			(!strings.Contains(hostPart, ".") && net.ParseIP(hostPart) == nil) {
-			return "", "", errors.New("repository url: unsupported format")
+			return "", "", "", errors.New("repository url: unsupported format")
 		}
 		raw = "ssh://" + before + "/" + after
 	}
@@ -602,20 +602,20 @@ func splitRepoURL(repoURL string) (host, path string, err error) {
 	if err != nil {
 		// url.Parse errors quote a piece of the url, such as the bad port, which may
 		// be part of a token, so neither the url nor the error is shown.
-		return "", "", errors.New("parsing repository url")
+		return "", "", "", errors.New("parsing repository url")
 	}
 
 	if HidesCredentials(u) {
-		return "", "", errInURLCredentials
+		return "", "", "", errInURLCredentials
 	}
 
 	if u.Opaque != "" || !allowedSchemes[strings.ToLower(u.Scheme)] || misreadAuthority(u) {
-		return "", "", errors.New("repository url: unsupported scheme")
+		return "", "", "", errors.New("repository url: unsupported scheme")
 	}
 
 	host = strings.ToLower(u.Hostname())
 	if !remoteHost(host) {
-		return "", "", errors.New("repository url: a local or missing host has no package url")
+		return "", "", "", errors.New("repository url: a local or missing host has no package url")
 	}
 
 	// An IPv6 address keeps its brackets, so the url stays valid.
@@ -623,21 +623,25 @@ func splitRepoURL(repoURL string) (host, path string, err error) {
 		host = "[" + host + "]"
 	}
 
+	vcsScheme = "git+https"
 	if port := webPort(u.Scheme, u.Port()); port != "" {
 		host += ":" + port
+		if port == "443" {
+			vcsScheme = "git+http"
+		}
 	}
 
 	// A decoded path holding a query, fragment or parameter separator, or a "%" left
 	// by double encoding, may hide a token.
 	if strings.ContainsAny(u.Path, "?#;%") || hasSpaceOrControl(u.Path) {
-		return "", "", errors.New("repository url: unsupported path")
+		return "", "", "", errors.New("repository url: unsupported path")
 	}
 
 	path = strings.Trim(u.Path, "/")
 	path = strings.TrimSuffix(path, ".git")
 	path = strings.Trim(path, "/")
 
-	return host, path, nil
+	return vcsScheme, host, path, nil
 }
 
 // HidesCredentials reports whether a parsed url carries credentials outside its

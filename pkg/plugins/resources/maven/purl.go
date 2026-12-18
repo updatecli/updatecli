@@ -28,7 +28,8 @@ func (m *Maven) Purl() (string, error) {
 		return "", err
 	}
 
-	if repositoryURL == "" {
+	// "repository" set, even to Maven Central, takes precedence over "repositories".
+	if m.spec.Repository == "" {
 		for _, repository := range m.spec.Repositories {
 			u, err := purl.RepositoryURL(repository, central...)
 			if err != nil {

@@ -904,6 +904,22 @@ func TestEquivalentSpellings(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "pkg:github/updatecli/updatecli", github)
 
+	// A http remote on port 443 keeps that port, and its canonical form is stable.
+	httpOn443, err := FromRepoURL("http://git.example.com:443/org/repo.git")
+	require.NoError(t, err)
+	assert.Equal(t, "pkg:generic/repo?vcs_url=git%2Bhttp:%2F%2Fgit.example.com:443%2Forg%2Frepo", httpOn443)
+	assert.Equal(t, httpOn443, canonical(httpOn443))
+	assert.Equal(t, httpOn443, canonical("pkg:generic/repo?vcs_url=http:%2F%2Fgit.example.com:443%2Forg%2Frepo"))
+	fromHTTPInstance, err := FromRepo("http://git.example.com:443", "", "org", "repo")
+	require.NoError(t, err)
+	assert.Equal(t, httpOn443, fromHTTPInstance)
+	for _, p := range []string{onPort, inferred, gitea(t)} {
+		assert.Equal(t, p, canonical(p), "canonical form must be stable")
+	}
+	fromHTTP, err := FromRepo("http://git.example.com", "", "org", "repo")
+	require.NoError(t, err)
+	assert.Equal(t, inferred, fromHTTP)
+
 	// An instance sub-path keeps working, an encoded delimiter in it is refused.
 	gitea, err := FromRepo("https://example.com/gitea/", "", "org", "repo")
 	require.NoError(t, err)
@@ -913,4 +929,11 @@ func TestEquivalentSpellings(t *testing.T) {
 		require.Error(t, err, base)
 		assert.Empty(t, got)
 	}
+}
+
+func gitea(t *testing.T) string {
+	t.Helper()
+	got, err := FromRepo("https://example.com/gitea", "", "org", "repo")
+	require.NoError(t, err)
+	return got
 }

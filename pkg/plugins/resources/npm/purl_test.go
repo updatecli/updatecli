@@ -54,6 +54,27 @@ func TestPurlScopedRegistry(t *testing.T) {
 	assert.Equal(t, "pkg:npm/%40company/lib?repository_url=https:%2F%2Fnpm.company.com", got)
 }
 
+func TestPurlScopedRegistryPathLeftOut(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".npmrc"),
+		[]byte("@acme:registry=https://npm.fury.io/s3cr3t/\n//npm.fury.io/s3cr3t/:_authToken=x\n"), 0o600))
+
+	n, err := New(Spec{Name: "@acme/lib"})
+	require.NoError(t, err)
+
+	got, err := n.Purl()
+	require.NoError(t, err)
+	assert.Empty(t, got, "a npmrc registry path, missing from the report configuration, must not be published")
+
+	// The same registry set by "url", which reports carry anyway, keeps its identity.
+	n, err = New(Spec{Name: "lib", URL: "https://npm.fury.io/acme/"})
+	require.NoError(t, err)
+	got, err = n.Purl()
+	require.NoError(t, err)
+	assert.Equal(t, "pkg:npm/lib?repository_url=https:%2F%2Fnpm.fury.io%2Facme", got)
+}
+
 func TestPurlScopedRegistryWithoutToken(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

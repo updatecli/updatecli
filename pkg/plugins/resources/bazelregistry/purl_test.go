@@ -21,9 +21,9 @@ func TestPurl(t *testing.T) {
 			want: "pkg:bazel/rules_go?repository_url=https:%2F%2Fmycompany.com%2Fbazel-registry",
 		},
 		{
-			name: "custom registry with a query",
+			name: "custom registry with a query, which may select another feed",
 			spec: Spec{Module: "rules_go", URL: "https://mycompany.com/bazel-registry/modules/{module}/metadata.json?ref=main"},
-			want: "pkg:bazel/rules_go?repository_url=https:%2F%2Fmycompany.com%2Fbazel-registry",
+			want: "",
 		},
 	}
 

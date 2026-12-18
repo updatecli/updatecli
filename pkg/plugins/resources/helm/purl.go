@@ -39,7 +39,8 @@ func (c *Chart) Purl() (string, error) {
 	registry := c.spec.URL
 	if !strings.HasPrefix(registry, ociScheme) {
 		if u, err := url.Parse(registry); err == nil {
-			u.Path = strings.TrimSuffix(strings.TrimRight(u.Path, "/"), "/index.yaml")
+			// Only a path ending with the index names it: "index.yaml/" is a directory.
+			u.Path = strings.TrimSuffix(u.Path, "/index.yaml")
 			u.RawPath = ""
 			registry = u.String()
 		}
