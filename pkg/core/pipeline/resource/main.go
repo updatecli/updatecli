@@ -298,6 +298,23 @@ func New(rs ResourceConfig) (resource Resource, err error) {
 	}
 }
 
+// Identifier is implemented by the resources that know which package they query.
+// It is optional: a resource not implementing it reports no package identity.
+type Identifier interface {
+	// Purl returns the canonical package URL of the queried package, without version,
+	// such as "pkg:npm/%40updatecli/website". Build it with the pkg/core/purl helpers.
+	Purl() (string, error)
+}
+
+// SCMIdentifier is implemented by the resources whose package is the git repository
+// they read, such as gittag. When their spec names no repository, they read the one
+// of the scm attached to the resource, which only the pipeline knows.
+type SCMIdentifier interface {
+	// PurlFromSCM returns the package URL of the package read through the scm cloned
+	// from scmURL, or an empty string when the resource does not read the scm.
+	PurlFromSCM(scmURL string) (string, error)
+}
+
 // Resource allow to manipulate a resource that can be a source, a condition or a target
 type Resource interface {
 	// Source returns the resource value
