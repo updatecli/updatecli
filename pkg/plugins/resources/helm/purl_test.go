@@ -69,6 +69,11 @@ func TestPurl(t *testing.T) {
 			want: "",
 		},
 		{
+			name: "no repository url",
+			spec: Spec{Name: "mychart"},
+			want: "",
+		},
+		{
 			name:    "missing chart name",
 			spec:    Spec{URL: "https://charts.jenkins.io", File: "Chart.yaml", Key: "$.version"},
 			wantErr: true,

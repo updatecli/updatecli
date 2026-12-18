@@ -21,15 +21,17 @@ const (
 // A chart served from a chart repository gets the "helm" type, and its
 // "repository_url" is the repository url.
 // Credentials and query parameters of the url are left out, as purls are published
-// in reports. A chart read from a local repository, "file://" or a path, gives no purl.
+// in reports. A chart read from a local repository, "file://", a path or no url at
+// all, gives no purl.
 func (c *Chart) Purl() (string, error) {
-	if c.spec.Name == "" || c.spec.URL == "" {
-		return "", errors.New("missing chart name or repository url")
+	if c.spec.Name == "" {
+		return "", errors.New("missing chart name")
 	}
 
-	// A local chart repository, a "file://" url or a path without scheme, identifies
-	// no package, and its path would publish the layout of the machine running
-	// Updatecli. The test matches the one Source uses to pick a remote reader.
+	// A local chart repository, a "file://" url, a path without scheme or no url,
+	// which reads the index of the working directory, identifies no package, and its
+	// path would publish the layout of the machine running Updatecli. The test
+	// matches the one Source uses to pick a remote reader.
 	if !strings.HasPrefix(c.spec.URL, "https://") && !strings.HasPrefix(c.spec.URL, "http://") && !strings.HasPrefix(c.spec.URL, ociScheme) {
 		return "", nil
 	}
