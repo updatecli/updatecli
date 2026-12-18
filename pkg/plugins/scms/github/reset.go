@@ -93,6 +93,56 @@ func (g *Github) queryRef(ctx context.Context, branch string, retry int) (reposi
 	return q.Repository.ID, q.Repository.Ref.ID, q.Repository.Ref.Target.Oid, nil
 }
 
+// fastForwardWorkingBranch moves workingBranch on GitHub from remoteOid to
+// localOid, the head of the local working branch, when the local branch is
+// ahead of it, and returns the commit the next commit must be created on top
+// of.
+//
+// The local working branch can be ahead of the remote one without any local
+// commit. Checkout pulls the source branch into it, so a working branch left
+// behind the source branch, for instance by an earlier pull request merged
+// without deleting its branch, is only fast-forwarded locally. Committing on
+// remoteOid would then apply files compared against the local tree to another
+// tree, and the next push would force the local branch over that commit.
+//
+// If remoteOid isn't an ancestor of localOid in the local repository, the
+// local branch isn't ahead: it hasn't caught up with a commit created just
+// before, or it diverged. The commit is then created on remoteOid as before.
+// Otherwise a failed update is returned as an error rather than creating the
+// commit on the stale remote head. The update isn't forced, so it can't drop
+// a commit pushed to the branch in the meantime either.
+func (g *Github) fastForwardWorkingBranch(ctx context.Context, workingDir, workingBranch, remoteOid, localOid string) (string, error) {
+	ahead, err := g.nativeGitHandler.IsAncestor(remoteOid, localOid, workingDir)
+	if err != nil {
+		return "", fmt.Errorf("checking whether branch %q is behind the local head %q: %w", workingBranch, localOid, err)
+	}
+	if !ahead {
+		return remoteOid, nil
+	}
+
+	_, refID, headOid, err := g.queryRef(ctx, workingBranch, 0)
+	if err != nil {
+		return "", err
+	}
+	if refID == "" || headOid != remoteOid {
+		// The branch changed since its head was read. Creating the commit
+		// on remoteOid fails and CreateCommit retries with the new head.
+		return remoteOid, nil
+	}
+
+	var updated updateRefMutation
+	if err := g.client.Mutate(ctx, &updated, githubv4.UpdateRefInput{
+		RefID: refID,
+		Oid:   githubv4.GitObjectID(localOid),
+		Force: githubv4.NewBoolean(false),
+	}, nil); err != nil {
+		return "", fmt.Errorf("fast-forwarding branch %q from %q to the local head %q: %w", workingBranch, remoteOid, localOid, err)
+	}
+
+	log.Debugf("branch %q fast-forwarded from %q to the local head %q", workingBranch, remoteOid, localOid)
+	return localOid, nil
+}
+
 // commitOnSourceBranch creates a commit with fileChanges whose parent is
 // sourceOid, the source branch commit the working branch was reset to, then
 // points workingBranch at it.
