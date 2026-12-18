@@ -1,0 +1,51 @@
+package helm
+
+import (
+	"errors"
+	"strings"
+
+	packageurl "github.com/package-url/packageurl-go"
+
+	"github.com/updatecli/updatecli/pkg/core/purl"
+)
+
+const (
+	ociScheme = "oci://"
+)
+
+// Purl returns the package URL of the chart, without version.
+// A chart served from an OCI registry is an OCI artifact, so it gets the "oci" type,
+// and its "repository_url" is the repository of the chart, registry path and chart
+// name, without scheme, such as ghcr.io/org/charts/mychart.
+// A chart served from a chart repository gets the "helm" type, and its
+// "repository_url" is the repository url.
+// Credentials and query parameters of the url are left out, as purls are published
+// in reports. A chart read from a local repository, "file://" or a path, gives no purl.
+func (c *Chart) Purl() (string, error) {
+	if c.spec.Name == "" || c.spec.URL == "" {
+		return "", errors.New("missing chart name or repository url")
+	}
+
+	// A local chart repository, a "file://" url or a path without scheme, identifies
+	// no package, and its path would publish the layout of the machine running
+	// Updatecli. The test matches the one Source uses to pick a remote reader.
+	if !strings.HasPrefix(c.spec.URL, "https://") && !strings.HasPrefix(c.spec.URL, "http://") && !strings.HasPrefix(c.spec.URL, ociScheme) {
+		return "", nil
+	}
+
+	repositoryURL, err := purl.RepositoryURL(c.spec.URL)
+	if err != nil {
+		return "", err
+	}
+	purlType := packageurl.TypeHelm
+
+	if strings.HasPrefix(repositoryURL, ociScheme) {
+		// The oci "repository_url" is the repository of the artifact, its name included.
+		repositoryURL = strings.TrimPrefix(repositoryURL, ociScheme) + "/" + c.spec.Name
+		purlType = packageurl.TypeOCI
+	}
+
+	return purl.Build(purlType, "", c.spec.Name, map[string]string{
+		purl.QualifierRepositoryURL: repositoryURL,
+	})
+}
