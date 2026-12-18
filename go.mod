@@ -23,7 +23,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.85.1
 	github.com/aws/smithy-go v1.29.0
 	github.com/beevik/etree v1.8.1
-	github.com/charmbracelet/lipgloss v1.1.0
+	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/coreos/go-systemd/v22 v22.7.0
 	github.com/drone/go-scm v1.42.23
 	github.com/extism/go-sdk v1.7.1
