@@ -12,7 +12,7 @@ import (
 // An empty "url" means gitlab.com, like the GitLab client does.
 func (g *Gitlab) Purl() (string, error) {
 	return purl.FromRepo(
-		client.EnsureValidURL(strings.TrimSpace(g.spec.URL)),
+		client.InstanceURL(client.EnsureValidURL(strings.TrimSpace(g.spec.URL))),
 		client.GITLABDOMAIN,
 		g.spec.Owner,
 		g.spec.Repository,

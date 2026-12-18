@@ -777,10 +777,10 @@ func TestRound6(t *testing.T) {
 	// A url qualifier written unencoded may come last, or be encoded.
 	got, err = Canonical("pkg:generic/name?tag=v1&vcs_url=https://host.example.com/x")
 	require.NoError(t, err)
-	assert.Equal(t, "pkg:generic/name?tag=v1&vcs_url=https:%2F%2Fhost.example.com%2Fx", got)
+	assert.Equal(t, "pkg:generic/name?tag=v1&vcs_url=git%2Bhttps:%2F%2Fhost.example.com%2Fx", got)
 	got, err = Canonical("pkg:generic/name?vcs_url=https:%2F%2Fhost.example.com%2Fx&tag=v1")
 	require.NoError(t, err)
-	assert.Equal(t, "pkg:generic/name?tag=v1&vcs_url=https:%2F%2Fhost.example.com%2Fx", got)
+	assert.Equal(t, "pkg:generic/name?tag=v1&vcs_url=git%2Bhttps:%2F%2Fhost.example.com%2Fx", got)
 }
 
 // TestRound7 checks that the machine running Updatecli is refused under its own
@@ -850,4 +850,67 @@ func TestRound8(t *testing.T) {
 	require.Error(t, err)
 	_, err = RepositoryURL("https://host.example/a%7Fb")
 	require.ErrorIs(t, err, ErrInvalidRepositoryURL)
+}
+
+// TestEquivalentSpellings checks that equivalent spellings of a package, declared or
+// inferred, give one identity, and that distinct packages keep distinct ones.
+func TestEquivalentSpellings(t *testing.T) {
+	canonical := func(raw string) string {
+		t.Helper()
+		got, err := Canonical(raw)
+		require.NoError(t, err)
+		return got
+	}
+
+	// PEP 503: runs of "-", "_" and "." fold into "-", case ignored.
+	for _, name := range []string{"Foo.Bar", "foo__bar", "foo-_.bar", "FOO_BAR"} {
+		got, err := Build("pypi", "", name, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "pkg:pypi/foo-bar", got, name)
+		assert.Equal(t, "pkg:pypi/foo-bar", canonical("pkg:pypi/"+name), name)
+	}
+
+	// The public Terraform registry, spelled out, is the default one.
+	assert.Equal(t, "pkg:terraform/hashicorp/aws?type=provider",
+		canonical("pkg:terraform/hashicorp/aws?repository_url=registry.terraform.io&type=provider"))
+	assert.Equal(t, "pkg:terraform/acme/aws?repository_url=tf.example.com&type=provider",
+		canonical("pkg:terraform/acme/aws?repository_url=tf.example.com&type=provider"))
+
+	// A declared git vcs_url matches the identity inferred from any remote.
+	inferred, err := FromRepoURL("git@git.example.com:org/repo.git")
+	require.NoError(t, err)
+	for _, vcsURL := range []string{
+		"git+ssh://git@git.example.com/org/repo.git",
+		"git+ssh:%2F%2Fgit@git.example.com:2222%2Forg%2Frepo.git",
+		"https://git.example.com/org/repo/",
+		"git+https://git.example.com:443/org/repo.git",
+	} {
+		assert.Equal(t, inferred, canonical("pkg:generic/repo?vcs_url="+vcsURL), vcsURL)
+	}
+	_, err = Canonical("pkg:generic/repo?vcs_url=https:%2F%2Fgit.example.com%2Forg%2Frepo%3Ftoken%3Dx")
+	require.Error(t, err)
+
+	// A non-default web port tells forge instances apart, a default one does not.
+	onPort, err := FromRepoURL("https://git.example.com:8443/org/repo.git")
+	require.NoError(t, err)
+	assert.Equal(t, "pkg:generic/repo?vcs_url=git%2Bhttps:%2F%2Fgit.example.com:8443%2Forg%2Frepo", onPort)
+	fromInstance, err := FromRepo("https://git.example.com:8443", "", "org", "repo")
+	require.NoError(t, err)
+	assert.Equal(t, onPort, fromInstance)
+	fromDefaultPort, err := FromRepo("https://git.example.com:443/", "", "org", "repo")
+	require.NoError(t, err)
+	assert.Equal(t, inferred, fromDefaultPort)
+	github, err := FromRepoURL("ssh://git@github.com:22/updatecli/updatecli.git")
+	require.NoError(t, err)
+	assert.Equal(t, "pkg:github/updatecli/updatecli", github)
+
+	// An instance sub-path keeps working, an encoded delimiter in it is refused.
+	gitea, err := FromRepo("https://example.com/gitea/", "", "org", "repo")
+	require.NoError(t, err)
+	assert.Equal(t, "pkg:generic/repo?vcs_url=git%2Bhttps:%2F%2Fexample.com%2Fgitea%2Forg%2Frepo", gitea)
+	for _, base := range []string{"https://example.com/x/y%23z", "https://example.com/a%3Fb", "https://example.com/a%2F..%2Fb%3B"} {
+		got, err := FromRepo(base, "", "org", "repo")
+		require.Error(t, err, base)
+		assert.Empty(t, got)
+	}
 }

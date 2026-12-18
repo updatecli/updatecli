@@ -2,6 +2,7 @@ package helm
 
 import (
 	"errors"
+	"net/url"
 	"strings"
 
 	packageurl "github.com/package-url/packageurl-go"
@@ -33,7 +34,18 @@ func (c *Chart) Purl() (string, error) {
 		return "", nil
 	}
 
-	repositoryURL, err := purl.RepositoryURL(c.spec.URL)
+	// A chart repository url may name its index, which Source appends otherwise, so
+	// both spellings give one identity.
+	registry := c.spec.URL
+	if !strings.HasPrefix(registry, ociScheme) {
+		if u, err := url.Parse(registry); err == nil {
+			u.Path = strings.TrimSuffix(strings.TrimRight(u.Path, "/"), "/index.yaml")
+			u.RawPath = ""
+			registry = u.String()
+		}
+	}
+
+	repositoryURL, err := purl.RepositoryURL(registry)
 	if err != nil {
 		return "", err
 	}

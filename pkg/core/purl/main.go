@@ -158,7 +158,14 @@ var (
 			"https://raw.githubusercontent.com/bazelbuild/bazel-central-registry/main",
 			"https://bcr.bazel.build",
 		},
+		// The terraform "repository_url" qualifier holds a registry hostname.
+		"terraform": {
+			"registry.terraform.io",
+		},
 	}
+
+	// pypiSeparators matches the runs of separators PEP 503 folds into a single "-".
+	pypiSeparators = regexp.MustCompile(`[-_.]+`)
 
 	// repoHostTypes maps the git hosting services having a purl type to that type.
 	// Self-hosted instances use the generic type, as their host alone does not
@@ -194,7 +201,7 @@ func Build(purlType, namespace, name string, qualifiers map[string]string) (stri
 	}
 
 	p := packageurl.NewPackageURL(purlType, namespace, name, "", qualifiersFromMap(q), "")
-	if err := p.Normalize(); err != nil {
+	if err := normalize(p); err != nil {
 		return "", fmt.Errorf("building purl: %w", err)
 	}
 
@@ -239,11 +246,24 @@ func Canonical(purl string) (string, error) {
 	}
 	p.Qualifiers = qualifiers
 
-	if err := p.Normalize(); err != nil {
+	if err := normalize(&p); err != nil {
 		return "", fmt.Errorf("purl %q: not a valid package url", redactQualifiers(purl))
 	}
 
 	return p.ToString(), nil
+}
+
+// normalize normalizes a purl like packageurl-go does, then applies the PEP 503 name
+// normalization to a pypi purl, which packageurl-go only applies in part, so every
+// spelling of a project, such as "Foo.Bar" or "foo__bar", gives one identity.
+func normalize(p *packageurl.PackageURL) error {
+	if err := p.Normalize(); err != nil {
+		return err
+	}
+	if p.Type == packageurl.TypePyPi {
+		p.Name = strings.ToLower(pypiSeparators.ReplaceAllString(p.Name, "-"))
+	}
+	return nil
 }
 
 // manifestPurlHoldsCredentials returns an error when a purl written in a manifest may
@@ -347,8 +367,16 @@ func FromRepo(baseURL, defaultHost, owner, repository string) (string, error) {
 		if err != nil || u.Host == "" || !allowedSchemes[strings.ToLower(u.Scheme)] || HidesCredentials(u) || misreadAuthority(u) {
 			return "", errors.New("parsing the instance url")
 		}
-		base = u.Host
-		if path := strings.Trim(u.Path, "/"); path != "" {
+		base = u.Hostname()
+		if strings.Contains(base, ":") {
+			base = "[" + base + "]"
+		}
+		if port := webPort(u.Scheme, u.Port()); port != "" {
+			base += ":" + port
+		}
+		// The escaped path keeps an encoded delimiter, such as "%3F", encoded, so it is
+		// not read as a query or a fragment of the url composed below, which refuses it.
+		if path := strings.Trim(u.EscapedPath(), "/"); path != "" {
 			base += "/" + path
 		}
 	}
@@ -483,11 +511,44 @@ func canonicalQualifierURL(purlType, key, raw string) (string, error) {
 		}
 	}
 
+	// A git repository url gets the identity FromRepoURL gives it, so a declared
+	// "git+ssh://git@host/org/repo.git" and an inferred remote of the same repository
+	// agree.
+	if key == QualifierVCSURL && !strings.EqualFold(u.Scheme, "oci") {
+		repoURL := strings.TrimSpace(raw)
+		if !strings.Contains(repoURL, "://") {
+			repoURL = "https://" + repoURL
+		}
+		host, path, err := splitRepoURL(repoURL)
+		if err != nil || path == "" {
+			return "", errQualifierCredentials
+		}
+		return "git+https://" + host + "/" + path, nil
+	}
+
 	if !strings.Contains(raw, "://") {
 		got = withoutScheme(got)
 	}
 
 	return got, nil
+}
+
+// webPort returns the port of a http(s) url when it is not the default one of its
+// scheme, so repositories of forge instances served on different ports keep distinct
+// identities. The port of any other scheme, such as ssh, is not a web port and is
+// left out, so a ssh and a https remote of a repository agree.
+func webPort(scheme, port string) string {
+	switch strings.TrimPrefix(strings.ToLower(scheme), "git+") {
+	case "https":
+		if port != "443" {
+			return port
+		}
+	case "http":
+		if port != "80" {
+			return port
+		}
+	}
+	return ""
 }
 
 // redactQualifiers returns what an error may show of a purl: its type only, such as
@@ -506,7 +567,7 @@ func redactQualifiers(purl string) string {
 }
 
 // splitRepoURL returns the lower-cased host and the repository path of a git url,
-// without credentials, port, ".git" suffix, or leading and trailing slashes.
+// without credentials, default or non-web port (see webPort), ".git" suffix, or leading and trailing slashes.
 // It refuses a url that may hide a secret or name the machine running Updatecli,
 // whose path would publish the local layout. Errors never quote the url.
 func splitRepoURL(repoURL string) (host, path string, err error) {
@@ -560,6 +621,10 @@ func splitRepoURL(repoURL string) (host, path string, err error) {
 	// An IPv6 address keeps its brackets, so the url stays valid.
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
+	}
+
+	if port := webPort(u.Scheme, u.Port()); port != "" {
+		host += ":" + port
 	}
 
 	// A decoded path holding a query, fragment or parameter separator, or a "%" left

@@ -15,9 +15,8 @@ import (
 // is not Maven Central. With "repositories", the repositories are queried in order and
 // the first one returning a version wins, with Maven Central last when not listed, so:
 //   - repositories naming only Maven Central give the Maven Central identity
-//   - a single other repository, listed before any Maven Central entry, is set as the qualifier
-//   - several other repositories, or one listed after Maven Central, give no purl, as the
-//     repository serving the artifact is unknown.
+//   - any other repository gives no purl: Maven Central is always queried too, so the
+//     repository serving the artifact is unknown before the lookup.
 func (m *Maven) Purl() (string, error) {
 	if m.spec.GroupID == "" || m.spec.ArtifactID == "" {
 		return "", errors.New("missing maven groupid or artifactid")
@@ -29,20 +28,14 @@ func (m *Maven) Purl() (string, error) {
 		return "", err
 	}
 
-	if repositoryURL == "" && len(m.spec.Repositories) > 0 {
-		centralListed := false
+	if repositoryURL == "" {
 		for _, repository := range m.spec.Repositories {
 			u, err := purl.RepositoryURL(repository, central...)
 			if err != nil {
 				return "", err
 			}
-			switch {
-			case u == "":
-				centralListed = true
-			case centralListed, repositoryURL != "" && repositoryURL != u:
+			if u != "" {
 				return "", nil
-			default:
-				repositoryURL = u
 			}
 		}
 	}

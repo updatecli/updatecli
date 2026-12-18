@@ -20,6 +20,11 @@ func TestPurl(t *testing.T) {
 			spec: Spec{Module: "rules_go", URL: "https://mycompany.com/bazel-registry/modules/{module}/metadata.json"},
 			want: "pkg:bazel/rules_go?repository_url=https:%2F%2Fmycompany.com%2Fbazel-registry",
 		},
+		{
+			name: "custom registry with a query",
+			spec: Spec{Module: "rules_go", URL: "https://mycompany.com/bazel-registry/modules/{module}/metadata.json?ref=main"},
+			want: "pkg:bazel/rules_go?repository_url=https:%2F%2Fmycompany.com%2Fbazel-registry",
+		},
 	}
 
 	for _, tt := range tests {

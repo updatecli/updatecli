@@ -2,14 +2,13 @@ package registry
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/updatecli/updatecli/pkg/core/purl"
 )
 
 const (
-	// defaultRegistryHostname is the public Terraform registry.
-	defaultRegistryHostname = "registry.terraform.io"
 	// qualifierType tells a provider from a module, as both share the terraform purl type.
 	qualifierType = "type"
 )
@@ -38,7 +37,7 @@ func (t *TerraformRegistry) Purl() (string, error) {
 		return "", fmt.Errorf("unknown terraform registry type %q", r.registryType)
 	}
 
-	if host := strings.ToLower(r.Hostname()); host != defaultRegistryHostname {
+	if host := strings.ToLower(r.Hostname()); !slices.Contains(purl.DefaultRepositories("terraform"), host) {
 		qualifiers[purl.QualifierRepositoryURL] = host
 	}
 

@@ -55,7 +55,9 @@ type Config struct {
 	//   * Credentials and query parameters are removed from the registry url of an
 	//     inferred purl, but a token carried in the url path, as with Cloudsmith or
 	//     Gemfury registries, cannot be told from the rest of the path and is kept.
-	//     Set "purl" on such sources, so the token is not published in reports.
+	//     Setting "purl" keeps the token out of the purl only: the source configuration,
+	//     also carried by reports, still holds the registry url, so such a report is
+	//     not safe to share unless its configuration leaves that url out too.
 	//   * A purl that may carry a secret or a local path is refused. Its qualifiers
 	//     must be ones of the purl specification, its url qualifiers remote http(s),
 	//     ssh, git or oci urls without query or fragment, and its other qualifiers

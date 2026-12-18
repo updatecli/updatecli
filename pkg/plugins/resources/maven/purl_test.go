@@ -39,14 +39,14 @@ func TestPurl(t *testing.T) {
 			want: "pkg:maven/junit/junit",
 		},
 		{
-			name: "repositories naming one private repository",
+			name: "repositories naming one private repository, maven central queried after it",
 			spec: Spec{GroupID: "com.acme", ArtifactID: "internal-lib", Repositories: []string{"https://bot:s3cr3t@nexus.acme.corp/repository/releases/"}},
-			want: "pkg:maven/com.acme/internal-lib?repository_url=https:%2F%2Fnexus.acme.corp%2Frepository%2Freleases",
+			want: "",
 		},
 		{
 			name: "repositories naming one private repository before maven central",
 			spec: Spec{GroupID: "com.acme", ArtifactID: "internal-lib", Repositories: []string{"https://nexus.acme.corp/repository/releases", "https://repo.maven.apache.org/maven2"}},
-			want: "pkg:maven/com.acme/internal-lib?repository_url=https:%2F%2Fnexus.acme.corp%2Frepository%2Freleases",
+			want: "",
 		},
 		{
 			name: "repositories naming maven central before a private repository",

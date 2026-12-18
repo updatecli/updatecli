@@ -24,6 +24,11 @@ func TestPurl(t *testing.T) {
 			want: "pkg:helm/jenkins?repository_url=https:%2F%2Fcharts.jenkins.io",
 		},
 		{
+			name: "chart repository naming its index",
+			spec: Spec{URL: "https://charts.jenkins.io/index.yaml", Name: "jenkins"},
+			want: "pkg:helm/jenkins?repository_url=https:%2F%2Fcharts.jenkins.io",
+		},
+		{
 			name: "chart repository, trailing slash",
 			spec: Spec{URL: "https://charts.jenkins.io/", Name: "jenkins"},
 			want: "pkg:helm/jenkins?repository_url=https:%2F%2Fcharts.jenkins.io",

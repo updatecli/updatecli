@@ -32,6 +32,11 @@ func TestPurl(t *testing.T) {
 			want: "pkg:gitlab/gitlab-org/gitlab",
 		},
 		{
+			name: "self-hosted instance under a sub-path, api url",
+			spec: Spec{Spec: client.Spec{URL: "https://example.com/gitlab/api/v4/"}, Owner: "team", Repository: "app"},
+			want: "pkg:generic/app?vcs_url=git%2Bhttps:%2F%2Fexample.com%2Fgitlab%2Fteam%2Fapp",
+		},
+		{
 			name: "self-hosted instance without scheme",
 			spec: Spec{Spec: client.Spec{URL: "gitlab.example.com"}, Owner: "team", Repository: "app"},
 			want: "pkg:generic/app?vcs_url=git%2Bhttps:%2F%2Fgitlab.example.com%2Fteam%2Fapp",

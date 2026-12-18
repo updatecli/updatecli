@@ -16,6 +16,7 @@ func TestPurl(t *testing.T) {
 		{name: "go directive", spec: Spec{}, want: "pkg:golang/stdlib"},
 		{name: "module", spec: Spec{Module: "github.com/sirupsen/logrus"}, want: "pkg:golang/github.com/sirupsen/logrus"},
 		{name: "major version suffix", spec: Spec{Module: "github.com/google/go-github/v2", File: "tools/go.mod"}, want: "pkg:golang/github.com/google/go-github/v2"},
+		{name: "replace directive, replacement unknown before reading go.mod", spec: Spec{Module: "github.com/sirupsen/logrus", Replace: true}, want: ""},
 	}
 
 	for _, tt := range tests {
