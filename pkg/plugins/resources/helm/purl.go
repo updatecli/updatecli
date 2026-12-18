@@ -20,9 +20,11 @@ const (
 // name, without scheme, such as ghcr.io/org/charts/mychart.
 // A chart served from a chart repository gets the "helm" type, and its
 // "repository_url" is the repository url.
-// Credentials and query parameters of the url are left out, as purls are published
-// in reports. A chart read from a local repository, "file://", a path or no url at
-// all, gives no purl.
+// Credentials of the url are left out, as purls are published in reports. A chart
+// repository url with a query, a fragment or an escaped "/" gives no purl, as they may
+// select another feed at the same path (see purl.RoutesBeyondPath); an OCI url only
+// loses its query. A chart read from a local repository,
+// "file://", a path or no url at all, gives no purl either.
 func (c *Chart) Purl() (string, error) {
 	if c.spec.Name == "" {
 		return "", errors.New("missing chart name")
@@ -33,6 +35,12 @@ func (c *Chart) Purl() (string, error) {
 	// path would publish the layout of the machine running Updatecli. The test
 	// matches the one Source uses to pick a remote reader.
 	if !strings.HasPrefix(c.spec.URL, "https://") && !strings.HasPrefix(c.spec.URL, "http://") && !strings.HasPrefix(c.spec.URL, ociScheme) {
+		return "", nil
+	}
+
+	// The index of a chart repository is fetched with the query of its url, which may
+	// select a feed. An OCI reference is not routed by it.
+	if !strings.HasPrefix(c.spec.URL, ociScheme) && purl.RoutesBeyondPath(c.spec.URL) {
 		return "", nil
 	}
 

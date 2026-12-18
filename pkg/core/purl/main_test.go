@@ -962,3 +962,19 @@ func TestCanonicalDefaultPort(t *testing.T) {
 		assert.Equal(t, tt.want, got)
 	}
 }
+
+func TestRoutesBeyondPath(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"":                                        false,
+		"https://charts.example.com/stable":       false,
+		"https://charts.example.com/stable/":      false,
+		"https://charts.example.com/?feed=a":      true,
+		"https://charts.example.com/?":            true,
+		"https://charts.example.com/#main":        true,
+		"https://charts.example.com/a%2Fb":        true,
+		"https://charts.example.com/a%2fb":        true,
+		"https://charts.example.com/a%20b/stable": false,
+	} {
+		assert.Equal(t, want, RoutesBeyondPath(raw), raw)
+	}
+}

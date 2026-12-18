@@ -44,9 +44,24 @@ func TestPurl(t *testing.T) {
 			want: "pkg:oci/upgrade-responder?repository_url=ghcr.io%2Folblak%2Fcharts%2Fupgrade-responder",
 		},
 		{
-			name: "chart repository, credentials and query left out",
-			spec: Spec{URL: "https://bot:s3cr3t@charts.example.com/?token=abc", Name: "mychart"},
+			name: "chart repository, credentials left out",
+			spec: Spec{URL: "https://bot:s3cr3t@charts.example.com/", Name: "mychart"},
 			want: "pkg:helm/mychart?repository_url=https:%2F%2Fcharts.example.com",
+		},
+		{
+			name: "chart repository with a query, which may select another feed",
+			spec: Spec{URL: "https://charts.example.com/?feed=stable", Name: "mychart"},
+			want: "",
+		},
+		{
+			name: "chart repository with an escaped path separator",
+			spec: Spec{URL: "https://charts.example.com/team%2Fstable", Name: "mychart"},
+			want: "",
+		},
+		{
+			name: "chart repository on its default port",
+			spec: Spec{URL: "https://charts.example.com:443/stable", Name: "mychart"},
+			want: "pkg:helm/mychart?repository_url=https:%2F%2Fcharts.example.com%2Fstable",
 		},
 		{
 			name: "oci registry, credentials and query left out",

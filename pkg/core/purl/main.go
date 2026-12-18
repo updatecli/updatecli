@@ -418,6 +418,27 @@ func DefaultRepositories(purlType string) []string {
 	return slices.Clone(defaultRepositories[purlType])
 }
 
+// RoutesBeyondPath reports whether a registry url carries routing that a purl, which
+// keeps only its decoded path, would lose: a query or a fragment, which may select
+// another feed or revision of the same registry path, or an escaped "/", which a
+// registry may route apart from a real one. A plugin gives no purl for such a url, so
+// two feeds never share one identity; a manifest "purl" can still name the package.
+// A url that cannot be parsed is left to RepositoryURL, which refuses it.
+func RoutesBeyondPath(registry string) bool {
+	registry = strings.TrimSpace(registry)
+	u, err := url.Parse(registry)
+	if err != nil {
+		return false
+	}
+	// The url as written is searched, not its parsed path: url.Parse drops the raw
+	// path of a url it would encode otherwise, such as a Bazel template holding
+	// "{module}", and an escaped "/" with it.
+	beforeQuery, _, _ := strings.Cut(registry, "?")
+	beforeQuery, _, _ = strings.Cut(beforeQuery, "#")
+	return u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+		strings.Contains(strings.ToLower(beforeQuery), "%2f")
+}
+
 // withoutScheme returns a url without its scheme.
 func withoutScheme(u string) string {
 	if _, after, found := strings.Cut(u, "://"); found {

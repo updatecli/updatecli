@@ -17,9 +17,16 @@ import (
 //   - repositories naming only Maven Central give the Maven Central identity
 //   - any other repository gives no purl: Maven Central is always queried too, so the
 //     repository serving the artifact is unknown before the lookup.
+//
+// A repository url with a query, a fragment or an escaped "/" gives no purl, as they
+// may select another feed at the same path (see purl.RoutesBeyondPath).
 func (m *Maven) Purl() (string, error) {
 	if m.spec.GroupID == "" || m.spec.ArtifactID == "" {
 		return "", errors.New("missing maven groupid or artifactid")
+	}
+
+	if purl.RoutesBeyondPath(m.spec.Repository) {
+		return "", nil
 	}
 
 	central := purl.DefaultRepositories(packageurl.TypeMaven)
@@ -31,6 +38,9 @@ func (m *Maven) Purl() (string, error) {
 	// "repository" set, even to Maven Central, takes precedence over "repositories".
 	if m.spec.Repository == "" {
 		for _, repository := range m.spec.Repositories {
+			if purl.RoutesBeyondPath(repository) {
+				return "", nil
+			}
 			u, err := purl.RepositoryURL(repository, central...)
 			if err != nil {
 				return "", err

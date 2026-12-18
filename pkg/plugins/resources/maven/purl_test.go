@@ -34,6 +34,16 @@ func TestPurl(t *testing.T) {
 			want: "pkg:maven/org.jenkins-ci.main/jenkins-war?repository_url=https:%2F%2Frepo.jenkins-ci.org%2Freleases",
 		},
 		{
+			name: "custom repository with a query, which may select another feed",
+			spec: Spec{GroupID: "org.jenkins-ci.main", ArtifactID: "jenkins-war", Repository: "https://repo.jenkins-ci.org/releases?feed=staging"},
+			want: "",
+		},
+		{
+			name: "maven central with a query, which may select another feed",
+			spec: Spec{GroupID: "junit", ArtifactID: "junit", Repositories: []string{"https://repo1.maven.org/maven2/?feed=staging"}},
+			want: "",
+		},
+		{
 			name: "repositories naming only maven central",
 			spec: Spec{GroupID: "junit", ArtifactID: "junit", Repositories: []string{"https://repo1.maven.org/maven2/"}},
 			want: "pkg:maven/junit/junit",

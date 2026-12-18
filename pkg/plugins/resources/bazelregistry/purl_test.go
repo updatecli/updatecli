@@ -25,6 +25,11 @@ func TestPurl(t *testing.T) {
 			spec: Spec{Module: "rules_go", URL: "https://mycompany.com/bazel-registry/modules/{module}/metadata.json?ref=main"},
 			want: "",
 		},
+		{
+			name: "custom registry with an escaped path separator",
+			spec: Spec{Module: "rules_go", URL: "https://mycompany.com/bazel%2Fregistry/modules/{module}/metadata.json"},
+			want: "",
+		},
 	}
 
 	for _, tt := range tests {
