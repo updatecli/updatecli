@@ -23,8 +23,12 @@ var updateGolden = flag.Bool("update", false, "update golden files")
 //	go test ./pkg/core/reports/ -run TestReportJSONContract -update
 func TestReportJSONContract(t *testing.T) {
 	r := Report{
-		Name:       "Bump example",
-		Labels:     map[string]string{"dependency.type": "golang-module"},
+		Name:   "Bump example",
+		Labels: map[string]string{"dependency.type": "golang-module"},
+		Vulnerabilities: &result.VulnerabilitySummary{
+			Fixed:     []result.Vulnerability{{ID: "GO-2024-2687"}},
+			Remaining: []result.Vulnerability{{ID: "GHSA-4v7x-pqxf-cx7m", Severity: "HIGH"}},
+		},
 		Err:        "",
 		Graph:      "",
 		Result:     result.ATTENTION,
@@ -63,6 +67,12 @@ func TestReportJSONContract(t *testing.T) {
 				Information:    "1.2.2",
 				NewInformation: "1.2.3",
 				Files:          []string{"go.mod"},
+				Vulnerabilities: &result.Vulnerabilities{
+					From:      "1.2.2",
+					To:        "1.2.3",
+					Fixed:     []result.Vulnerability{{ID: "GO-2024-2687"}},
+					Remaining: []result.Vulnerability{{ID: "GHSA-4v7x-pqxf-cx7m", Severity: "HIGH"}},
+				},
 			},
 		},
 		ReportURL: "",

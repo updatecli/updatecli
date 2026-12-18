@@ -55,6 +55,7 @@ var (
 			e.Options.Pipeline.Target.CleanGitBranches = composeApplyCleanGitBranches
 			e.Options.Pipeline.Target.ExistingOnly = composeApplyExistingOnly
 			e.Options.Pipeline.DisableChangelog = disableChangelog
+			e.Options.Pipeline.VulnerabilityScan = vulnerabilityScan
 			e.Options.Config.ValidateSchema = validateSchema
 			e.Options.ManifestOptions.RelativePaths = config.RelativePathBase(relativePaths)
 			compose.ValidateSchema = validateSchema
@@ -83,6 +84,7 @@ func init() {
 	composeApplyCmd.Flags().StringArrayVar(&composeApplyIgnoredPolicyIDs, "ignored-policy-ids", []string{}, "Filter policies to ignore by their policy IDs, accepted as a comma separated list")
 
 	addDisableChangelogFlag(composeApplyCmd, &disableChangelog)
+	addVulnerabilityScanFlag(composeApplyCmd, &vulnerabilityScan)
 	addValidateSchemaFlag(composeApplyCmd, &validateSchema)
 	addRelativePathsFlag(composeApplyCmd, &relativePaths)
 	addExportReportToYAMLFlag(composeApplyCmd, &exportReportToYAML)

@@ -3,6 +3,19 @@
   "Labels": {
     "dependency.type": "golang-module"
   },
+  "Vulnerabilities": {
+    "Fixed": [
+      {
+        "ID": "GO-2024-2687"
+      }
+    ],
+    "Remaining": [
+      {
+        "ID": "GHSA-4v7x-pqxf-cx7m",
+        "Severity": "HIGH"
+      }
+    ]
+  },
   "Err": "",
   "Graph": "",
   "Result": "⚠",
@@ -101,7 +114,22 @@
       "ConsoleOutput": "",
       "Changelogs": null,
       "Config": null,
-      "SourceID": ""
+      "SourceID": "",
+      "Vulnerabilities": {
+        "From": "1.2.2",
+        "To": "1.2.3",
+        "Fixed": [
+          {
+            "ID": "GO-2024-2687"
+          }
+        ],
+        "Remaining": [
+          {
+            "ID": "GHSA-4v7x-pqxf-cx7m",
+            "Severity": "HIGH"
+          }
+        ]
+      }
     }
   },
   "ReportURL": "",

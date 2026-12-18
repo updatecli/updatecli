@@ -315,6 +315,22 @@ type SCMIdentifier interface {
 	PurlFromSCM(scmURL string) (string, error)
 }
 
+// PrivacyChecker is implemented by the resources whose package may be private although its
+// package URL names no registry, such as a Go module read through a custom proxy. It is optional.
+type PrivacyChecker interface {
+	// MayBePrivate returns true when the package name must not be sent to a third party,
+	// such as osv.dev.
+	MayBePrivate() bool
+}
+
+// PackageNamer is implemented by the resources whose package name is case sensitive although
+// its canonical package URL lower-cases it, such as a Go module path. It is optional.
+type PackageNamer interface {
+	// PackageName returns the name of the package as its ecosystem spells it,
+	// such as "github.com/BurntSushi/toml".
+	PackageName() string
+}
+
 // Resource allow to manipulate a resource that can be a source, a condition or a target
 type Resource interface {
 	// Source returns the resource value

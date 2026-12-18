@@ -8,3 +8,8 @@ import (
 func (l *Language) Purl() (string, error) {
 	return purl.Build("golang", "", "stdlib", nil)
 }
+
+// PackageName returns the name OSV gives the Go toolchain.
+func (l *Language) PackageName() string {
+	return "stdlib"
+}

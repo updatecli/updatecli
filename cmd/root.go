@@ -39,6 +39,7 @@ var (
 	experimental        bool
 	disableTLS          bool
 	disableChangelog    bool
+	vulnerabilityScan   bool
 	validateSchema      bool
 	relativePaths       string
 	localCheckout       bool
