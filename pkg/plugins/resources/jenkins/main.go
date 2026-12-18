@@ -63,8 +63,10 @@ const (
 	WEEKLY string = "weekly"
 	// WRONG represents a bad release name
 	WRONG string = "unknown"
+	// jenkinsRepositoryURL is the Maven repository publishing Jenkins core
+	jenkinsRepositoryURL string = "https://repo.jenkins-ci.org/releases"
 	// URL of the default Jenkins Maven metadata file
-	jenkinsDefaultMetaURL string = "https://repo.jenkins-ci.org/releases/org/jenkins-ci/main/jenkins-war/maven-metadata.xml"
+	jenkinsDefaultMetaURL string = jenkinsRepositoryURL + "/org/jenkins-ci/main/jenkins-war/maven-metadata.xml"
 )
 
 // New returns a new valid GitHubRelease object.
