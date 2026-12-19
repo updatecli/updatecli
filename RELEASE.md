@@ -7,10 +7,10 @@ You need maintainer rights on `updatecli/updatecli`, `updatecli/updatecli-action
 release-drafter keeps a draft release named `v<VERSION> 🌈` with the notes for the next version. Save its notes, then tag the tip of `main` with a signed tag that carries them:
 
 ```sh
-git fetch origin main --tags
-gh release view v<VERSION> --json body --jq .body > notes.md
-{ printf 'Release v<VERSION>\n\n'; cat notes.md; } > tag-message.txt
-git tag -s v<VERSION> origin/main -F tag-message.txt
+git fetch origin main --tags &&
+gh release view v<VERSION> --json body --jq .body > notes.md &&
+{ printf 'Release v<VERSION>\n\n'; cat notes.md; } > tag-message.txt &&
+git tag -s v<VERSION> origin/main -F tag-message.txt &&
 git push origin tag v<VERSION>
 ```
 
