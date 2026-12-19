@@ -200,9 +200,11 @@ func receivesSourceVersion(t *target.Target, s source.Source) bool {
 	// A source transformer changed the version.
 	case !vprefix.Equal(s.Output, s.Result.Information):
 		return false
-	// Some targets, such as yaml with a value, write their own value rather than the source one.
-	// Others report what they write in another form, such as the replace pattern of a file target.
-	case osv.IsVersion(t.Result.NewInformation) && !vprefix.Equal(t.Result.NewInformation, s.Output):
+	// The target must confirm it writes the source version: some, such as yaml with a value, write
+	// their own value, and others report what they write in another form, such as the replace
+	// pattern of a file target, which may hold any version. A scan describing a version the target
+	// didn't write would claim fixes it doesn't make, so anything else is left unscanned.
+	case !vprefix.Equal(t.Result.NewInformation, s.Output):
 		return false
 	}
 	return true
