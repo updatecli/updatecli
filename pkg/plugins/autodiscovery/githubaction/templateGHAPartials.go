@@ -7,6 +7,15 @@ package githubaction
 // Blocks marked "(source)" take an actionSourceParams, as returned by
 // actionManifestParams.Source, the others take an actionManifestParams.
 const workflowManifestActionPartials string = `
+{{- /* Only one of the three references is resolved, even when the target pins its digest. */ -}}
+{{- define "action" }}
+{{- if .ActionID }}
+actions:
+  {{ .ActionID }}:
+    title: 'deps: update {{ .ActionName }} to {{ "{{" }} or .Sources.release.Output .Sources.tag.Output .Sources.branch.Output {{ "}}" }}'
+{{ end }}
+{{- end }}
+
 {{- /* versionfilter (source) emits the version filter of a source spec */ -}}
 {{- define "versionfilter" }}
       versionfilter:

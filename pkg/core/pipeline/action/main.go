@@ -79,6 +79,8 @@ type Action struct {
 	Scm     *scm.Scm
 	Handler ActionHandler
 	Report  reports.Action
+	// TitleTemplate holds the title before the pipeline renders it.
+	TitleTemplate string
 	/*
 		Published is set to true when the action has been created or updated during the
 		current Updatecli execution.
@@ -149,9 +151,10 @@ func (c *Config) Validate() (err error) {
 // New returns a new Action based on an action config and an scm
 func New(config *Config, sourceControlManager *scm.Scm) (Action, error) {
 	newAction := Action{
-		Title:  config.Title,
-		Config: *config,
-		Scm:    sourceControlManager,
+		Title:         config.Title,
+		TitleTemplate: config.Title,
+		Config:        *config,
+		Scm:           sourceControlManager,
 	}
 
 	err := newAction.generateActionHandler()
