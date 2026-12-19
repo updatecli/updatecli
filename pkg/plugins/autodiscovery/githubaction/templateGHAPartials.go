@@ -99,21 +99,30 @@ const workflowManifestActionPartials string = `
 
 {{- /* target (source) updates the workflow step from its source */ -}}
 {{- define "target" }}
+{{- $giteaRelease := and .Digest (eq .SourceID "release") (or (eq .Kind "gitea") (eq .Kind "forgejo")) }}
   {{ .SourceID }}:
     dependson:
       - 'condition#{{ .SourceID }}:and'
     disableconditions: true
     name: '{{ .TargetTitle }} from {{ .Reference }} to {{ "{{" }} source "{{ .TargetSourceID }}" {{ "}}" }}{{ if .Digest }} (Pinned from {{ "{{" }} source "{{ .SourceID }}" {{ "}}" }}){{ end }}'
     kind: 'yaml'
+{{- /* Keep the release source for its changelog; spec.value writes the commit. */ -}}
+{{- if $giteaRelease }}
+    sourceid: '{{ .SourceID }}'
+{{- else }}
     sourceid: '{{ .TargetSourceID }}'
     transformers:
       - addprefix: '{{ .ActionName }}@'
+{{- end }}
 {{- if .ScmID }}
     scmid: '{{ .ScmID }}'
 {{ end }}
     spec:
       file: '{{ .File }}'
       key: '{{ .TargetKey }}'
+{{- if $giteaRelease }}
+      value: '{{ .ActionName }}@{{ "{{" }} source "{{ .TargetSourceID }}" {{ "}}" }}'
+{{- end }}
 {{- if .Digest }}
       comment: '{{ "{{" }} source "{{ .SourceID }}" {{ "}}" }}'
 {{- end }}
