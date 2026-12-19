@@ -107,3 +107,31 @@ func TestPurlScopedRegistryOverHTTP(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "pkg:npm/axios", got)
 }
+
+func TestMayBePrivate(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	n, err := New(Spec{Name: "@company/lib"})
+	require.NoError(t, err)
+	assert.False(t, n.MayBePrivate(), "a package read without token is public")
+
+	// A private package of the public registry has the public identity, without
+	// "repository_url", so only the token tells it may be private.
+	n, err = New(Spec{Name: "@company/lib", RegistryToken: "s3cr3t"})
+	require.NoError(t, err)
+	got, err := n.Purl()
+	require.NoError(t, err)
+	assert.Equal(t, "pkg:npm/%40company/lib", got)
+	assert.True(t, n.MayBePrivate())
+
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".npmrc"),
+		[]byte("@company:registry=https://registry.npmjs.org/\n//registry.npmjs.org/:_authToken=x\n"), 0o600))
+	n, err = New(Spec{Name: "@company/lib"})
+	require.NoError(t, err)
+	assert.True(t, n.MayBePrivate(), "a scope read with a npmrc token may be private")
+
+	n, err = New(Spec{Name: "left-pad"})
+	require.NoError(t, err)
+	assert.False(t, n.MayBePrivate(), "the npmrc token of a scope is not sent for other packages")
+}
