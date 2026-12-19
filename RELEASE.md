@@ -1,6 +1,6 @@
 # Releasing Updatecli
 
-You need maintainer rights on `updatecli/updatecli` and `updatecli/updatecli-action` to do this. Pushing a tag skips the tag-creation ruleset. Git reports "Bypassed rule violations" when you push; that is expected.
+You need maintainer rights on `updatecli/updatecli`, `updatecli/updatecli-action` and `updatecli/website` to do this. Pushing a tag skips the tag-creation ruleset. Git reports "Bypassed rule violations" when you push; that is expected.
 
 ## 1. Tag and push
 
@@ -36,7 +36,9 @@ Releases are immutable, but that only locks the tag and the assets. You can stil
 The Release workflow sends a dispatch to `updatecli/updatecli-action`, `updatecli/website` and `updatecli/charts`. updateclibot then opens pull requests that move them to the new version:
 
 - `updatecli/updatecli-action`: "bump updatecli version to v<VERSION>", usually merged automatically.
-- `updatecli/website`: a docs version bump and a GitHub Actions workflow update. Review and merge any that are still open.
+- `updatecli/website`:
+  - "docs: synchronize release note", which publishes the changelog. Merge it first: Updatecli finds out about new versions from the website changelog, so it won't tell users to upgrade until this pull request is merged.
+  - a docs version bump and a GitHub Actions workflow update. Review and merge any that are still open.
 - `updatecli/charts`: "Update updatecli docker image", usually merged and released automatically.
 
 ## 4. Release updatecli-action
