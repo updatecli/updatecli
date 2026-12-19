@@ -191,20 +191,10 @@ func New(spec interface{}) (*Gitlab, error) {
 	return &g, nil
 }
 
-// SearchReleases retrieves the release tags from a remote GitLab repository, keeping
-// only the ones released inside the provided age window. The returned tags are ordered
-// from the oldest to the most recent one, as expected by the version filters.
-func (g *Gitlab) SearchReleases(releaseAge age.Spec) ([]string, error) {
-
-	ctx := context.Background()
-	// Timeout api query after 30sec
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+func (g *Gitlab) forEachRelease(visit func(*gitlab.Release)) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	results := []string{}
-	// Tracks whether the repository publishes releases at all, so that a running
-	// cooldown isn't reported as a repository without any release.
-	foundRelease := false
 	// GitLab paginates from page 1, so starting anywhere else fetches the first page twice.
 	page := int64(1)
 	for {
@@ -217,7 +207,7 @@ func (g *Gitlab) SearchReleases(releaseAge age.Spec) ([]string, error) {
 		)
 
 		if err != nil {
-			return nil, err
+			return err
 		}
 
 		if resp.StatusCode > 400 {
@@ -225,31 +215,47 @@ func (g *Gitlab) SearchReleases(releaseAge age.Spec) ([]string, error) {
 		}
 
 		for _, release := range releases {
-			if release.UpcomingRelease {
-				continue
+			if release != nil && !release.UpcomingRelease {
+				visit(release)
 			}
-			foundRelease = true
-
-			if !releaseAge.IsZero() {
-				date, ok := releaseDate(release)
-				if !ok {
-					log.Debugf("ignoring release %q, which carries no date, as the age filter cannot be applied to it", release.TagName)
-					continue
-				}
-				if !releaseAge.Matches(date) {
-					log.Debugf("ignoring release %q, dated %s, as outside of the age window", release.TagName, date)
-					continue
-				}
-			}
-
-			results = append(results, release.TagName)
 		}
-
-		// GitLab reports no next page once the last one has been visited.
 		if resp.NextPage == 0 {
-			break
+			return nil
+		}
+		if resp.NextPage <= page {
+			return fmt.Errorf("GitLab release pagination did not advance past page %d", page)
 		}
 		page = resp.NextPage
+	}
+}
+
+// SearchReleases retrieves the release tags from a remote GitLab repository, keeping
+// only the ones released inside the provided age window. The returned tags are ordered
+// from the oldest to the most recent one, as expected by the version filters.
+func (g *Gitlab) SearchReleases(releaseAge age.Spec) ([]string, error) {
+	results := []string{}
+	// Tracks whether the repository publishes releases at all, so that a running
+	// cooldown isn't reported as a repository without any release.
+	foundRelease := false
+	err := g.forEachRelease(func(release *gitlab.Release) {
+		foundRelease = true
+
+		if !releaseAge.IsZero() {
+			date, ok := releaseDate(release)
+			if !ok {
+				log.Debugf("ignoring release %q, which carries no date, as the age filter cannot be applied to it", release.TagName)
+				return
+			}
+			if !releaseAge.Matches(date) {
+				log.Debugf("ignoring release %q, dated %s, as outside of the age window", release.TagName, date)
+				return
+			}
+		}
+
+		results = append(results, release.TagName)
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	/*

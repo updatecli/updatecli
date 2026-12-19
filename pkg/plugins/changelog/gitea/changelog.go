@@ -12,6 +12,7 @@ import (
 
 	"github.com/drone/go-scm/scm"
 	"github.com/updatecli/updatecli/pkg/core/result"
+	"github.com/updatecli/updatecli/pkg/plugins/internal/changelog"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/gitea/client"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
@@ -84,6 +85,10 @@ func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 	}
 
 	return changelogs, nil
+}
+
+func selectReleases(releases []*scm.Release, filter version.Filter, from, to string) []*scm.Release {
+	return changelog.SelectReleases(releases, func(r *scm.Release) string { return r.Tag }, filter, from, to)
 }
 
 // catalogID identifies a repository in the release cache. The token is part
