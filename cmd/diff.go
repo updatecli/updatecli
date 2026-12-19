@@ -37,6 +37,7 @@ var (
 			e.Options.Pipeline.Target.Clean = diffClean
 			e.Options.Pipeline.Target.DryRun = true
 			e.Options.Pipeline.DisableChangelog = disableChangelog
+			e.Options.Pipeline.VulnerabilityScan = vulnerabilityScan
 			e.Options.Config.ValidateSchema = validateSchema
 			e.Options.ManifestOptions.RelativePaths = config.RelativePathBase(relativePaths)
 
@@ -63,6 +64,7 @@ func init() {
 	diffCmd.Flags().StringArrayVar(&labels, "labels", []string{}, "Filter pipelines to apply by their labels, accepted as a comma separated list (key:value)")
 
 	addDisableChangelogFlag(diffCmd, &disableChangelog)
+	addVulnerabilityScanFlag(diffCmd, &vulnerabilityScan)
 	addValidateSchemaFlag(diffCmd, &validateSchema)
 	addRelativePathsFlag(diffCmd, &relativePaths)
 	addLocalCheckoutFlag(diffCmd)

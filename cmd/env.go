@@ -10,6 +10,8 @@ import (
 
 const DisableChangelogEnvVar = "UPDATECLI_DISABLE_CHANGELOG"
 
+const VulnerabilityScanEnvVar = "UPDATECLI_VULNERABILITY_SCAN"
+
 const DisableVersionCheckEnvVar = "UPDATECLI_DISABLE_VERSION_CHECK"
 
 const ValidateSchemaEnvVar = "UPDATECLI_VALIDATE_SCHEMA"

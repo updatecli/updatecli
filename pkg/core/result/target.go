@@ -42,6 +42,9 @@ type Target struct {
 	Config any
 	// SourceID stores the source ID used by the target
 	SourceID string
+	// Vulnerabilities holds the known vulnerabilities osv.dev reports for the versions
+	// the target updates from and to. Nil when the target was not scanned.
+	Vulnerabilities *Vulnerabilities `json:",omitempty"`
 }
 
 func (t *Target) String() string {

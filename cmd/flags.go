@@ -17,6 +17,19 @@ func addDisableChangelogFlag(cmd *cobra.Command, dest *bool) {
 	)
 }
 
+// addVulnerabilityScanFlag registers the shared --vulnerability-scan flag on the
+// provided command, using the value from UPDATECLI_VULNERABILITY_SCAN as the default
+// when the flag is not explicitly passed.
+func addVulnerabilityScanFlag(cmd *cobra.Command, dest *bool) {
+	cmd.Flags().BoolVar(
+		dest,
+		"vulnerability-scan",
+		getEnvBoolOrDefault(VulnerabilityScanEnvVar, false),
+		"Scan updated packages for known vulnerabilities on osv.dev. It sends the names and versions of public packages to osv.dev, "+
+			"skipping packages from another registry and Go modules matching GOPRIVATE, GONOSUMDB or GONOPROXY (env: "+VulnerabilityScanEnvVar+")",
+	)
+}
+
 // addValidateSchemaFlag registers the shared --validate-schema flag on the provided
 // command, using the value from UPDATECLI_VALIDATE_SCHEMA as the default when the flag is
 // not explicitly passed.

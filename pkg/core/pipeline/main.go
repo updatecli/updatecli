@@ -356,6 +356,8 @@ func (p *Pipeline) Run(ctx context.Context) error {
 		return fmt.Errorf("could not parse dag from spec:\t%q", err.Error())
 	}
 
+	p.Report.Vulnerabilities = p.vulnerabilitySummary()
+
 	hasError := false
 	for _, leaf := range leaves {
 		if leaf.ID == rootVertex {
@@ -803,4 +805,14 @@ func (p *Pipeline) Update() error {
 	}
 
 	return nil
+}
+
+// vulnerabilitySummary returns the known vulnerabilities of the pipeline target updates,
+// or nil when no target was scanned.
+func (p *Pipeline) vulnerabilitySummary() *result.VulnerabilitySummary {
+	targets := make([]*result.Target, 0, len(p.Targets))
+	for _, target := range p.Targets {
+		targets = append(targets, target.Result)
+	}
+	return result.SummarizeVulnerabilities(targets)
 }

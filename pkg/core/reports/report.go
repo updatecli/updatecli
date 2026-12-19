@@ -23,9 +23,12 @@ type CIData struct {
 type Report struct {
 	Name   string
 	Labels map[string]string
-	Err    string
-	Graph  string
-	Result string
+	// Vulnerabilities holds the known vulnerabilities the pipeline target updates fix or keep,
+	// as reported by osv.dev. Nil when no target was scanned.
+	Vulnerabilities *result.VulnerabilitySummary `json:",omitempty"`
+	Err             string
+	Graph           string
+	Result          string
 	// ID defines the report ID
 	ID string
 	// PipelineID represents the Updatecli manifest pipelineID
