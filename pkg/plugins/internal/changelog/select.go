@@ -1,4 +1,4 @@
-package gitea
+package changelog
 
 import (
 	"regexp"
@@ -7,14 +7,13 @@ import (
 	"strings"
 
 	"github.com/Masterminds/semver/v3"
-	"github.com/drone/go-scm/scm"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
-// selectReleases orders and selects releases for the changelog.
-func selectReleases(releases []*scm.Release, filter version.Filter, from, to string) []*scm.Release {
+// SelectReleases orders and selects releases for the changelog.
+func SelectReleases[T any](releases []T, tag func(T) string, filter version.Filter, from, to string) []T {
 	useSemver := false
 	parseVersion := semver.NewVersion
 	switch filter.Kind {
@@ -34,11 +33,11 @@ func selectReleases(releases []*scm.Release, filter version.Filter, from, to str
 		if to == "" {
 			return nil
 		}
-		log.Debugf("Gitea changelog for version kind %q only includes release %q", filter.Kind, to)
-		return filterReleases(releases, to, to)
+		log.Debugf("changelog for version kind %q only includes release %q", filter.Kind, to)
+		return filterReleases(releases, tag, to, to)
 	}
 	if !useSemver {
-		return filterReleases(releases, from, to)
+		return filterReleases(releases, tag, from, to)
 	}
 
 	var versionRegex, replaceRegex *regexp.Regexp
@@ -46,25 +45,25 @@ func selectReleases(releases []*scm.Release, filter version.Filter, from, to str
 		var err error
 		versionRegex, err = regexp.Compile(filter.Regex)
 		if err != nil {
-			log.Debugf("failed to compile Gitea changelog version regex: %s", err)
+			log.Debugf("failed to compile changelog version regex: %s", err)
 			return nil
 		}
 		if filter.ReplaceAll.Pattern != "" {
 			replaceRegex, err = regexp.Compile(filter.ReplaceAll.Pattern)
 			if err != nil {
-				log.Debugf("failed to compile Gitea changelog replacement regex: %s", err)
+				log.Debugf("failed to compile changelog replacement regex: %s", err)
 				return nil
 			}
 		}
 	}
 
 	type semverRelease struct {
-		release *scm.Release
+		release T
 		version *semver.Version
 	}
 	var semverReleases []semverRelease
 	for _, release := range releases {
-		value := release.Tag
+		value := tag(release)
 		if replaceRegex != nil {
 			value = replaceRegex.ReplaceAllString(value, filter.ReplaceAll.Replacement)
 		}
@@ -84,23 +83,23 @@ func selectReleases(releases []*scm.Release, filter version.Filter, from, to str
 	sort.SliceStable(semverReleases, func(i, j int) bool {
 		return semverReleases[i].version.GreaterThan(semverReleases[j].version)
 	})
-	results := make([]*scm.Release, len(semverReleases))
+	results := make([]T, len(semverReleases))
 	for i, release := range semverReleases {
 		results[i] = release.release
 	}
-	return filterReleases(results, from, to)
+	return filterReleases(results, tag, from, to)
 }
 
 // filterReleases selects the releases after "from" up to and including "to",
 // from releases ordered newest first.
-func filterReleases(releases []*scm.Release, from, to string) []*scm.Release {
+func filterReleases[T any](releases []T, tag func(T) string, from, to string) []T {
 	if from == "" && to == "" {
 		// Without either version there is no range, and returning every release would flood the changelog.
 		return nil
 	}
 
-	fromIndex := slices.IndexFunc(releases, func(r *scm.Release) bool { return vprefix.Equal(r.Tag, from) })
-	toIndex := slices.IndexFunc(releases, func(r *scm.Release) bool { return vprefix.Equal(r.Tag, to) })
+	fromIndex := slices.IndexFunc(releases, func(r T) bool { return vprefix.Equal(tag(r), from) })
+	toIndex := slices.IndexFunc(releases, func(r T) bool { return vprefix.Equal(tag(r), to) })
 
 	if to == "" {
 		if fromIndex < 0 {
@@ -116,7 +115,7 @@ func filterReleases(releases []*scm.Release, from, to string) []*scm.Release {
 		return releases[toIndex : toIndex+1]
 	}
 	if fromIndex < 0 {
-		log.Debugf("Gitea release version %q not found, returning only %q", from, to)
+		log.Debugf("release version %q not found, returning only %q", from, to)
 		return releases[toIndex : toIndex+1]
 	}
 	if fromIndex <= toIndex {
