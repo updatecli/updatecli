@@ -21,6 +21,16 @@ func IsKnownHost(host string) bool {
 	return slices.Contains(knownHosts, strings.ToLower(host))
 }
 
+// EscapePathSegments escapes each part of a slash separated path and keeps the
+// slashes, as Gitea expects in tag links such as releases/tag/release/v1.1.0.
+func EscapePathSegments(p string) string {
+	segments := strings.Split(p, "/")
+	for i, segment := range segments {
+		segments[i] = url.PathEscape(segment)
+	}
+	return strings.Join(segments, "/")
+}
+
 // ParseRepositoryURL extracts the forge base URL, owner and repository from a
 // repository reference on a known Gitea compatible host. It accepts
 // https://host/owner/repo[.git][/...], git+https://..., git+ssh://git@host/owner/repo.git,

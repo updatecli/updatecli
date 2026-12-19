@@ -52,6 +52,19 @@ func New(s Spec) (Client, error) {
 	return client, nil
 }
 
+// InstanceURL returns the url of the GitLab instance from a url that may name its
+// API, such as https://gitlab.example.com/gitlab/api/v4, which the GitLab client
+// accepts too. A deployment sub-path is kept, and a url without the suffix is
+// returned unchanged.
+func InstanceURL(u string) string {
+	trimmed := strings.TrimRight(u, "/")
+	if instance, found := strings.CutSuffix(trimmed, "/api/v4"); found {
+		return instance
+	}
+	return u
+}
+
+// EnsureValidURL ensures that the url has a scheme, gitlab.com being the default.
 func EnsureValidURL(u string) string {
 	if u == "" {
 		u = GITLABDOMAIN
