@@ -46,8 +46,8 @@ type Vulnerabilities struct {
 }
 
 // VulnerabilitySummary holds the known vulnerabilities of the updates of a pipeline, across its
-// targets, so that pipelines fixing vulnerabilities, or updating to vulnerable versions, are
-// found without reading every target.
+// targets, so that pipelines fixing vulnerabilities, or still having some, are found without
+// reading every target.
 type VulnerabilitySummary struct {
 	// Fixed holds the known vulnerabilities the pipeline updates fix, sorted by ID, without duplicates.
 	Fixed []Vulnerability `json:",omitempty"`

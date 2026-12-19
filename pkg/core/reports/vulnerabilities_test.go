@@ -52,7 +52,7 @@ func TestRenderVulnerabilities(t *testing.T) {
     * Bump goutils: GHSA-a
     * Bump jinja2: GHSA-a, GHSA-b
 
-  Pipeline(s) updating to vulnerable versions:
+  Pipeline(s) with remaining known vulnerabilities:
     * Bump jinja2: GHSA-log4
     * Bump log4j: GHSA-log4`,
 		},

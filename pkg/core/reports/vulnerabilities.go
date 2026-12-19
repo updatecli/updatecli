@@ -23,8 +23,10 @@ type pipelineVulnerabilities struct {
 }
 
 // RenderVulnerabilities returns the known vulnerabilities of the run, as found by the vulnerability
-// scan: how many the updates fix or keep, and the pipelines fixing them or updating to vulnerable
-// versions. The result ends without a new line.
+// scan: how many the updates fix or keep, and the pipelines fixing them or still having some. A
+// target already up to date is scanned too, so the latest report holds its current state: its
+// known vulnerabilities count as remaining although it updates nothing. The result ends without
+// a new line.
 func (r Reports) RenderVulnerabilities() string {
 	b := &strings.Builder{}
 	b.WriteString("Known vulnerabilities (osv.dev):\n")
@@ -64,7 +66,7 @@ func (r Reports) RenderVulnerabilities() string {
 	fmt.Fprintf(b, "  * Remaining:\t%d in %d pipeline(s)", len(remaining), len(vulnerable))
 
 	writePipelineVulnerabilities(b, "Pipeline(s) fixing known vulnerabilities:", fixing)
-	writePipelineVulnerabilities(b, "Pipeline(s) updating to vulnerable versions:", vulnerable)
+	writePipelineVulnerabilities(b, "Pipeline(s) with remaining known vulnerabilities:", vulnerable)
 
 	return b.String()
 }
