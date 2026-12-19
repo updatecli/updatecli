@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/updatecli/updatecli/pkg/core/cmdoptions"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/telemetry"
 	"github.com/updatecli/updatecli/pkg/core/tmp"
@@ -22,6 +23,8 @@ func (e *Engine) Prepare(ctx context.Context) (err error) {
 	defer span.End()
 
 	var defaultCrawlersEnabled bool
+
+	e.gateVulnerabilityScan()
 
 	err = tmp.Create()
 	if err != nil {
@@ -100,4 +103,14 @@ func (e *Engine) Prepare(ctx context.Context) (err error) {
 	}
 
 	return nil
+}
+
+// gateVulnerabilityScan turns the vulnerability scan off unless experimental
+// features are enabled. It runs before any pipeline copies the options.
+func (e *Engine) gateVulnerabilityScan() {
+	if !e.Options.Pipeline.VulnerabilityScan || cmdoptions.Experimental {
+		return
+	}
+	log.Warningf("The vulnerability scan requires the flag --experimental, skipping it.")
+	e.Options.Pipeline.VulnerabilityScan = false
 }

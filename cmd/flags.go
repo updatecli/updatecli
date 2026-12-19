@@ -25,7 +25,7 @@ func addVulnerabilityScanFlag(cmd *cobra.Command, dest *bool) {
 		dest,
 		"vulnerability-scan",
 		getEnvBoolOrDefault(VulnerabilityScanEnvVar, false),
-		"Scan updated packages for known vulnerabilities on osv.dev. It sends the names and versions of public packages to osv.dev, "+
+		"[Experimental] Scan updated packages for known vulnerabilities on osv.dev, requires --experimental. It sends the names and versions of public packages to osv.dev, "+
 			"skipping packages from another registry and Go modules matching GOPRIVATE, GONOSUMDB or GONOPROXY (env: "+VulnerabilityScanEnvVar+")",
 	)
 }
