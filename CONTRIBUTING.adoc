@@ -136,7 +136,9 @@ To add it to a plugin:
 * Leave out the version, which is the source value.
 * Never put credentials or query parameters in it, as reports are published. `RepositoryURL` removes them.
   A token carried in the url path, as with Cloudsmith or Gemfury registries, cannot be detected and is kept:
-  this is a documented limit, and the manifest `purl` setting is the way around it.
+  this is a documented limit. The manifest `purl` setting keeps such a token out of the purl only: the
+  report still carries the resource configuration, whose url may hold it, so it does not make the report
+  safe to publish.
 * Set `repository_url` only for a registry other than the default one of the type, so a package keeps one
   identity whatever registry spelling the manifest uses. The default registries of each type are listed
   once, in `pkg/core/purl`: pass `purl.DefaultRepositories(<type>)` to `RepositoryURL`, and add a new type
