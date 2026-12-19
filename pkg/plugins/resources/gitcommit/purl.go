@@ -23,7 +23,7 @@ func (gc *GitCommit) Purl() (string, error) {
 // PurlFromSCM returns the package URL of the scm repository the resource reads when
 // its spec sets neither "url" nor "path".
 func (gc *GitCommit) PurlFromSCM(scmURL string) (string, error) {
-	if strings.TrimSpace(gc.spec.URL) != "" || strings.TrimSpace(gc.spec.Path) != "" {
+	if strings.TrimSpace(gc.spec.URL) != "" || gc.spec.Path != "" {
 		return gc.Purl()
 	}
 

@@ -29,7 +29,8 @@ func (g *GitHubRelease) Purl() (string, error) {
 // webBaseURL returns the web URL of the GitHub instance set by the "url" setting.
 // The setting may lack a scheme, as Updatecli adds "https://" itself, and may be
 // set to an API URL: api.github.com means github.com, and a GitHub Enterprise API
-// path such as "/api/v3" is dropped to keep the instance host.
+// path such as "/api/v3" is dropped to keep the instance host. The scheme is kept, so
+// the port is normalised as for a git remote of the instance.
 // An empty setting means github.com.
 func webBaseURL(setting string) (string, error) {
 	raw := strings.TrimSpace(setting)
@@ -53,5 +54,5 @@ func webBaseURL(setting string) (string, error) {
 		host = githubHost
 	}
 
-	return "https://" + host, nil
+	return strings.ToLower(u.Scheme) + "://" + host, nil
 }

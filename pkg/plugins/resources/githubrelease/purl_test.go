@@ -5,6 +5,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/updatecli/updatecli/pkg/core/purl"
 )
 
 func TestPurl(t *testing.T) {
@@ -86,4 +88,15 @@ func TestPurlCredentialsEndingAuthorityEarly(t *testing.T) {
 			assert.NotContains(t, err.Error(), "ghp_ab")
 		})
 	}
+}
+
+// TestPurlKeepsScheme checks that a GitHub Enterprise instance served over http on
+// port 443 gives the identity of a git remote of the same instance.
+func TestPurlKeepsScheme(t *testing.T) {
+	got, err := (&GitHubRelease{spec: Spec{Owner: "org", Repository: "repo", URL: "http://ghe.example.com:443"}}).Purl()
+	require.NoError(t, err)
+	want, err := purl.FromRepoURL("http://ghe.example.com:443/org/repo.git")
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+	assert.Equal(t, "pkg:generic/repo?vcs_url=git%2Bhttp:%2F%2Fghe.example.com:443%2Forg%2Frepo", got)
 }

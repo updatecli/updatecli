@@ -14,7 +14,7 @@ import (
 // from the path, so no purl is reported then either.
 func (gt *GitTag) Purl() (string, error) {
 	repoURL := strings.TrimSpace(gt.spec.URL)
-	if repoURL == "" || strings.TrimSpace(gt.spec.Path) != "" {
+	if repoURL == "" || gt.spec.Path != "" {
 		return "", nil
 	}
 
@@ -24,7 +24,7 @@ func (gt *GitTag) Purl() (string, error) {
 // PurlFromSCM returns the package URL of the scm repository the resource reads when
 // its spec sets neither "url" nor "path".
 func (gt *GitTag) PurlFromSCM(scmURL string) (string, error) {
-	if strings.TrimSpace(gt.spec.URL) != "" || strings.TrimSpace(gt.spec.Path) != "" {
+	if strings.TrimSpace(gt.spec.URL) != "" || gt.spec.Path != "" {
 		return gt.Purl()
 	}
 

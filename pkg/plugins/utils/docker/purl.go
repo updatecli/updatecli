@@ -33,7 +33,8 @@ func Purl(image string) (string, error) {
 	repository := ref.Context()
 
 	qualifiers := map[string]string{}
-	if registry := repository.RegistryStr(); !slices.Contains(purl.DefaultRepositories(packageurl.TypeDocker), registry) {
+	// Registry hosts are case insensitive, so every spelling gives one identity.
+	if registry := strings.ToLower(repository.RegistryStr()); !slices.Contains(purl.DefaultRepositories(packageurl.TypeDocker), registry) {
 		// An image of a registry on the machine running Updatecli, such as
 		// localhost:5000, identifies no package shared with anyone else.
 		if u, err := url.Parse("https://" + registry); err != nil || !purl.RemoteHost(u.Hostname()) {
