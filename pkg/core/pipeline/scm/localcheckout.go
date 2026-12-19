@@ -167,6 +167,11 @@ func (l *localCheckoutHandler) IsRemoteWorkingBranchExist() (bool, error) {
 	return false, ErrLocalCheckoutRemoteUnknown
 }
 
+// IsRemoteBranchExist fails as the local checkout never contacts the remote.
+func (l *localCheckoutHandler) IsRemoteBranchExist(_ string) (bool, error) {
+	return false, ErrLocalCheckoutRemoteUnknown
+}
+
 // IsRemoteBranchUpToDate fails: it is only needed before pushing.
 func (l *localCheckoutHandler) IsRemoteBranchUpToDate() (bool, error) {
 	return false, ErrLocalCheckoutReadOnly

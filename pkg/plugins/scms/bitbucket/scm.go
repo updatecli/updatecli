@@ -183,9 +183,13 @@ func (b *Bitbucket) IsRemoteBranchUpToDate() (bool, error) {
 // IsRemoteWorkingBranchExist checks if the remote working branch exists.
 func (b *Bitbucket) IsRemoteWorkingBranchExist() (bool, error) {
 	_, workingBranch, _ := b.GetBranches()
+	return b.IsRemoteBranchExist(workingBranch)
+}
 
+// IsRemoteBranchExist checks if the branch exists on the remote.
+func (b *Bitbucket) IsRemoteBranchExist(branch string) (bool, error) {
 	return b.nativeGitHandler.IsRemoteBranchExist(
-		workingBranch,
+		branch,
 		b.GetUsername(),
 		b.GetPassword(),
 		b.GetDirectory())
@@ -216,19 +220,13 @@ func (b *Bitbucket) PushTag(tag string) error {
 	return nil
 }
 
-// PushBranch push branch
+// PushBranch pushes a new branch.
 func (b *Bitbucket) PushBranch(branch string) error {
-	err := b.nativeGitHandler.PushTag(
+	return b.nativeGitHandler.PushBranch(
 		branch,
 		b.GetUsername(),
 		b.GetPassword(),
-		b.GetDirectory(),
-		b.force)
-	if err != nil {
-		return err
-	}
-
-	return nil
+		b.GetDirectory())
 }
 
 func (b *Bitbucket) GetChangedFiles(workingDir string) ([]string, error) {
