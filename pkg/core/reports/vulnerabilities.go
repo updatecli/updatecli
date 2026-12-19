@@ -58,7 +58,7 @@ func (r Reports) RenderVulnerabilities() string {
 	}
 
 	if !scanned {
-		b.WriteString("  No package was scanned: no source reports a package osv.dev knows.")
+		b.WriteString("  No package was scanned.")
 		return b.String()
 	}
 

@@ -27,7 +27,7 @@ func TestRenderVulnerabilities(t *testing.T) {
 			name:    "no package scanned",
 			reports: Reports{{Name: "Bump nginx"}},
 			expected: `Known vulnerabilities (osv.dev):
-  No package was scanned: no source reports a package osv.dev knows.`,
+  No package was scanned.`,
 		},
 		{
 			name:    "scanned without known vulnerabilities",
