@@ -3,6 +3,7 @@ package goprivate
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -88,4 +89,27 @@ func TestCustomProxy(t *testing.T) {
 			assert.Equal(t, tt.expected, CustomProxy(tt.proxy))
 		})
 	}
+}
+
+// TestGoEnvFileLongLine checks that a line longer than a bufio.Scanner token doesn't hide the
+// settings after it.
+func TestGoEnvFileLongLine(t *testing.T) {
+	clearEnv(t)
+	envFile := filepath.Join(t.TempDir(), "env")
+	content := "GOFLAGS=" + strings.Repeat("x", 200*1024) + "\nGOPRIVATE=github.com/corp\n"
+	require.NoError(t, os.WriteFile(envFile, []byte(content), 0o600))
+	t.Setenv("GOENV", envFile)
+
+	assert.True(t, Module("github.com/corp/lib"))
+	assert.False(t, Module("github.com/other/lib"))
+}
+
+// TestGoEnvFileUnreadable checks that a go env file that exists but cannot be read makes
+// every module private and assumes a custom proxy, as it may hold such settings.
+func TestGoEnvFileUnreadable(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("GOENV", t.TempDir())
+
+	assert.True(t, Module("github.com/other/lib"))
+	assert.True(t, CustomProxy(""))
 }
