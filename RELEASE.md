@@ -23,9 +23,9 @@ A tag like `v<VERSION>-rc.1` runs the Release Candidate workflow instead and pub
 The Release workflow runs GoReleaser, which publishes a new release with an empty body. The release-drafter draft stays behind as a separate release with the same tag. Copy its notes into the published release, then delete the draft:
 
 ```sh
-published=$(gh api repos/updatecli/updatecli/releases/tags/v<VERSION> --jq .id)
-draft=$(gh api repos/updatecli/updatecli/releases --jq '.[] | select(.draft and .tag_name=="v<VERSION>") | .id')
-gh api -X PATCH "repos/updatecli/updatecli/releases/$published" -F body=@notes.md
+published=$(gh api repos/updatecli/updatecli/releases/tags/v<VERSION> --jq .id) &&
+draft=$(gh api repos/updatecli/updatecli/releases --jq '.[] | select(.draft and .tag_name=="v<VERSION>") | .id') &&
+gh api -X PATCH "repos/updatecli/updatecli/releases/$published" -F body=@notes.md &&
 gh api -X DELETE "repos/updatecli/updatecli/releases/$draft"
 ```
 
