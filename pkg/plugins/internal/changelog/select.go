@@ -86,10 +86,7 @@ func versionOrderFor(filter version.Filter, from, to string) (*versionOrder, err
 		return semverOrder(extract, parseVersion), nil
 
 	case "", version.LATESTVERSIONKIND:
-		// Strict parsing avoids mistaking date tags such as 2026-01-02 for semver.
-		_, fromErr := semver.StrictNewVersion(strings.TrimPrefix(from, "v"))
-		_, toErr := semver.StrictNewVersion(strings.TrimPrefix(to, "v"))
-		if fromErr != nil || toErr != nil {
+		if !looksLikeSemver(from) || !looksLikeSemver(to) {
 			return nil, nil
 		}
 		return semverOrder(func(tag string) (string, bool) { return tag, true }, semver.NewVersion), nil
@@ -136,6 +133,20 @@ func versionOrderFor(filter version.Filter, from, to string) (*versionOrder, err
 	}
 
 	return nil, errUnsupportedKind
+}
+
+// partialVersion matches versions with fewer than three parts, such as v1 or 1.2.
+var partialVersion = regexp.MustCompile(`^v?\d+(\.\d+){0,2}$`)
+
+// looksLikeSemver reports whether a version, read without a version filter, is
+// meant as a semantic version: a strict one, or a partial one such as v1.2.
+// Lenient parsing would accept more, but it reads a date tag such as 2026-01-02
+// as version 2026.0.0 with a pre-release.
+func looksLikeSemver(v string) bool {
+	if _, err := semver.StrictNewVersion(strings.TrimPrefix(v, "v")); err == nil {
+		return true
+	}
+	return partialVersion.MatchString(v)
 }
 
 func semverOrder(extract func(string) (string, bool), parseVersion func(string) (*semver.Version, error)) *versionOrder {
