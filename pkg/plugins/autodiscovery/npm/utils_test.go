@@ -1,7 +1,6 @@
 package npm
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -150,7 +149,6 @@ func TestConvertVersionConstraintToVersion(t *testing.T) {
 }
 
 func TestGetTargetCommandExactVersion(t *testing.T) {
-	// The yarn command depends on the installed npm version, so only the exact flag is checked for it
 	testdata := []struct {
 		name          string
 		cmd           string
@@ -162,6 +160,7 @@ func TestGetTargetCommandExactVersion(t *testing.T) {
 		{name: "npm range", cmd: npmIdentifier, exact: false, absentFlags: []string{"--save-exact"}},
 		{name: "pnpm exact", cmd: "pnpm", exact: true, expectedFlags: []string{"add", "--save-exact"}},
 		{name: "pnpm range", cmd: "pnpm", exact: false, expectedFlags: []string{"update"}, absentFlags: []string{"add", "--save-exact"}},
+		{name: "yarn exact", cmd: "yarn", exact: true, expectedFlags: []string{"--exact"}},
 		{name: "yarn range", cmd: "yarn", exact: false, absentFlags: []string{"--save-exact", "--exact"}},
 	}
 
@@ -176,9 +175,4 @@ func TestGetTargetCommandExactVersion(t *testing.T) {
 			}
 		})
 	}
-
-	yarnCommand := getTargetCommand("yarn", "axios", true)
-	assert.True(t,
-		strings.Contains(yarnCommand, " --save-exact ") || strings.Contains(yarnCommand, " --exact "),
-		"yarn command %q must keep an exact version exact", yarnCommand)
 }
