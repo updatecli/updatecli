@@ -3,8 +3,7 @@ package release
 import (
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
-	"github.com/updatecli/updatecli/pkg/plugins/internal/changelog"
-	gitlab "gitlab.com/gitlab-org/api/client-go"
+	gitlabChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitlab"
 )
 
 // Changelog returns GitLab release notes for the update, newest first.
@@ -13,20 +12,18 @@ func (g *Gitlab) Changelog(from, to string) *result.Changelogs {
 		return nil
 	}
 
-	var releases result.Changelogs
-	err := g.forEachRelease(func(r *gitlab.Release) {
-		entry := result.Changelog{Title: r.TagName, Body: r.Description, URL: r.Links.Self}
-		if date, ok := releaseDate(r); ok {
-			entry.PublishedAt = date.String()
-		}
-		releases = append(releases, entry)
-	})
-	if err != nil {
-		log.Debugf("failed to retrieve GitLab changelog: %s", err)
-		return nil
+	changelog := gitlabChangelog.Changelog{
+		URL:           g.spec.URL,
+		Project:       g.getPID(),
+		Token:         g.spec.Token,
+		VersionFilter: g.versionFilter,
 	}
 
-	releases = changelog.SelectReleases(releases, func(r result.Changelog) string { return r.Title }, g.versionFilter, from, to)
+	releases, err := changelog.Search(from, to)
+	if err != nil {
+		log.Warningf("failed to retrieve GitLab changelog: %s", err)
+		return nil
+	}
 	if len(releases) == 0 {
 		return nil
 	}

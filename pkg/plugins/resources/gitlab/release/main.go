@@ -1,19 +1,17 @@
 package release
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/updatecli/updatecli/pkg/core/log"
+	gitlabChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitlab"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/gitlab/client"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
-	gitlab "gitlab.com/gitlab-org/api/client-go"
 )
 
 /*
@@ -191,44 +189,6 @@ func New(spec interface{}) (*Gitlab, error) {
 	return &g, nil
 }
 
-func (g *Gitlab) forEachRelease(visit func(*gitlab.Release)) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	// GitLab paginates from page 1, so starting anywhere else fetches the first page twice.
-	page := int64(1)
-	for {
-		opt := &gitlab.ListReleasesOptions{ListOptions: gitlab.ListOptions{Page: page, PerPage: 30}}
-
-		releases, resp, err := g.client.Releases.ListReleases(
-			g.getPID(),
-			opt,
-			gitlab.WithContext(ctx),
-		)
-
-		if err != nil {
-			return err
-		}
-
-		if resp.StatusCode > 400 {
-			log.Debugf("GitLab Api Response:\n%+v", resp)
-		}
-
-		for _, release := range releases {
-			if release != nil && !release.UpcomingRelease {
-				visit(release)
-			}
-		}
-		if resp.NextPage == 0 {
-			return nil
-		}
-		if resp.NextPage <= page {
-			return fmt.Errorf("GitLab release pagination did not advance past page %d", page)
-		}
-		page = resp.NextPage
-	}
-}
-
 // SearchReleases retrieves the release tags from a remote GitLab repository, keeping
 // only the ones released inside the provided age window. The returned tags are ordered
 // from the oldest to the most recent one, as expected by the version filters.
@@ -237,25 +197,27 @@ func (g *Gitlab) SearchReleases(releaseAge age.Spec) ([]string, error) {
 	// Tracks whether the repository publishes releases at all, so that a running
 	// cooldown isn't reported as a repository without any release.
 	foundRelease := false
-	err := g.forEachRelease(func(release *gitlab.Release) {
+	releases, err := gitlabChangelog.ListReleases(g.client, g.getPID())
+	if err != nil {
+		return nil, err
+	}
+
+	for _, release := range releases {
 		foundRelease = true
 
 		if !releaseAge.IsZero() {
-			date, ok := releaseDate(release)
+			date, ok := gitlabChangelog.ReleaseDate(release)
 			if !ok {
 				log.Debugf("ignoring release %q, which carries no date, as the age filter cannot be applied to it", release.TagName)
-				return
+				continue
 			}
 			if !releaseAge.Matches(date) {
 				log.Debugf("ignoring release %q, dated %s, as outside of the age window", release.TagName, date)
-				return
+				continue
 			}
 		}
 
 		results = append(results, release.TagName)
-	})
-	if err != nil {
-		return nil, err
 	}
 
 	/*
@@ -275,19 +237,6 @@ func (g *Gitlab) SearchReleases(releaseAge age.Spec) ([]string, error) {
 	slices.Reverse(results)
 
 	return results, nil
-}
-
-// releaseDate returns the date at which a release became public, and whether GitLab
-// reported one. The release date is left empty for a release created without one, so
-// the creation date is used as a fallback.
-func releaseDate(r *gitlab.Release) (time.Time, bool) {
-	if r.ReleasedAt != nil && !r.ReleasedAt.IsZero() {
-		return *r.ReleasedAt, true
-	}
-	if r.CreatedAt != nil && !r.CreatedAt.IsZero() {
-		return *r.CreatedAt, true
-	}
-	return time.Time{}, false
 }
 
 func (s Spec) Validate() error {
