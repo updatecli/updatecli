@@ -10,12 +10,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bluesky-social/indigo/api/atproto"
+	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/bluesky-social/indigo/xrpc"
 	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	api "tangled.org/core/api/org_tangled"
 	"tangled.org/core/lexutil"
+)
+
+var (
+	repoName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9._-]*$`)
+	// Handles hosted by bsky.social only resolve through their well-known document.
+	defaultSkipDNSSuffixes = []string{".bsky.social"}
 )
 
 type RepoSpec struct {
@@ -26,8 +32,6 @@ type RepoSpec struct {
 	// "apiurl" is the HTTPS URL of the Bobbin index. Defaults to https://api.tangled.org.
 	APIURL string `yaml:",omitempty"`
 }
-
-var repoName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9._-]*$`)
 
 func (r *RepoSpec) Validate() error {
 	r.Owner = strings.TrimPrefix(r.Owner, "@")
@@ -55,13 +59,16 @@ func ValidateEndpoint(raw string) error {
 type Client struct {
 	HTTP *http.Client
 	repo RepoSpec
+	// skipDNSSuffixes lists the handle domains resolved only through their
+	// HTTPS well-known document.
+	skipDNSSuffixes []string
 }
 
 func New(repo RepoSpec) *Client {
 	h := httpclient.NewUncachedRetryClient()
 	h.Timeout = 30 * time.Second
 	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{HTTP: h, repo: repo}
+	return &Client{HTTP: h, repo: repo, skipDNSSuffixes: defaultSkipDNSSuffixes}
 }
 
 // XRPC shares the HTTP transport but keeps credentials scoped to a single
@@ -77,19 +84,30 @@ type Resolved struct {
 	Knot string
 }
 
-// AccountDID resolves handles through the public AT Protocol identity service.
-// A DID supplied by the manifest needs no external identity lookup.
+// AccountDID resolves a handle the way the AT Protocol defines it: a DNS TXT record
+// on the handle's domain, then its HTTPS well-known document. No third-party
+// resolution service learns which accounts Updatecli looks up. A DID supplied by
+// the manifest needs no lookup.
 func (c *Client) AccountDID(ctx context.Context, account string) (string, error) {
 	if strings.HasPrefix(account, "did:") {
 		return account, nil
 	}
-	res, err := atproto.IdentityResolveHandle(ctx, c.XRPC("https://public.api.bsky.app"), account)
+	handle, err := syntax.ParseHandle(account)
 	if err != nil {
 		return "", fmt.Errorf("resolve Tangled account %q: %w", account, err)
 	}
-	did, err := syntax.ParseDID(res.Did)
+	directory := identity.BaseDirectory{
+		HTTPClient:            *c.HTTP,
+		TryAuthoritativeDNS:   true,
+		SkipDNSDomainSuffixes: c.skipDNSSuffixes,
+	}
+	did, err := directory.ResolveHandle(ctx, handle)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("resolve Tangled account %q: %w", account, err)
+	}
+	// ResolveHandle returns no error for an unknown handle when DNS is skipped.
+	if did == "" {
+		return "", fmt.Errorf("resolve Tangled account %q: %w", account, identity.ErrHandleNotFound)
 	}
 	return did.String(), nil
 }

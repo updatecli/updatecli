@@ -23,7 +23,13 @@ import (
 	"tangled.org/core/lexutil"
 )
 
-const Kind = "tangled/pullrequest"
+const (
+	Kind = "tangled/pullrequest"
+)
+
+var (
+	reportStart = regexp.MustCompile("(?m)^# [^\\n]*\\n\\nPipeline ID: `")
+)
 
 // Spec authenticates API writes separately from Git's SSH transport.
 type Spec struct {
@@ -79,8 +85,6 @@ func sourceMarker(repo, branch string) string {
 	return "<!-- updatecli-tangled-source: " + url.QueryEscape(repo) + " " + url.QueryEscape(branch) + " -->"
 }
 
-var reportStart = regexp.MustCompile("(?m)^# [^\\n]*\\n\\nPipeline ID: `")
-
 func splitReport(body string) (intro, report string) {
 	loc := reportStart.FindStringIndex(body)
 	if loc == nil {
@@ -100,20 +104,46 @@ func ticketKey(raw, did string) (string, error) {
 // Pulls are tickets with a target branch. Only the patch identifies the
 // source repository and branch, which may also belong to a fork.
 func (a *Action) find(ctx context.Context, did string) (*pull, error) {
+	var found *pull
+	err := a.pulls(ctx, did, "open", func(p *pull, state string) bool {
+		if state != "open" {
+			return false
+		}
+		found = p
+		return true
+	})
+	return found, err
+}
+
+// closedAt reports whether a pull from the working branch whose latest round
+// has head was closed or merged. A recovery must not reopen a closed review.
+func (a *Action) closedAt(ctx context.Context, did, head string) (bool, error) {
+	closed := false
+	err := a.pulls(ctx, did, "", func(p *pull, state string) bool {
+		closed = state != "open" && p.latest != nil && p.latest.Head != nil && p.latest.Head.Oid == head
+		return closed
+	})
+	return closed, err
+}
+
+// pulls calls match with each pull the bot opened from the working branch to the
+// target branch, with the given status or any status when empty, until match
+// returns true.
+func (a *Action) pulls(ctx context.Context, did, status string, match func(p *pull, state string) bool) error {
 	author, err := a.client.AccountDID(ctx, a.spec.Username)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	index := a.client.Index()
 	cursor := ""
 	for {
-		page, err := api.RepoListPulls(ctx, index, author, cursor, 100, 0, "desc", "open", did)
+		page, err := api.RepoListPulls(ctx, index, author, cursor, 100, 0, "desc", status, did)
 		if err != nil {
-			return nil, fmt.Errorf("list Tangled pulls: %w", err)
+			return fmt.Errorf("list Tangled pulls: %w", err)
 		}
 		for _, item := range page.Items {
 			// Some Bobbin versions return other authors despite the filter.
-			if item == nil || item.Author == nil || *item.Author != author || item.Value == nil || item.State != "open" {
+			if item == nil || item.Author == nil || *item.Author != author || item.Value == nil || (status != "" && item.State != status) {
 				continue
 			}
 			ticket, ok := item.Value.Val.(*api.TrackTicket)
@@ -122,7 +152,7 @@ func (a *Action) find(ctx context.Context, did string) (*pull, error) {
 			}
 			rounds, err := api.TempReviewListPatches(ctx, index, "", 1, 0, "desc", item.Uri)
 			if err != nil {
-				return nil, fmt.Errorf("list Tangled review rounds: %w", err)
+				return fmt.Errorf("list Tangled review rounds: %w", err)
 			}
 			var patch *api.ReviewPatch
 			if len(rounds.Items) != 0 && rounds.Items[0] != nil && rounds.Items[0].Value != nil {
@@ -137,18 +167,20 @@ func (a *Action) find(ctx context.Context, did string) (*pull, error) {
 			}
 			key, err := ticketKey(item.Uri, did)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if item.Cid == nil || *item.Cid == "" {
-				return nil, fmt.Errorf("missing CID for Tangled pull %s", key)
+				return fmt.Errorf("missing CID for Tangled pull %s", key)
 			}
-			return &pull{key: key, cid: *item.Cid, record: ticket, latest: patch}, nil
+			if match(&pull{key: key, cid: *item.Cid, record: ticket, latest: patch}, item.State) {
+				return nil
+			}
 		}
 		if page.Cursor == nil || *page.Cursor == "" {
-			return nil, nil
+			return nil
 		}
 		if *page.Cursor == cursor {
-			return nil, fmt.Errorf("repeated cursor listing Tangled pulls")
+			return fmt.Errorf("repeated cursor listing Tangled pulls")
 		}
 		cursor = *page.Cursor
 	}
@@ -179,12 +211,65 @@ func (a *Action) CheckActionExist(ctx context.Context, out *reports.Action) erro
 	return nil
 }
 
+// RecoverAction publishes the review round an earlier execution pushed without
+// submitting, because a push alone doesn't update a Tangled pull request. It
+// only acts on a verified working branch, see Tangled.PublishedPatchRange, and
+// never reopens a review closed at the pushed head.
+func (a *Action) RecoverAction(ctx context.Context, out *reports.Action) (bool, error) {
+	return a.recoverAction(ctx, out, a.scm.PublishedPatchRange)
+}
+
+func (a *Action) recoverAction(ctx context.Context, out *reports.Action, published func() (string, string, bool, error)) (bool, error) {
+	repo, err := a.client.Resolve(ctx)
+	if err != nil {
+		return false, err
+	}
+	p, err := a.find(ctx, repo.DID)
+	if err != nil {
+		return false, err
+	}
+	if p != nil {
+		a.report(out, p)
+	}
+	base, head, ok, err := published()
+	if err != nil || !ok {
+		return false, err
+	}
+	if p != nil {
+		if !needsRound(p.latest, base, head) {
+			return false, nil
+		}
+		w, err := a.login(ctx, repo)
+		if err != nil {
+			return false, err
+		}
+		if err := w.submit(ctx, p.key, a.source, base, head); err != nil {
+			return false, fmt.Errorf("submit Tangled patch: %w", err)
+		}
+		return true, nil
+	}
+	closed, err := a.closedAt(ctx, repo.DID, head)
+	if err != nil || closed {
+		return false, err
+	}
+	if err := a.publish(ctx, out, false, repo, nil, base, head); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// needsRound reports whether the latest review round differs from base and head.
+func needsRound(latest *api.ReviewPatch, base, head string) bool {
+	return latest == nil || latest.Base == nil || latest.Head == nil || latest.Base.Oid != base || latest.Head.Oid != head
+}
+
 // A PDS session stays on the PDS. Each knot procedure requires its own
 // short-lived token scoped to the repository DID and method.
 type writer struct {
-	client *client.Client
-	pds    *lexutil.Client
-	repo   client.Resolved
+	client  *client.Client
+	pds     *lexutil.Client
+	repo    client.Resolved
+	session string
 }
 
 func (a *Action) login(ctx context.Context, repo client.Resolved) (*writer, error) {
@@ -192,19 +277,27 @@ func (a *Action) login(ctx context.Context, repo client.Resolved) (*writer, erro
 		return nil, fmt.Errorf("missing or invalid knot for %s", repo.DID)
 	}
 	pds := a.client.XRPC(a.spec.PDS)
-	session, err := atproto.ServerCreateSession(ctx, pds, &atproto.ServerCreateSession_Input{
-		Identifier: a.spec.Username, Password: a.spec.Password,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("tangled PDS login: %w", err)
+	key := sessionKey(a.spec.PDS, a.spec.Username, a.spec.Password)
+	jwt, ok := sessions.get(key, time.Now())
+	if !ok {
+		session, err := atproto.ServerCreateSession(ctx, pds, &atproto.ServerCreateSession_Input{
+			Identifier: a.spec.Username, Password: a.spec.Password,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("tangled PDS login: %w", err)
+		}
+		jwt = session.AccessJwt
+		sessions.put(key, jwt)
 	}
-	pds.Auth = &xrpc.AuthInfo{AccessJwt: session.AccessJwt}
-	return &writer{client: a.client, pds: pds, repo: repo}, nil
+	pds.Auth = &xrpc.AuthInfo{AccessJwt: jwt}
+	return &writer{client: a.client, pds: pds, repo: repo, session: key}, nil
 }
 
 func (w *writer) knot(ctx context.Context, method string) (*lexutil.Client, error) {
 	token, err := atproto.ServerGetServiceAuth(ctx, w.pds, w.repo.DID, 0, method)
 	if err != nil {
+		// A revoked session must not fail every later pull request of this execution.
+		sessions.forget(w.session)
 		return nil, fmt.Errorf("authorize %s: %w", method, err)
 	}
 	knot := w.client.XRPC("https://" + w.repo.Knot)
@@ -321,7 +414,7 @@ func (a *Action) publish(ctx context.Context, out *reports.Action, resetDescript
 	}
 	changed := creating || previous.Title != title || previous.Description != body
 	patch := p.latest
-	submit := patch == nil || patch.Base == nil || patch.Head == nil || patch.Base.Oid != base || patch.Head.Oid != head
+	submit := needsRound(patch, base, head)
 	if !changed && !submit {
 		a.report(out, p)
 		return nil

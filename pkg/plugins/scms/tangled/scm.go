@@ -333,6 +333,51 @@ func (g *Tangled) PatchRange() (base, head string, err error) {
 	return b.String(), h.String(), err
 }
 
+// PublishedPatchRange returns the patch range of work an earlier execution pushed,
+// so a review that failed to publish can be recovered. ok is true only when the
+// remote working branch matches the local one, is ahead of the target branch, and
+// every commit since the merge base is a single parent commit authored with the
+// configured user and email. Restrict pushes to working branches to the automation
+// account: Git author metadata alone doesn't prove who pushed a commit.
+func (g *Tangled) PublishedPatchRange() (base, head string, ok bool, err error) {
+	if g.working == g.Spec.Branch {
+		return "", "", false, nil
+	}
+	r, err := g.open()
+	if err != nil {
+		return "", "", false, err
+	}
+	defer r.Close()
+	local, err := r.Reference(plumbing.NewBranchReferenceName(g.working), true)
+	if errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, err
+	}
+	remote, err := g.remoteHead(r)
+	if err != nil || remote == nil || remote.Hash() != local.Hash() {
+		return "", "", false, err
+	}
+	b, h, err := g.patchRange(r)
+	if err != nil || b == h {
+		return "", "", false, err
+	}
+	c, err := r.CommitObject(h)
+	if err != nil {
+		return "", "", false, err
+	}
+	for c.Hash != b {
+		if c.NumParents() != 1 || c.Author.Name != g.Spec.User || c.Author.Email != g.Spec.Email {
+			return "", "", false, nil
+		}
+		if c, err = c.Parent(0); err != nil {
+			return "", "", false, err
+		}
+	}
+	return b.String(), h.String(), true, nil
+}
+
 func (g *Tangled) remoteHead(r *git.Repository) (*plumbing.Reference, error) {
 	opts, err := g.sshOptions()
 	if err != nil {

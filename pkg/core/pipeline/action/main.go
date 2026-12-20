@@ -53,6 +53,17 @@ type ActionHandler interface {
 	CheckActionExist(ctx context.Context, report *reports.Action) error
 }
 
+// ActionRecoverer is implemented by actions which can't rely on a push alone to keep an
+// action up to date, such as Tangled pull requests whose review rounds are submitted
+// explicitly. When no target changed, it replaces CheckActionExist outside of dry runs, so
+// work pushed by an earlier execution whose publication failed still gets published.
+type ActionRecoverer interface {
+	// RecoverAction reports the existing action, like CheckActionExist, after publishing
+	// what an earlier execution pushed without publishing. It returns true when it
+	// published something.
+	RecoverAction(ctx context.Context, report *reports.Action) (bool, error)
+}
+
 // Config define action provided via an updatecli configuration
 type Config struct {
 	// Title defines the action title
