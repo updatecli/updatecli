@@ -1,93 +1,188 @@
 package changelog
 
 import (
+	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Masterminds/semver/v3"
+	pep440 "github.com/aquasecurity/go-pep440-version"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
-// SelectReleases orders and selects releases for the changelog.
+// SelectReleases orders and selects releases for the changelog: the releases
+// after "from" up to and including "to", newest first.
+//
+// Releases are ordered the way the version filter compares versions, so that a
+// release published out of order, such as a backport, lands where its version
+// belongs. The regex kind keeps the API order, as source selection does.
 func SelectReleases[T any](releases []T, tag func(T) string, filter version.Filter, from, to string) []T {
-	useSemver := false
-	parseVersion := semver.NewVersion
-	switch filter.Kind {
-	case version.SEMVERVERSIONKIND, version.REGEXSEMVERVERSIONKIND:
-		useSemver = true
-		if filter.Strict {
-			parseVersion = semver.StrictNewVersion
-		}
-	case "", version.LATESTVERSIONKIND:
-		// Strict parsing avoids mistaking date tags such as 2026-01-02 for semver.
-		_, fromErr := semver.StrictNewVersion(strings.TrimPrefix(from, "v"))
-		_, toErr := semver.StrictNewVersion(strings.TrimPrefix(to, "v"))
-		useSemver = fromErr == nil && toErr == nil
-	case version.REGEXVERSIONKIND:
-		// Regex filters keep the API order used by source selection.
-	default:
+	order, err := versionOrderFor(filter, from, to)
+	switch {
+	case errors.Is(err, errUnsupportedKind):
 		if to == "" {
 			return nil
 		}
 		log.Debugf("changelog for version kind %q only includes release %q", filter.Kind, to)
 		return filterReleases(releases, tag, to, to)
-	}
-	if !useSemver {
+	case err != nil:
+		log.Debugf("failed to order changelog releases: %s", err)
+		return nil
+	case order == nil:
 		return filterReleases(releases, tag, from, to)
 	}
 
-	var versionRegex, replaceRegex *regexp.Regexp
-	if filter.Kind == version.REGEXSEMVERVERSIONKIND {
-		var err error
-		versionRegex, err = regexp.Compile(filter.Regex)
-		if err != nil {
-			log.Debugf("failed to compile changelog version regex: %s", err)
-			return nil
-		}
-		if filter.ReplaceAll.Pattern != "" {
-			replaceRegex, err = regexp.Compile(filter.ReplaceAll.Pattern)
-			if err != nil {
-				log.Debugf("failed to compile changelog replacement regex: %s", err)
-				return nil
-			}
-		}
-	}
-
-	type semverRelease struct {
+	type parsedRelease struct {
 		release T
-		version *semver.Version
+		version any
 	}
-	var semverReleases []semverRelease
+	var parsed []parsedRelease
 	for _, release := range releases {
-		value := tag(release)
-		if replaceRegex != nil {
-			value = replaceRegex.ReplaceAllString(value, filter.ReplaceAll.Replacement)
+		// Releases whose tag isn't a version of this kind are left out.
+		if v, ok := order.parse(tag(release)); ok {
+			parsed = append(parsed, parsedRelease{release: release, version: v})
 		}
-		if versionRegex != nil {
-			matches := versionRegex.FindStringSubmatch(value)
-			if len(matches) < 2 {
-				continue
-			}
-			value = matches[1]
-		}
-		v, err := parseVersion(value)
-		if err != nil {
-			continue
-		}
-		semverReleases = append(semverReleases, semverRelease{release: release, version: v})
 	}
-	sort.SliceStable(semverReleases, func(i, j int) bool {
-		return semverReleases[i].version.GreaterThan(semverReleases[j].version)
+	sort.SliceStable(parsed, func(i, j int) bool {
+		return order.compare(parsed[i].version, parsed[j].version) > 0
 	})
-	results := make([]T, len(semverReleases))
-	for i, release := range semverReleases {
+	results := make([]T, len(parsed))
+	for i, release := range parsed {
 		results[i] = release.release
 	}
 	return filterReleases(results, tag, from, to)
+}
+
+// errUnsupportedKind reports a version kind the changelog can't order releases by.
+var errUnsupportedKind = errors.New("unsupported version kind")
+
+// versionOrder parses release tags into versions and compares them.
+type versionOrder struct {
+	// parse returns the version a tag holds, and false for a tag that holds none.
+	parse func(tag string) (any, bool)
+	// compare returns a negative number when a is older than b, and a positive one when newer.
+	compare func(a, b any) int
+}
+
+// versionOrderFor returns how the version filter orders versions, or nil to keep
+// the API order.
+func versionOrderFor(filter version.Filter, from, to string) (*versionOrder, error) {
+	switch filter.Kind {
+	case version.SEMVERVERSIONKIND, version.REGEXSEMVERVERSIONKIND:
+		parseVersion := semver.NewVersion
+		if filter.Strict {
+			parseVersion = semver.StrictNewVersion
+		}
+		extract, err := tagExtractor(filter, filter.Kind == version.REGEXSEMVERVERSIONKIND)
+		if err != nil {
+			return nil, err
+		}
+		return semverOrder(extract, parseVersion), nil
+
+	case "", version.LATESTVERSIONKIND:
+		// Strict parsing avoids mistaking date tags such as 2026-01-02 for semver.
+		_, fromErr := semver.StrictNewVersion(strings.TrimPrefix(from, "v"))
+		_, toErr := semver.StrictNewVersion(strings.TrimPrefix(to, "v"))
+		if fromErr != nil || toErr != nil {
+			return nil, nil
+		}
+		return semverOrder(func(tag string) (string, bool) { return tag, true }, semver.NewVersion), nil
+
+	case version.REGEXVERSIONKIND:
+		// Regex filters keep the API order used by source selection.
+		return nil, nil
+
+	case version.LEXVERSIONKIND:
+		return &versionOrder{
+			parse:   func(tag string) (any, bool) { return tag, true },
+			compare: func(a, b any) int { return strings.Compare(a.(string), b.(string)) },
+		}, nil
+
+	case version.TIMEVERSIONKIND, version.REGEXTIMEVERSIONKIND:
+		layout := filter.Pattern
+		if layout == "" {
+			layout = "2006-01-02"
+		}
+		extract, err := tagExtractor(filter, filter.Kind == version.REGEXTIMEVERSIONKIND)
+		if err != nil {
+			return nil, err
+		}
+		return &versionOrder{
+			parse: func(tag string) (any, bool) {
+				value, ok := extract(tag)
+				if !ok {
+					return nil, false
+				}
+				t, err := time.Parse(layout, value)
+				return t, err == nil
+			},
+			compare: func(a, b any) int { return a.(time.Time).Compare(b.(time.Time)) },
+		}, nil
+
+	case version.PEP440VERSIONKIND:
+		return &versionOrder{
+			parse: func(tag string) (any, bool) {
+				v, err := pep440.Parse(tag)
+				return v, err == nil
+			},
+			compare: func(a, b any) int { return a.(pep440.Version).Compare(b.(pep440.Version)) },
+		}, nil
+	}
+
+	return nil, errUnsupportedKind
+}
+
+func semverOrder(extract func(string) (string, bool), parseVersion func(string) (*semver.Version, error)) *versionOrder {
+	return &versionOrder{
+		parse: func(tag string) (any, bool) {
+			value, ok := extract(tag)
+			if !ok {
+				return nil, false
+			}
+			v, err := parseVersion(value)
+			return v, err == nil
+		},
+		compare: func(a, b any) int { return a.(*semver.Version).Compare(b.(*semver.Version)) },
+	}
+}
+
+// tagExtractor returns the value a regex kind reads from a tag: the tag after the
+// filter's replacement, then the regex's first group. Without useRegex, tags are
+// used as they are, as the other kinds do.
+func tagExtractor(filter version.Filter, useRegex bool) (func(string) (string, bool), error) {
+	if !useRegex {
+		return func(tag string) (string, bool) { return tag, true }, nil
+	}
+
+	versionRegex, err := regexp.Compile(filter.Regex)
+	if err != nil {
+		return nil, fmt.Errorf("compiling version regex: %w", err)
+	}
+	var replaceRegex *regexp.Regexp
+	if filter.ReplaceAll.Pattern != "" {
+		replaceRegex, err = regexp.Compile(filter.ReplaceAll.Pattern)
+		if err != nil {
+			return nil, fmt.Errorf("compiling replacement regex: %w", err)
+		}
+	}
+
+	return func(tag string) (string, bool) {
+		value := tag
+		if replaceRegex != nil {
+			value = replaceRegex.ReplaceAllString(value, filter.ReplaceAll.Replacement)
+		}
+		matches := versionRegex.FindStringSubmatch(value)
+		if len(matches) < 2 {
+			return "", false
+		}
+		return matches[1], true
+	}, nil
 }
 
 // filterReleases selects the releases after "from" up to and including "to",

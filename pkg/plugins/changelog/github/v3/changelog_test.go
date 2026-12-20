@@ -20,18 +20,14 @@ func TestSearch(t *testing.T) {
 		expectedResult result.Changelogs
 	}{
 		{
-			name: "get all changelogs",
+			// Without a range, every release would flood the changelog.
+			name: "no range returns no changelog",
 			changelog: Changelog{
 				Owner:      "updatecli-test",
 				Repository: "updatecli",
 				VersionFilter: version.Filter{
 					Kind: "semver",
 				},
-			},
-			expectedResult: result.Changelogs{
-				{Title: "v0.99.3"},
-				{Title: "v0.99.2"},
-				{Title: "v0.99.1"},
 			},
 		},
 		{
@@ -185,35 +181,162 @@ func TestSearchReleaseRange(t *testing.T) {
 	}
 }
 
-func TestSortBySemver(t *testing.T) {
+// TestSearchSelection covers the range selection shared with the other forges,
+// on releases listed in publication order, as the GitHub API returns them.
+func TestSearchSelection(t *testing.T) {
+	// A maintained 1.x branch: 1.9.5 was published after 2.0.0.
+	published := []string{"v2.1.0", "v1.9.5", "v2.0.0", "v1.9.0", "app-v3.0.0", "app-v2.0.0"}
+	var releases []*github.RepositoryRelease
+	for _, tag := range published {
+		releases = append(releases, &github.RepositoryRelease{TagName: github.Ptr(tag)})
+	}
+
 	testdata := []struct {
-		name                   string
-		releases               []*github.RepositoryRelease
-		expectedSortedReleases []*github.RepositoryRelease
+		name     string
+		filter   version.Filter
+		from     string
+		to       string
+		expected []string
 	}{
 		{
-			releases: []*github.RepositoryRelease{
-				{TagName: github.Ptr("v0.4.0")},
-				{TagName: github.Ptr("v0.5.0")},
-				{TagName: github.Ptr("v0.3.0")},
-			},
-			expectedSortedReleases: []*github.RepositoryRelease{
-				{TagName: github.Ptr("v0.5.0")},
-				{TagName: github.Ptr("v0.4.0")},
-				{TagName: github.Ptr("v0.3.0")},
-			},
+			name:     "semver by default orders by version, not publication",
+			from:     "v1.9.5",
+			to:       "v2.1.0",
+			expected: []string{"v2.1.0", "v2.0.0"},
+		},
+		{
+			name:     "latest is the default kind and orders by version too",
+			filter:   version.Filter{Kind: "latest"},
+			from:     "v1.9.5",
+			to:       "v2.1.0",
+			expected: []string{"v2.1.0", "v2.0.0"},
+		},
+		{
+			name:     "regex keeps the publication order",
+			filter:   version.Filter{Kind: "regex", Pattern: "^v"},
+			from:     "v2.0.0",
+			to:       "v2.1.0",
+			expected: []string{"v2.1.0", "v1.9.5"},
+		},
+		{
+			name:     "regex/semver orders the versions the regex extracts",
+			filter:   version.Filter{Kind: "regex/semver", Regex: `^app-v(\d+\.\d+\.\d+)$`},
+			from:     "app-v2.0.0",
+			to:       "app-v3.0.0",
+			expected: []string{"app-v3.0.0"},
+		},
+		{
+			name:     "without a current version, only the new release",
+			to:       "v2.1.0",
+			expected: []string{"v2.1.0"},
+		},
+		{
+			name:     "unknown kinds return only the new release",
+			filter:   version.Filter{Kind: "unknown"},
+			from:     "v1.9.0",
+			to:       "v2.1.0",
+			expected: []string{"v2.1.0"},
 		},
 	}
 
 	for _, tt := range testdata {
 		t.Run(tt.name, func(t *testing.T) {
-			sortReleasesBySemver(&tt.releases)
+			c := Changelog{Owner: "owner", Repository: "repo", Token: "unused", VersionFilter: tt.filter}
 
-			require.Equal(t, len(tt.expectedSortedReleases), len(tt.releases))
-
-			for i := range tt.expectedSortedReleases {
-				assert.Equal(t, *tt.expectedSortedReleases[i].TagName, *tt.releases[i].TagName)
+			Catalog = map[string][]*github.RepositoryRelease{
+				generateCatalogID(c.URL, c.Owner, c.Repository, tt.from, tt.to): releases,
 			}
+			t.Cleanup(func() { Catalog = nil })
+
+			got, err := c.Search(tt.from, tt.to)
+			require.NoError(t, err)
+
+			var gotTitles []string
+			for _, r := range got {
+				gotTitles = append(gotTitles, r.Title)
+			}
+			assert.Equal(t, tt.expected, gotTitles)
+			// The cached list keeps the API order for the next lookup.
+			assert.Equal(t, "v2.1.0", releases[0].GetTagName())
+			assert.Equal(t, "v1.9.5", releases[1].GetTagName())
+		})
+	}
+}
+
+// TestSearchSelectionByKind covers the version kinds compared by their own
+// rules, on releases whose publication order differs from their version order.
+func TestSearchSelectionByKind(t *testing.T) {
+	testdata := []struct {
+		name      string
+		filter    version.Filter
+		published []string
+		from      string
+		to        string
+		expected  []string
+	}{
+		{
+			name:      "time compares dates with the filter layout",
+			filter:    version.Filter{Kind: "time", Pattern: "2006.01.02"},
+			published: []string{"2026.03.01", "2026.01.15", "2026.02.01", "2026.01.01"},
+			from:      "2026.01.01",
+			to:        "2026.03.01",
+			expected:  []string{"2026.03.01", "2026.02.01", "2026.01.15"},
+		},
+		{
+			name:      "time defaults to the filter's default layout",
+			filter:    version.Filter{Kind: "time"},
+			published: []string{"2026-03-01", "2026-01-15", "nightly", "2026-02-01", "2026-01-01"},
+			from:      "2026-01-01",
+			to:        "2026-03-01",
+			expected:  []string{"2026-03-01", "2026-02-01", "2026-01-15"},
+		},
+		{
+			name:      "regex/time compares the dates the regex extracts",
+			filter:    version.Filter{Kind: "regex/time", Regex: `^build-(\d{8})$`, Pattern: "20060102"},
+			published: []string{"build-20260301", "build-20260115", "build-20260201", "build-20260101"},
+			from:      "build-20260101",
+			to:        "build-20260301",
+			expected:  []string{"build-20260301", "build-20260201", "build-20260115"},
+		},
+		{
+			name:      "pep440 compares PEP 440 versions",
+			filter:    version.Filter{Kind: "pep440"},
+			published: []string{"1.3.0", "1.2.0rc1", "1.1.0.post1", "1.2.0", "1.0.0"},
+			from:      "1.0.0",
+			to:        "1.3.0",
+			expected:  []string{"1.3.0", "1.2.0", "1.2.0rc1", "1.1.0.post1"},
+		},
+		{
+			name:      "lex compares tags as strings",
+			filter:    version.Filter{Kind: "lex"},
+			published: []string{"release-c", "release-a", "release-b"},
+			from:      "release-a",
+			to:        "release-c",
+			expected:  []string{"release-c", "release-b"},
+		},
+	}
+
+	for _, tt := range testdata {
+		t.Run(tt.name, func(t *testing.T) {
+			var releases []*github.RepositoryRelease
+			for _, tag := range tt.published {
+				releases = append(releases, &github.RepositoryRelease{TagName: github.Ptr(tag)})
+			}
+
+			c := Changelog{Owner: "owner", Repository: "repo", Token: "unused", VersionFilter: tt.filter}
+			Catalog = map[string][]*github.RepositoryRelease{
+				generateCatalogID(c.URL, c.Owner, c.Repository, tt.from, tt.to): releases,
+			}
+			t.Cleanup(func() { Catalog = nil })
+
+			got, err := c.Search(tt.from, tt.to)
+			require.NoError(t, err)
+
+			var gotTitles []string
+			for _, r := range got {
+				gotTitles = append(gotTitles, r.Title)
+			}
+			assert.Equal(t, tt.expected, gotTitles)
 		})
 	}
 }

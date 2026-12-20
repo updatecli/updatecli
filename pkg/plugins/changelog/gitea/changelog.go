@@ -33,9 +33,8 @@ type Changelog struct {
 	VersionFilter version.Filter
 }
 
-// Search returns release notes between two versions, including both endpoints,
-// newest first. For version kinds without range support, it returns only the
-// release "to".
+// Search returns the release notes after "from" up to and including "to",
+// newest first, ordered the way the version filter compares versions.
 func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 	releases, err := publishedReleases(c.catalogID(), to, func() ([]*scm.Release, error) {
 		scmClient, err := client.New(client.Spec{URL: c.URL, Token: c.Token})

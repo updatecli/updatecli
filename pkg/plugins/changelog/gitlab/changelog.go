@@ -27,8 +27,8 @@ type Changelog struct {
 	VersionFilter version.Filter
 }
 
-// Search returns release notes between two versions, newest first. For version
-// kinds without range support, it returns only the release "to".
+// Search returns the release notes after "from" up to and including "to",
+// newest first, ordered the way the version filter compares versions.
 func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 	if from == "" && to == "" {
 		return nil, nil
