@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/google/go-github/v69/github"
+	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	releaseselect "github.com/updatecli/updatecli/pkg/plugins/internal/changelog"
@@ -25,7 +26,11 @@ func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 
 	var err error
 
-	client := github.NewClient(nil)
+	// Updatecli's HTTP client brings proxy settings, retries on rate limits and
+	// server errors, and tracing. The release list is cached per run by the
+	// catalog, so the HTTP cache wouldn't save requests.
+	client := github.NewClient(httpclient.NewUncachedRetryClient())
+	client.UserAgent = httpclient.UserAgent()
 
 	// No need to retrieve authToken from environment variable as
 	// normally this should be already done from a different place

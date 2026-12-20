@@ -1,7 +1,12 @@
 package changelog
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/go-github/v69/github"
@@ -339,4 +344,39 @@ func TestSearchSelectionByKind(t *testing.T) {
 			assert.Equal(t, tt.expected, gotTitles)
 		})
 	}
+}
+
+// TestSearchUsesUpdatecliHTTPClient checks that release lookups go through the
+// Updatecli HTTP client, which retries a rate limited request and identifies
+// Updatecli traffic.
+func TestSearchUsesUpdatecliHTTPClient(t *testing.T) {
+	Catalog = nil
+	t.Cleanup(func() { Catalog = nil })
+
+	var calls atomic.Int32
+	var userAgent atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v3/repos/owner/repo/releases" {
+			http.NotFound(w, r)
+			return
+		}
+		userAgent.Store(r.Header.Get("User-Agent"))
+		if calls.Add(1) == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `[{"tag_name":"v2.0.0","body":"Next"},{"tag_name":"v1.0.0"}]`)
+	}))
+	defer server.Close()
+
+	c := Changelog{URL: server.URL, Owner: "owner", Repository: "repo", Token: "unused"}
+	got, err := c.Search("v1.0.0", "v2.0.0")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "v2.0.0", got[0].Title)
+	assert.Equal(t, "Next", got[0].Body)
+	assert.Equal(t, int32(2), calls.Load(), "the rate limited request should be retried")
+	assert.True(t, strings.HasPrefix(userAgent.Load().(string), "Updatecli"), userAgent.Load())
 }
