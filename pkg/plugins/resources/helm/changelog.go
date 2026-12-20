@@ -13,6 +13,7 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/plugins/changelog/forge"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 	"go.yaml.in/yaml/v4"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
@@ -156,12 +157,12 @@ func (c Chart) getChangelogsFromForgeReleases(index repo.IndexFile, from string,
 	}
 
 	chartSourceLink := links[linkIndex].URL
-	log.Debugf("chart source link: %s", chartSourceLink)
+	log.Debugf("chart source link: %s", redact.URL(chartSourceLink))
 
 	fromLongVersion := c.getLongVersion(from)
 	releases := forge.Search(chartSourceLink, fromLongVersion, c.getLongVersion(to))
 	if releases == nil {
-		log.Debugf("no forge releases found for chart source link: %s", chartSourceLink)
+		log.Debugf("no forge releases found for chart source link: %s", redact.URL(chartSourceLink))
 		return nil
 	}
 

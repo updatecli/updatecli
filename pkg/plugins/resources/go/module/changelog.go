@@ -1,6 +1,7 @@
 package gomodule
 
 import (
+	"errors"
 	"io"
 	"net/url"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/plugins/changelog/forge"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 	"golang.org/x/net/html"
 )
 
@@ -139,7 +141,8 @@ func getGitRepositoryURL(htmlContent string) string {
 
 	URL, err := url.Parse(result)
 	if err != nil {
-		log.Debugf("failed parsing module %q: %s", result, err)
+		// url.Parse errors repeat the raw URL, so only their cause is logged.
+		log.Debugf("failed parsing module %q: %s", redact.URL(result), errors.Unwrap(err))
 		return ""
 	}
 

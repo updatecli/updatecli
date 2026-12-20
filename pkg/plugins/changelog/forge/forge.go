@@ -12,6 +12,7 @@ import (
 	giteaChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitea"
 	githubChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/github/v3"
 	gitlabChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitlab"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 )
 
 // provider describes how to find release notes on one kind of forge.
@@ -96,7 +97,7 @@ func search(rawURL, from, to string, modulePath bool) (*result.Changelogs, bool)
 
 		project, ok := p.project(repo.Segments)
 		if !ok {
-			log.Debugf("no %s repository found in %q", p.name, rawURL)
+			log.Debugf("no %s repository found in %q", p.name, redact.URL(rawURL))
 			return nil, true
 		}
 
