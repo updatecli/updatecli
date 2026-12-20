@@ -48,7 +48,7 @@ func TestGitHubActionTitle(t *testing.T) {
 			pr.ScmID = "default"
 			cfg.Spec.Actions["pr"] = pr
 
-			p := Pipeline{CrawlerKind: "github/action"}
+			p := Pipeline{}
 			require.NoError(t, p.Init(&cfg, Options{}))
 			// The pipeline is rendered once before any source has run.
 			require.NoError(t, p.Update())

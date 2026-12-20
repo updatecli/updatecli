@@ -711,14 +711,13 @@ func (p *Pipeline) refreshName() {
 
 // Update updates the pipeline based on the latest configuration
 func (p *Pipeline) Update() error {
-	// A crawler can choose the title based on which source ran. The first
-	// update happens before any source has an output.
-	if p.CrawlerKind != "" {
-		for id, a := range p.Actions {
-			cfg := p.Config.Spec.Actions[id]
-			cfg.Title = a.TitleTemplate
-			p.Config.Spec.Actions[id] = cfg
-		}
+	// Render action titles from their template on every update, so a title
+	// can depend on which source ran. The first update happens before any
+	// source has an output, and {{ source "id" }} renders the same each time.
+	for id, a := range p.Actions {
+		cfg := p.Config.Spec.Actions[id]
+		cfg.Title = a.TitleTemplate
+		p.Config.Spec.Actions[id] = cfg
 	}
 
 	err := p.Config.Update(p)
