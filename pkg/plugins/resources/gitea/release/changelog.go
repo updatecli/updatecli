@@ -7,7 +7,8 @@ import (
 )
 
 // Changelog returns the release notes after the current version up to and
-// including the new one, newest first.
+// including the new one, newest first. When both versions match, or the new
+// version is older than the current one, it returns only the current release.
 func (g *Gitea) Changelog(from, to string) *result.Changelogs {
 	changelog := giteaChangelog.Changelog{
 		URL:           g.spec.URL,
