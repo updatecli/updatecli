@@ -323,7 +323,8 @@ type Resource interface {
 	Condition(ctx context.Context, version string, scm scm.ScmHandler, pathResolver pathresolver.Resolver) (pass bool, message string, err error)
 	// Target updates the resource with the given value
 	Target(ctx context.Context, source string, scm scm.ScmHandler, pathResolver pathresolver.Resolver, dryRun bool, targetResult *result.Target) (err error)
-	// Changelog returns the changelog for this resource, or an empty string if not supported
+	// Changelog returns release notes for reports and pull requests, or nil if
+	// unsupported. Readers may not have the same access as the source.
 	Changelog(from, to string) *result.Changelogs
 	// ReportConfig returns a new resource configuration
 	// with only the necessary configuration fields without any sensitive information

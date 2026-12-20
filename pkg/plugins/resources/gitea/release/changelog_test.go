@@ -60,9 +60,10 @@ func TestChangelogOrder(t *testing.T) {
 
 func TestChangelogPagination(t *testing.T) {
 	var pages []string
+	var auth []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/forge/api/v1/repos/updatecli/project/releases", r.URL.Path)
-		assert.Equal(t, "Bearer test-token", r.Header.Get("Authorization"))
+		auth = append(auth, r.Header.Get("Authorization"))
 		page := r.URL.Query().Get("page")
 		pages = append(pages, page)
 		w.Header().Set("Content-Type", "application/json")
@@ -124,11 +125,14 @@ func TestChangelogPagination(t *testing.T) {
 		},
 	}, *got)
 	assert.Equal(t, []string{"1", "2"}, pages)
+	assert.Equal(t, []string{"", ""}, auth)
+	auth = nil
 
 	// The age filter affects source selection, not the intervening release notes.
 	var source result.Source
 	require.NoError(t, g.Source(t.Context(), pathresolver.Resolver{}, &source))
 	assert.Equal(t, result.SKIPPED, source.Result)
+	assert.Equal(t, []string{"Bearer test-token", "Bearer test-token"}, auth)
 }
 
 func TestChangelogErrors(t *testing.T) {

@@ -1,10 +1,16 @@
 package changelog
 
 import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"testing"
 
 	"github.com/google/go-github/v69/github"
+	"github.com/shurcooL/githubv4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/updatecli/updatecli/pkg/core/result"
@@ -113,6 +119,59 @@ func TestSearch(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAuthenticatedReleases(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Variables struct{ Repository, After string }
+		}
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+		if request.Variables.After == "" {
+			fmt.Fprint(w, `{"data":{"repository":{"visibility":"PUBLIC","releases":{
+				"nodes":[{"tagName":"v3.0.0","isDraft":true,"description":"Draft notes"},
+				         {"tagName":"v2.0.0","description":"Second release"}],
+				"pageInfo":{"hasNextPage":true,"endCursor":"next"}
+			}}}}`)
+			return
+		}
+		assert.Equal(t, "next", request.Variables.After)
+		fmt.Fprintf(w, `{"data":{"repository":{"visibility":%q,"releases":{
+			"nodes":[{"tagName":"v1.0.0","description":"First release"}]
+		}}}}`, request.Variables.Repository)
+	}))
+	defer server.Close()
+
+	client := githubv4.NewEnterpriseClient(server.URL, server.Client())
+	for _, repo := range []string{"PRIVATE", "INTERNAL", "UNKNOWN"} {
+		releases, err := getReleasesFromGraphQL(client, "owner", repo)
+		require.NoError(t, err)
+		assert.Empty(t, releases)
+	}
+
+	releases, err := getReleasesFromGraphQL(client, "owner", "PUBLIC")
+	require.NoError(t, err)
+	require.Len(t, releases, 2)
+	assert.Equal(t, "Second release", releases[0].GetBody())
+	assert.Equal(t, "First release", releases[1].GetBody())
+}
+
+func TestSearchEnterpriseReleases(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/v3/repos/owner/repo/releases", r.URL.Path)
+		assert.Empty(t, r.Header.Get("Authorization"))
+		fmt.Fprint(w, `[{"tag_name":"v1.0.0","body":"Public notes","html_url":"https://example.com/v1.0.0"}]`)
+	}))
+	defer server.Close()
+
+	u, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	u.User = url.UserPassword("user", "password")
+	c := Changelog{URL: u.String(), Owner: "owner", Repository: "repo", Token: "test-token"}
+	got, err := c.Search("", "v1.0.0")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "Public notes", got[0].Body)
 }
 
 func TestSearchReleaseRange(t *testing.T) {

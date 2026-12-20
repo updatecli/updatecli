@@ -153,6 +153,7 @@ func TestChangelog(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				assert.Equal(t, "/api/v1/repos/updatecli/"+tt.repository+"/releases", r.URL.Path)
+				assert.Empty(t, r.Header.Get("Authorization"))
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(tt.status)
 				fmt.Fprint(w, tt.releases)

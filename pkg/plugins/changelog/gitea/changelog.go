@@ -25,8 +25,8 @@ type Changelog struct {
 	Owner string
 	// Repository is the repository name
 	Repository string
-	// Token authenticates API requests. Leave it empty for public repositories
-	// on a forge that is not the user's own, so their token is never sent there.
+	// Token authenticates API requests. Leave it empty for reports and pull
+	// requests so only publicly readable release notes are included.
 	Token string
 	// VersionFilter decides how releases are ordered between from and to
 	VersionFilter version.Filter
@@ -36,8 +36,19 @@ type Changelog struct {
 // newest first. For version kinds without range support, it returns only the
 // release "to".
 func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
-	releases, err := publishedReleases(c.catalogID(), to, func() ([]*scm.Release, error) {
-		scmClient, err := client.New(client.Spec{URL: c.URL, Token: c.Token})
+	baseURL, err := url.Parse(c.URL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid Gitea URL")
+	}
+	// Credentials in the URL would authenticate even a lookup without a token.
+	baseURL.User = nil
+	baseURL.RawQuery = ""
+	baseURL.ForceQuery = false
+	baseURL.Fragment = ""
+	baseURL.RawFragment = ""
+
+	releases, err := publishedReleases(c.catalogID(*baseURL), to, func() ([]*scm.Release, error) {
+		scmClient, err := client.New(client.Spec{URL: baseURL.String(), Token: c.Token})
 		if err != nil {
 			return nil, fmt.Errorf("creating Gitea client: %w", err)
 		}
@@ -52,16 +63,6 @@ func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 		return nil, nil
 	}
 
-	baseURL, err := url.Parse(c.URL)
-	if err != nil {
-		return nil, fmt.Errorf("parsing Gitea URL: %w", err)
-	}
-	baseURL.User = nil
-	// The release path goes after the installation prefix, not into a query or fragment.
-	baseURL.RawQuery = ""
-	baseURL.ForceQuery = false
-	baseURL.Fragment = ""
-	baseURL.RawFragment = ""
 	releaseURLPrefix := fmt.Sprintf("%s/%s/%s/releases/tag/",
 		strings.TrimRight(baseURL.String(), "/"),
 		url.PathEscape(c.Owner),
@@ -89,12 +90,8 @@ func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 // catalogID identifies a repository in the release cache. The token is part
 // of the key, hashed, so releases fetched with a user's credentials are never
 // served to an anonymous lookup or to another token.
-func (c *Changelog) catalogID() string {
-	baseURL := strings.TrimRight(c.URL, "/")
-	if u, err := url.Parse(baseURL); err == nil {
-		u.Host = strings.ToLower(u.Host)
-		baseURL = u.String()
-	}
+func (c *Changelog) catalogID(baseURL url.URL) string {
+	baseURL.Host = strings.ToLower(baseURL.Host)
 
 	credential := "anonymous"
 	if c.Token != "" {
@@ -102,7 +99,7 @@ func (c *Changelog) catalogID() string {
 		credential = hex.EncodeToString(sum[:])
 	}
 
-	return strings.Join([]string{baseURL, c.Owner, c.Repository, credential}, "|")
+	return strings.Join([]string{strings.TrimRight(baseURL.String(), "/"), c.Owner, c.Repository, credential}, "|")
 }
 
 // ReleaseDate returns the date at which a release became public.

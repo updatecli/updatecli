@@ -13,7 +13,6 @@ func (g *Gitea) Changelog(from, to string) *result.Changelogs {
 		URL:           g.spec.URL,
 		Owner:         g.spec.Owner,
 		Repository:    g.spec.Repository,
-		Token:         g.spec.Token,
 		VersionFilter: g.versionFilter,
 	}
 

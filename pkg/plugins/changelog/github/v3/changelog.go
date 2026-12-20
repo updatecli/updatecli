@@ -2,14 +2,16 @@ package changelog
 
 import (
 	"fmt"
+	"net/url"
+	"strings"
 
 	"github.com/google/go-github/v69/github"
+	"github.com/shurcooL/githubv4"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
-	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
-
 	"github.com/updatecli/updatecli/pkg/plugins/scms/github/token"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
 type Changelog struct {
@@ -20,55 +22,62 @@ type Changelog struct {
 	VersionFilter version.Filter
 }
 
-// Search returns a list of changelogs, retrieved from a GitHub api, between two versions
+func (c *Changelog) getToken() string {
+	if c.Token != "" {
+		return c.Token
+	}
+
+	_, source, err := token.GetTokenSourceFromEnv()
+	if err != nil {
+		log.Debugln("failed to get GitHub token from environment variables")
+	}
+	if source == nil {
+		_, source = token.GetFallbackTokenSourceFromEnv()
+	}
+	if source == nil {
+		return ""
+	}
+	authToken, err := token.GetAccessToken(source)
+	if err != nil {
+		log.Debugln("failed to get GitHub access token, trying anonymously")
+	}
+	return authToken
+}
+
+func (c *Changelog) getReleases() ([]*github.RepositoryRelease, error) {
+	baseURL, err := url.Parse(c.URL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid GitHub URL")
+	}
+	baseURL.User = nil
+	baseURL.RawQuery = ""
+	baseURL.ForceQuery = false
+	baseURL.Fragment = ""
+
+	rest := github.NewClient(nil)
+	switch strings.ToLower(strings.TrimSuffix(baseURL.String(), "/")) {
+	case "", "github.com", "https://github.com", "https://github.com:443", "https://api.github.com", "https://api.github.com:443":
+		if authToken := c.getToken(); authToken != "" {
+			client := githubv4.NewClient(rest.WithAuthToken(authToken).Client())
+			releases, err := getReleasesFromGraphQL(client, c.Owner, c.Repository)
+			if err == nil {
+				return releases, nil
+			}
+			// A GraphQL error can contain the response body.
+			log.Debugln("failed to query GitHub releases, trying anonymously")
+		}
+	default:
+		// A public repository on GitHub Enterprise may still require sign-in.
+		rest, err = rest.WithEnterpriseURLs(baseURL.String(), baseURL.String())
+		if err != nil {
+			return nil, fmt.Errorf("invalid GitHub Enterprise URL")
+		}
+	}
+	return getReleasesFromREST(rest, c.Owner, c.Repository)
+}
+
+// Search returns the public GitHub release notes between two versions.
 func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
-
-	var err error
-
-	client := github.NewClient(nil)
-
-	// No need to retrieve authToken from environment variable as
-	// normally this should be already done from a different place
-	// in the code and provided to this struct.
-	authToken := c.Token
-
-	if authToken == "" {
-		// We first try to get a token source from the environment variable
-		_, tokenSource, err := token.GetTokenSourceFromEnv()
-		if err != nil {
-			log.Debugf("no GitHub token found in environment variables: %s", err)
-		}
-
-		if tokenSource == nil {
-			// We fallback to the GITHUB_TOKEN environment variable if no other token source could be found
-			_, tokenSource = token.GetFallbackTokenSourceFromEnv()
-			if tokenSource != nil {
-				log.Debugf("using GitHub token from environment variable")
-			}
-		}
-
-		if tokenSource != nil {
-			authToken, err = token.GetAccessToken(tokenSource)
-			if err != nil {
-				return nil, fmt.Errorf("failed to get access token from token source: %w", err)
-			}
-			log.Debugf("using GitHub token from environment variable")
-		} else {
-			log.Debugln("no GitHub token defined, please provide a GitHub token via the setting `token` or one of the environment variable UPDATECLI_GITHUB_TOKEN or GITHUB_TOKEN.")
-		}
-	}
-
-	if authToken != "" {
-		client = client.WithAuthToken(authToken)
-	}
-
-	if c.URL != "" {
-		client, err = client.WithEnterpriseURLs(c.URL, c.URL)
-		if err != nil {
-			return nil, fmt.Errorf("configure enterprise url: %w", err)
-		}
-	}
-
 	releasesID := generateCatalogID(c.URL, c.Owner, c.Repository, from, to)
 
 	allReleases := getReleasesFromCatalog(releasesID)
@@ -76,7 +85,8 @@ func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 	if allReleases == nil {
 		log.Debugf("Changelog releases not detected locally, checking online")
 
-		allReleases, err = getReleasesFromAPI(client, c.Owner, c.Repository)
+		var err error
+		allReleases, err = c.getReleases()
 		if err != nil {
 			return nil, fmt.Errorf("fetching GitHub releases: %w", err)
 		}
