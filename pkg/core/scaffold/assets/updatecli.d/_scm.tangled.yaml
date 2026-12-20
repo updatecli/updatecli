@@ -34,7 +34,8 @@ actions:
     scmid: default
     spec:
       pds: {{ .scm.pds | quote }}
+      # {{ if .scm.username }}
       username: {{ .scm.username | quote }}
-      password: {{ requiredEnv "TANGLED_APP_PASSWORD" | quote }}
+      # {{ end }}
 # {{ end }}
 # {{ end }}

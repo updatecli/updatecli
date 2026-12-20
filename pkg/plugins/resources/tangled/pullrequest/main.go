@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/bluesky-social/indigo/lex/util"
 	"github.com/bluesky-social/indigo/xrpc"
 	"github.com/go-viper/mapstructure/v2"
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/reports"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/tangled/client"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/tangled"
@@ -29,6 +31,10 @@ const (
 
 var (
 	reportStart = regexp.MustCompile("(?m)^# [^\\n]*\\n\\nPipeline ID: `")
+	// EnvironmentUsername is the environment variable read when "username" is empty.
+	EnvironmentUsername = "UPDATECLI_TANGLED_USERNAME"
+	// EnvironmentAppPassword is the environment variable read when "password" is empty.
+	EnvironmentAppPassword = "UPDATECLI_TANGLED_APP_PASSWORD" // #nosec G101 -- This is not a hardcoded credential.
 )
 
 // Spec authenticates API writes separately from Git's SSH transport.
@@ -36,9 +42,12 @@ type Spec struct {
 	// "pds" is the HTTPS URL of the bot's AT Protocol personal data server.
 	PDS string `yaml:",omitempty" jsonschema:"required"`
 	// "username" is the bot's AT Protocol handle or DID.
-	Username string `yaml:",omitempty" jsonschema:"required"`
-	// "password" is an app password for the PDS. Read it with requiredEnv.
-	Password string `yaml:",omitempty" jsonschema:"required"`
+	// Defaults to the environment variable UPDATECLI_TANGLED_USERNAME.
+	Username string `yaml:",omitempty"`
+	// "password" is an app password for the PDS, not the account password.
+	// Defaults to the environment variable UPDATECLI_TANGLED_APP_PASSWORD,
+	// which keeps the secret out of the manifest.
+	Password string `yaml:",omitempty"`
 	// "body" overrides the generated Markdown report.
 	Body string `yaml:",omitempty"`
 }
@@ -55,8 +64,20 @@ func New(raw any, g *tangled.Tangled) (*Action, error) {
 	if err := mapstructure.Decode(raw, &s); err != nil {
 		return nil, err
 	}
-	if s.PDS == "" || s.Username == "" || s.Password == "" {
-		return nil, fmt.Errorf("%s requires pds, username and password", Kind)
+	s.Username = fromEnv(s.Username, EnvironmentUsername)
+	s.Password = fromEnv(s.Password, EnvironmentAppPassword)
+	var missing []string
+	if s.PDS == "" {
+		missing = append(missing, "pds")
+	}
+	if s.Username == "" {
+		missing = append(missing, fmt.Sprintf("username (or %s)", EnvironmentUsername))
+	}
+	if s.Password == "" {
+		missing = append(missing, fmt.Sprintf("password (or %s)", EnvironmentAppPassword))
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("%s requires %s", Kind, strings.Join(missing, ", "))
 	}
 	s.Username = strings.TrimPrefix(s.Username, "@")
 	if _, err := syntax.ParseAtIdentifier(s.Username); err != nil {
@@ -70,6 +91,19 @@ func New(raw any, g *tangled.Tangled) (*Action, error) {
 		return nil, fmt.Errorf("%s requires a separate working branch", Kind)
 	}
 	return &Action{client: client.New(g.Spec.RepoSpec), spec: s, scm: g, source: source, target: target}, nil
+}
+
+// fromEnv returns value, or the content of the environment variable name when
+// value is empty. A value set in the manifest always wins.
+func fromEnv(value, name string) string {
+	if value != "" {
+		return value
+	}
+	value = os.Getenv(name)
+	if value != "" {
+		log.Debugf("Tangled %s found in environment variable", name)
+	}
+	return value
 }
 
 type pull struct {

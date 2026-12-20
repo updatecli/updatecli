@@ -50,8 +50,9 @@ host, while optional `scm.apiurl` selects the HTTPS Bobbin index for repository
 and branch/tag lookups. Neither setting replaces the bot's PDS credentials.
 
 To open pull requests, also set `scm.pds` (your bot's HTTPS personal data server)
-and `scm.username` (bot handle or DID), and export `TANGLED_APP_PASSWORD` as an
-app password for that account. The action uses the PDS and repository-scoped
+and export `UPDATECLI_TANGLED_APP_PASSWORD` as an app password for the bot
+account. Set the bot handle or DID with `scm.username`, or export it as
+`UPDATECLI_TANGLED_USERNAME`. The action uses the PDS and repository-scoped
 service authorization, not the SSH key. Leave the default separate working
 branch enabled for pull requests; a direct push to the target branch cannot
 create a review. Restrict pushes to the bot's working branches to the bot:

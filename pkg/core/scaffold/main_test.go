@@ -43,7 +43,6 @@ func TestRun(t *testing.T) {
 }
 
 func TestTangledScaffoldEscapesScalarValues(t *testing.T) {
-	t.Setenv("TANGLED_APP_PASSWORD", "pass'word: #hash")
 	t.Setenv("TANGLED_SSH_KEY", "key'line")
 	fields := map[string]string{
 		"owner": "O'Brien", "repository": "repo: #one", "branch": "branch'one",
@@ -75,5 +74,15 @@ func TestTangledScaffoldEscapesScalarValues(t *testing.T) {
 	for _, key := range []string{"pds", "username"} {
 		assert.Equal(t, fields[key], manifest.Actions["default"].Spec[key], key)
 	}
-	assert.Equal(t, "pass'word: #hash", manifest.Actions["default"].Spec["password"])
+	_, hasPassword := manifest.Actions["default"].Spec["password"]
+	assert.False(t, hasPassword, "the app password stays in UPDATECLI_TANGLED_APP_PASSWORD")
+
+	// Without a username, the action reads UPDATECLI_TANGLED_USERNAME.
+	delete(values, "username")
+	rendered, err = tmpl.NewStringTemplate([]byte(assetScmTangledPartialConfig))
+	require.NoError(t, err)
+	manifest.Actions = nil
+	require.NoError(t, yaml.Unmarshal(rendered, &manifest))
+	_, hasUsername := manifest.Actions["default"].Spec["username"]
+	assert.False(t, hasUsername)
 }

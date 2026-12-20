@@ -31,7 +31,8 @@ scm:
   # Tangled uses Git over SSH for commits and the Bobbin HTTPS API for refs.
   # It defaults to the SSH agent. Choose at most one key setting below.
   # sshkeyenv names a variable containing a raw or base64-encoded private key.
-  # For pull requests, set username and pds and export TANGLED_APP_PASSWORD.
+  # For pull requests, set pds and export UPDATECLI_TANGLED_APP_PASSWORD.
+  # The bot account is username, or UPDATECLI_TANGLED_USERNAME when unset.
   # apiurl only changes the Bobbin index used for repository and ref lookups;
   # it does not change the SSH Git remote or the bot's PDS.
   # sshkeyenv: UPDATECLI_SSH_KEY
