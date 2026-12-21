@@ -113,7 +113,7 @@ func Publish(r *reports.Report) error {
 
 	// Without a front URL or a report ID, the link would be a broken relative path.
 	if envUdashURLString != "" && d.ReportID != "" {
-		r.ReportURL = reportURL.JoinPath("pipeline", "reports", d.ReportID).String()
+		r.ReportURL = reportURL.JoinPath("pipeline", "reports", url.PathEscape(d.ReportID)).String()
 	}
 
 	return nil
