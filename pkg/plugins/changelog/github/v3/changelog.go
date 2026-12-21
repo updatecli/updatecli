@@ -4,9 +4,10 @@ import (
 	"fmt"
 
 	"github.com/google/go-github/v69/github"
+	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
-	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
+	releaseselect "github.com/updatecli/updatecli/pkg/plugins/internal/changelog"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 
 	"github.com/updatecli/updatecli/pkg/plugins/scms/github/token"
@@ -25,7 +26,12 @@ func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 
 	var err error
 
-	client := github.NewClient(nil)
+	// Updatecli's HTTP client brings proxy settings, retries on rate limits and
+	// server errors, and tracing. The release list is cached per run by the
+	// catalog, so the HTTP cache wouldn't save requests. Its dial and TLS
+	// handshake timeouts keep a stalled server from blocking the lookup.
+	client := github.NewClient(httpclient.NewBoundedUncachedRetryClient())
+	client.UserAgent = httpclient.UserAgent()
 
 	// No need to retrieve authToken from environment variable as
 	// normally this should be already done from a different place
@@ -82,74 +88,20 @@ func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 		}
 	}
 
-	switch c.VersionFilter.Kind {
-	case version.SEMVERVERSIONKIND:
-		sortReleasesBySemver(&allReleases)
-	case "":
-		if isSemverDetected(from, to) {
-			sortReleasesBySemver(&allReleases)
-		}
-	default:
-		log.Debugf("version filter of kind %q not supported. Feel free to open an issue explaining your need", c.VersionFilter.Kind)
-	}
-
 	if allReleases != nil {
 		if Catalog == nil {
 			Catalog = make(map[string][]*github.RepositoryRelease)
 		}
-		// Unfiltered, since filtering leaves out "from" and could not run again.
 		Catalog[releasesID] = allReleases
 	}
 
-	return convertToChangelog(filterReleases(allReleases, from, to)), nil
+	// The selection is shared with the other forges, so that the same versions
+	// give the same range of release notes wherever a project is hosted.
+	selected := releaseselect.SelectReleases(allReleases, (*github.RepositoryRelease).GetTagName, c.VersionFilter, from, to)
+
+	return convertToChangelog(selected), nil
 }
 
-// filterReleases filters releases between two versions
-func filterReleases(allReleases []*github.RepositoryRelease, from, to string) []*github.RepositoryRelease {
-
-	if from == "" && to == "" {
-		return allReleases
-	}
-
-	var filteredReleases []*github.RepositoryRelease
-
-	foundFrom := false
-	foundTo := false
-
-	for _, release := range allReleases {
-		if from != "" && vprefix.Equal(release.GetTagName(), from) {
-			// The old version's notes are already deployed, so keep them only
-			// when "from" is also "to", or is reached first (a downgrade).
-			if !foundTo {
-				filteredReleases = append(filteredReleases, release)
-			}
-			foundFrom = true
-			break
-		}
-
-		if to != "" && vprefix.Equal(release.GetTagName(), to) {
-			foundTo = true
-		}
-
-		if foundTo {
-			filteredReleases = append(filteredReleases, release)
-		}
-	}
-
-	if len(filteredReleases) == 0 {
-		return nil
-	}
-
-	if from != "" && !foundFrom {
-		log.Debugf("GitHub release version %q not found so I only return the latest release", from)
-		return filteredReleases[0:1]
-	}
-
-	return filteredReleases
-}
-
-// convertToChangelog converts a list of github.RepositoryRelease to a list of result.Changelog
-// so we can use it from Updatecli
 func convertToChangelog(releases []*github.RepositoryRelease) []result.Changelog {
 	var changelogs result.Changelogs
 
@@ -158,7 +110,7 @@ func convertToChangelog(releases []*github.RepositoryRelease) []result.Changelog
 			Title:       release.GetTagName(),
 			Body:        release.GetBody(),
 			PublishedAt: release.GetPublishedAt().String(),
-			URL:         *release.HTMLURL,
+			URL:         release.GetHTMLURL(),
 		}
 		changelogs = append(changelogs, changelog)
 	}
