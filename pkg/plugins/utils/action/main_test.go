@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/updatecli/updatecli/pkg/core/reports"
 )
 
 func longXMLReport() string {
@@ -44,7 +45,7 @@ func assertWellFormedXML(t *testing.T, s string) {
 }
 
 func TestGeneratePullRequestBodyKeepsShortReport(t *testing.T) {
-	body, err := GeneratePullRequestBody("", "<actions></actions>")
+	body, err := GeneratePullRequestBody("", "<actions></actions>", false)
 	require.NoError(t, err)
 	assert.Contains(t, body, "<actions></actions>")
 	assert.NotContains(t, body, truncatedReportNote)
@@ -54,7 +55,7 @@ func TestGeneratePullRequestBodyTruncatesReportCleanly(t *testing.T) {
 	report := longXMLReport()
 	require.Greater(t, utf8.RuneCountInString(report), maxCharactersPerMessage)
 
-	body, err := GeneratePullRequestBody("Some description", report)
+	body, err := GeneratePullRequestBody("Some description", report, false)
 	require.NoError(t, err)
 
 	assert.LessOrEqual(t, utf8.RuneCountInString(body), maxCharactersPerMessage)
@@ -73,7 +74,7 @@ func TestGeneratePullRequestBodyTruncatesReportCleanly(t *testing.T) {
 }
 
 func TestGeneratePullRequestBodyMarkdownClosesCodeFence(t *testing.T) {
-	body, err := GeneratePullRequestBodyMarkdown("", longMarkdownReport())
+	body, err := GeneratePullRequestBodyMarkdown("", longMarkdownReport(), false)
 	require.NoError(t, err)
 
 	assert.LessOrEqual(t, utf8.RuneCountInString(body), maxCharactersPerMessage)
@@ -87,9 +88,78 @@ func TestGeneratePullRequestBodyMarkdownClosesCodeFence(t *testing.T) {
 }
 
 func TestGeneratePullRequestBodyUnchangedWhenNotTruncated(t *testing.T) {
-	body, err := GeneratePullRequestBodyMarkdown("", "# report")
+	body, err := GeneratePullRequestBodyMarkdown("", "# report", false)
 	require.NoError(t, err)
 	assert.Contains(t, body, "# report\n\n---\n\nCreated automatically by")
+}
+
+func TestGeneratePullRequestBodyKeepsTruncatedNote(t *testing.T) {
+	body, err := GeneratePullRequestBody("", "<actions></actions>", true)
+	require.NoError(t, err)
+	assert.Contains(t, body, "<actions></actions>")
+	assert.Contains(t, body, truncatedReportNote)
+
+	body, err = GeneratePullRequestBodyMarkdown("", "# report", true)
+	require.NoError(t, err)
+	assert.Contains(t, body, "# report")
+	assert.Contains(t, body, truncatedReportNote)
+}
+
+func TestGeneratePullRequestBodyKeepsTruncatedNoteWhenStillTooLong(t *testing.T) {
+	body, err := GeneratePullRequestBody("", longXMLReport(), true)
+	require.NoError(t, err)
+	assert.LessOrEqual(t, utf8.RuneCountInString(body), maxCharactersPerMessage)
+	assert.Equal(t, 1, strings.Count(body, truncatedReportNote))
+	assert.True(t, strings.HasSuffix(strings.TrimSpace(body), "</table>"))
+}
+
+// A body generated from a truncated report parses back into a well formed report,
+// and merging it may keep the cut text, so the note must survive the merge.
+func TestTruncatedNoteSurvivesMerge(t *testing.T) {
+	longReport := reports.Action{
+		ID:    "action",
+		Title: "title",
+		Targets: []reports.ActionTarget{{
+			ID:    "target",
+			Title: "Update version",
+			Changelogs: []reports.ActionTargetChangelog{{
+				Title:       "v2.0.0",
+				Description: strings.Repeat("A release note line\n", 5000),
+			}},
+		}},
+	}
+	shortReport := longReport
+	shortReport.Targets = []reports.ActionTarget{{ID: "target", Title: "Update version"}}
+
+	t.Run("xml", func(t *testing.T) {
+		previousBody, err := GeneratePullRequestBody("", longReport.ToActionsString(), false)
+		require.NoError(t, err)
+		require.True(t, IsReportTruncated(previousBody))
+
+		merged := reports.MergeFromString(previousBody, shortReport.ToActionsString())
+		body, err := GeneratePullRequestBody("", merged, IsReportTruncated(previousBody))
+		require.NoError(t, err)
+		assert.Contains(t, body, truncatedReportNote)
+	})
+
+	t.Run("markdown", func(t *testing.T) {
+		previousBody, err := GeneratePullRequestBodyMarkdown("", longReport.ToActionsMarkdownString(), false)
+		require.NoError(t, err)
+		require.True(t, IsReportTruncated(previousBody))
+
+		merged, err := reports.MergeFromMarkdown(previousBody, shortReport.ToActionsMarkdownString())
+		require.NoError(t, err)
+		body, err := GeneratePullRequestBodyMarkdown("", merged, IsReportTruncated(previousBody))
+		require.NoError(t, err)
+		assert.Contains(t, body, truncatedReportNote)
+	})
+}
+
+func TestIsReportTruncated(t *testing.T) {
+	body, err := GeneratePullRequestBody("", "<actions></actions>", false)
+	require.NoError(t, err)
+	assert.False(t, IsReportTruncated(body))
+	assert.False(t, IsReportTruncated(""))
 }
 
 func TestCloseOpenCodeFence(t *testing.T) {

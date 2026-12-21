@@ -89,21 +89,30 @@ const maxCharactersPerMessage = 65000
 // It is kept out of the report itself so that parsing the body back into a report doesn't pick it up.
 const truncatedReportNote = "_The report was truncated because it exceeds the maximum pull request description size._"
 
-// GeneratePullRequestBody generates the Pull Request's body based on PULLREQUESTBODYTEMPLATE
-func GeneratePullRequestBody(Description, Report string) (string, error) {
-	return generatePullRequestBodyFromTemplate(Description, Report, PULLREQUESTBODYTEMPLATE, closeOpenElements)
+// IsReportTruncated reports whether body was generated from a report that had to be truncated.
+// Merging a new report into such a body may keep text that was cut, so the note must stay.
+func IsReportTruncated(body string) bool {
+	return strings.Contains(body, truncatedReportNote)
 }
 
-// GeneratePullRequestBodyMarkdown generates the Pull Request's body based on PULLREQUESTBODYTEMPLATEMARKDOWN
-func GeneratePullRequestBodyMarkdown(Description, Report string) (string, error) {
-	return generatePullRequestBodyFromTemplate(Description, Report, PULLREQUESTBODYTEMPLATEMARKDOWN, closeOpenCodeFence)
+// GeneratePullRequestBody generates the Pull Request's body based on PULLREQUESTBODYTEMPLATE.
+// keepTruncatedNote shows the truncation note even when the report fits,
+// for a report merged from a body that IsReportTruncated.
+func GeneratePullRequestBody(Description, Report string, keepTruncatedNote bool) (string, error) {
+	return generatePullRequestBodyFromTemplate(Description, Report, PULLREQUESTBODYTEMPLATE, closeOpenElements, keepTruncatedNote)
+}
+
+// GeneratePullRequestBodyMarkdown generates the Pull Request's body based on PULLREQUESTBODYTEMPLATEMARKDOWN.
+// keepTruncatedNote behaves as in GeneratePullRequestBody.
+func GeneratePullRequestBodyMarkdown(Description, Report string, keepTruncatedNote bool) (string, error) {
+	return generatePullRequestBodyFromTemplate(Description, Report, PULLREQUESTBODYTEMPLATEMARKDOWN, closeOpenCodeFence, keepTruncatedNote)
 }
 
 // generatePullRequestBodyFromTemplate generates the Pull Request's from provided template.
 // When the body is too long, the report is shortened so the description and the footer are kept,
 // and closeReport closes whatever the cut left open.
-func generatePullRequestBodyFromTemplate(Description, Report, Template string, closeReport func(string) string) (string, error) {
-	body, err := renderPullRequestBody(Description, Report, Template, false)
+func generatePullRequestBodyFromTemplate(Description, Report, Template string, closeReport func(string) string, keepTruncatedNote bool) (string, error) {
+	body, err := renderPullRequestBody(Description, Report, Template, keepTruncatedNote)
 	if err != nil {
 		return "", err
 	}
@@ -113,10 +122,12 @@ func generatePullRequestBodyFromTemplate(Description, Report, Template string, c
 		return body, nil
 	}
 
-	// Leave room for the note and for the closing tags or fence added after the cut.
+	// Leave room for the note, unless it is already counted, and for the closing tags or fence added after the cut.
 	const closingReserve = 512
-	budget := maxCharactersPerMessage - (bodyLength - utf8.RuneCountInString(Report)) -
-		utf8.RuneCountInString(truncatedReportNote) - closingReserve
+	budget := maxCharactersPerMessage - (bodyLength - utf8.RuneCountInString(Report)) - closingReserve
+	if !keepTruncatedNote {
+		budget -= utf8.RuneCountInString(truncatedReportNote)
+	}
 
 	if budget > 0 {
 		body, err = renderPullRequestBody(Description, truncateReport(Report, budget, closeReport), Template, true)
