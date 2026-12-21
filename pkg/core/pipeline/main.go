@@ -103,6 +103,10 @@ func (p *Pipeline) Init(config *config.Config, options Options) error {
 		return err
 	}
 
+	if err := p.checkScmCompatibilities(); err != nil {
+		return err
+	}
+
 	// Init actions
 	for id, actionConfig := range config.Spec.Actions {
 		var err error

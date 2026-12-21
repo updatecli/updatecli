@@ -17,12 +17,14 @@ import (
 	gitea "github.com/updatecli/updatecli/pkg/plugins/resources/gitea/pullrequest"
 	gitlab "github.com/updatecli/updatecli/pkg/plugins/resources/gitlab/mergerequest"
 	stash "github.com/updatecli/updatecli/pkg/plugins/resources/stash/pullrequest"
+	tangledpr "github.com/updatecli/updatecli/pkg/plugins/resources/tangled/pullrequest"
 	azuredevopsscm "github.com/updatecli/updatecli/pkg/plugins/scms/azuredevops"
 	bitbucketscm "github.com/updatecli/updatecli/pkg/plugins/scms/bitbucket"
 	giteascm "github.com/updatecli/updatecli/pkg/plugins/scms/gitea"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/github"
 	gitlabscm "github.com/updatecli/updatecli/pkg/plugins/scms/gitlab"
 	stashscm "github.com/updatecli/updatecli/pkg/plugins/scms/stash"
+	"github.com/updatecli/updatecli/pkg/plugins/scms/tangled"
 )
 
 const (
@@ -49,6 +51,17 @@ type ActionHandler interface {
 	CreateAction(ctx context.Context, report *reports.Action, resetDescription bool) error
 	CleanAction(ctx context.Context, report *reports.Action) error
 	CheckActionExist(ctx context.Context, report *reports.Action) error
+}
+
+// ActionRecoverer is implemented by actions which can't rely on a push alone to keep an
+// action up to date, such as Tangled pull requests whose review rounds are submitted
+// explicitly. When no target changed, it replaces CheckActionExist outside of dry runs, so
+// work pushed by an earlier execution whose publication failed still gets published.
+type ActionRecoverer interface {
+	// RecoverAction reports the existing action, like CheckActionExist, after publishing
+	// what an earlier execution pushed without publishing. It returns true when it
+	// published something.
+	RecoverAction(ctx context.Context, report *reports.Action) (bool, error)
 }
 
 // Config define action provided via an updatecli configuration
@@ -221,6 +234,17 @@ func (a *Action) generateActionHandler() error {
 
 		a.Handler = &g
 
+	case tangledpr.Kind:
+		g, ok := scmHandler.(*tangled.Tangled)
+		if !ok || a.Scm.Config.Kind != tangled.Kind {
+			return fmt.Errorf("scm of kind %q is not compatible with action of kind %q", a.Scm.Config.Kind, a.Config.Kind)
+		}
+		pr, err := tangledpr.New(a.Config.Spec, g)
+		if err != nil {
+			return err
+		}
+		a.Handler = pr
+
 	case giteaPullRequestIdentifier, giteaIdentifier:
 		if a.Scm.Config.Kind != giteaIdentifier {
 			return fmt.Errorf("scm of kind %q is not compatible with action of kind %q",
@@ -322,6 +346,7 @@ func GetActionMapping() map[string]interface{} {
 		azureDevopsPullRequestIdentifier: &azuredevops.Spec{},
 		githubPullRequestIdentifier:      &github.ActionSpec{},
 		giteaPullRequestIdentifier:       &gitea.Spec{},
+		tangledpr.Kind:                   &tangledpr.Spec{},
 		stashPullRequestIdentifier:       &stash.Spec{},
 		gitlabMergeRequestIdentifier:     &gitlab.Spec{},
 		bitbucketPullRequestIdentifier:   &bitbucket.Spec{},

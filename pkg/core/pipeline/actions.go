@@ -132,10 +132,7 @@ func (p *Pipeline) RunActions(ctx context.Context) error {
 			if len(relatedTargets) > 0 {
 				if !slices.Contains(CheckedPipelines, alreadyCheckedAction) {
 
-					err = action.Handler.CheckActionExist(ctx, &action.Report)
-					if err != nil {
-						log.Warningf("Action %q failed: %s", id, err.Error())
-					}
+					p.checkExistingAction(ctx, id, &action)
 
 					CheckedPipelines = append(CheckedPipelines, alreadyCheckedAction)
 					if action.Report.Link == "" {
@@ -181,16 +178,9 @@ func (p *Pipeline) RunActions(ctx context.Context) error {
 			action.Report.Targets = append(action.Report.Targets, actionTarget)
 		}
 
-		pipelineName := p.Config.Spec.Name
-		if pipelineName == "" && p.Config.Spec.Title != "" {
-			pipelineName = p.Config.Spec.Name
-		} else if pipelineName == "" && p.Name != "" {
-			pipelineName = p.Name
-		}
-
 		action.Report.ID = p.actionReportID()
 		action.Report.Title = action.Title
-		action.Report.PipelineTitle = pipelineName
+		action.Report.PipelineTitle = p.actionPipelineName()
 
 		if !action.Config.DisablePipelineURL {
 			action.Report.UpdatePipelineURL()
@@ -235,6 +225,34 @@ func (p *Pipeline) RunActions(ctx context.Context) error {
 		p.Actions[id] = action
 	}
 	return nil
+}
+
+// checkExistingAction reports the action published by a previous execution when no target
+// changed. Outside dry runs, an action implementing action.ActionRecoverer also publishes
+// what a previous execution pushed without publishing it.
+func (p *Pipeline) checkExistingAction(ctx context.Context, id string, a *action.Action) {
+	recoverer, canRecover := a.Handler.(action.ActionRecoverer)
+	if !canRecover || p.Options.Target.DryRun || !p.Options.Target.Push {
+		if err := a.Handler.CheckActionExist(ctx, &a.Report); err != nil {
+			log.Warningf("Action %q failed: %s", id, err.Error())
+		}
+		return
+	}
+
+	a.Report.ID = p.actionReportID()
+	a.Report.Title = a.Title
+	a.Report.PipelineTitle = p.actionPipelineName()
+
+	published, err := recoverer.RecoverAction(ctx, &a.Report)
+	if err != nil {
+		log.Warningf("Action %q failed: %s", id, err.Error())
+	}
+	if published {
+		// Like a created action, a recovered one must not be cleaned up by the same
+		// execution.
+		a.Published = true
+		p.Actions[id] = *a
+	}
 }
 
 // RunCleanActions executes clean up operation which depends on the action plugin.
@@ -366,6 +384,17 @@ func (p *Pipeline) detectActionTitle(action *action.Action) {
 // actionReportID returns the ID identifying the pipeline in action reports, such as pullrequest descriptions.
 // It relies on the unrendered pipeline name, so the ID doesn't change when the name references runtime values
 // such as {{ source "id" }}, and the report of an existing pullrequest keeps being merged instead of duplicated.
+// actionPipelineName returns the pipeline name shown in an action report.
+func (p *Pipeline) actionPipelineName() string {
+	pipelineName := p.Config.Spec.Name
+	if pipelineName == "" && p.Config.Spec.Title != "" {
+		pipelineName = p.Config.Spec.Name
+	} else if pipelineName == "" && p.Name != "" {
+		pipelineName = p.Name
+	}
+	return pipelineName
+}
+
 func (p *Pipeline) actionReportID() string {
 	name := p.unrenderedName
 	// Pipelines not created by Init have no unrendered name

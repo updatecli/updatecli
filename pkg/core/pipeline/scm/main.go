@@ -16,6 +16,7 @@ import (
 	"github.com/updatecli/updatecli/pkg/plugins/scms/gitlab"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/gitlabsearch"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/stash"
+	"github.com/updatecli/updatecli/pkg/plugins/scms/tangled"
 )
 
 const (
@@ -105,6 +106,13 @@ func (s *Scm) GenerateSCM() error {
 			return err
 		}
 
+		s.Handler = g
+
+	case tangled.Kind:
+		g, err := tangled.New(s.Config.Spec, s.PipelineID)
+		if err != nil {
+			return err
+		}
 		s.Handler = g
 
 	case giteaIdentifier:

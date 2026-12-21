@@ -11,7 +11,7 @@ import (
 )
 
 // scmDirectoryAttribute is the attribute every scm kind uses to name the local checkout
-// directory: git, github, gitlab, gitea, stash, bitbucket and azuredevops all share it.
+// directory.
 const scmDirectoryAttribute = "directory"
 
 // resolveScmDirectory makes a relative scm "directory" resolve against baseDir instead of
