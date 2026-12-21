@@ -285,6 +285,9 @@ type Registry struct {
 type RcConfig struct {
 	Registries map[string]Registry
 	Scopes     map[string]string
+	// IgnoredScopes lists the scopes whose registry is set but not read, such as one
+	// served over http, so their packages are not reported as public ones.
+	IgnoredScopes map[string]bool
 }
 
 func defaultNpmConfig(defaultUrl string, defaultToken string) RcConfig {
@@ -301,6 +304,7 @@ func defaultNpmConfig(defaultUrl string, defaultToken string) RcConfig {
 		AuthToken: defaultToken,
 	}
 	config.Scopes = make(map[string]string)
+	config.IgnoredScopes = make(map[string]bool)
 	return config
 }
 
@@ -339,6 +343,8 @@ func getNpmrcConfig(path string, defaultUrl string, defaultToken string) (RcConf
 			registryValue := strings.Split(section.Value(), "registry=https://")
 			if len(registryValue) == 2 {
 				config.Scopes[sectionName] = registryValue[1]
+			} else if strings.HasPrefix(section.Value(), "registry=") {
+				config.IgnoredScopes[sectionName] = true
 			}
 		}
 
@@ -431,24 +437,24 @@ func (n *Npm) getVersions(ctx context.Context) (v string, versions []string, err
 	return n.foundVersion.GetVersion(), versions, nil
 }
 
+// registryFor returns the registry serving a package: the one of its scope when
+// the npmrc configuration defines one, the default registry otherwise.
+func (n *Npm) registryFor(packageName string) Registry {
+	if strings.HasPrefix(packageName, "@") {
+		if i := strings.Index(packageName, "/"); i > 0 {
+			if scope, ok := n.rcConfig.Scopes[packageName[:i]]; ok {
+				return n.rcConfig.Registries[scope]
+			}
+		}
+	}
+
+	return n.rcConfig.Registries["default"]
+}
+
 // Get package data from Json API
 func (n *Npm) getPackageData(ctx context.Context, packageName string) (Data, error) {
 	var d Data
-	var registry Registry
-	// We need to find the registry URL to use for the package
-	if strings.HasPrefix(packageName, "@") {
-		// Scoped package
-		if scope, ok := n.rcConfig.Scopes[packageName[:strings.Index(packageName, "/")]]; ok {
-			// We found a scope registry for the package
-			registry = n.rcConfig.Registries[scope]
-		} else {
-			// We didn't find a scope for the package, we use the default registry
-			registry = n.rcConfig.Registries["default"]
-		}
-	} else {
-		// Not a scoped package, using default registry
-		registry = n.rcConfig.Registries["default"]
-	}
+	registry := n.registryFor(packageName)
 
 	URL := fmt.Sprintf("%s%s", registry.Url, packageName)
 
