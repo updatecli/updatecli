@@ -2,10 +2,14 @@ package cargopackage
 
 import (
 	"context"
+	"time"
 
 	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/plugins/changelog/forge"
 )
+
+// changelogTimeout bounds the crates.io request made to find the crate repository.
+const changelogTimeout = 30 * time.Second
 
 // Changelog returns release notes from the repository listed on crates.io.
 func (cp *CargoPackage) Changelog(from, to string) *result.Changelogs {
@@ -15,7 +19,10 @@ func (cp *CargoPackage) Changelog(from, to string) *result.Changelogs {
 		return nil
 	}
 
-	data, err := cp.getPackageData(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), changelogTimeout)
+	defer cancel()
+
+	data, err := cp.getPackageData(ctx)
 	if err != nil || data.Crate.Repository == "" {
 		return nil
 	}
