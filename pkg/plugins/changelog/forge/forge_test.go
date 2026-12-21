@@ -24,6 +24,9 @@ func TestParseRepository(t *testing.T) {
 		{raw: "https://github.com/owner/repo/tree/main?tab=readme#top", wantHost: "github.com", wantSegments: []string{"owner", "repo", "tree", "main"}, wantParsed: true},
 		{raw: "gitlab.com/group/project?ref=main", wantHost: "gitlab.com", wantSegments: []string{"group", "project"}, wantParsed: true},
 		{raw: "https://codeberg.org/owner/.git", wantHost: "codeberg.org", wantSegments: []string{"owner"}, wantParsed: true},
+		{raw: "https://github.com/owner/repo.git/tree/main", wantHost: "github.com", wantSegments: []string{"owner", "repo", "tree", "main"}, wantParsed: true},
+		{raw: "git+https://github.com/owner/repo.git/tree/main", wantHost: "github.com", wantSegments: []string{"owner", "repo", "tree", "main"}, wantParsed: true},
+		{raw: "https://gitlab.com/group/sub/project.git/-/tree/main", wantHost: "gitlab.com", wantSegments: []string{"group", "sub", "project", "-", "tree", "main"}, wantParsed: true},
 		{raw: "git@codeberg.org"},
 		{raw: ""},
 	}
