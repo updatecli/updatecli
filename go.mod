@@ -24,7 +24,7 @@ require (
 	github.com/aws/smithy-go v1.29.0
 	github.com/beevik/etree v1.8.1
 	github.com/charmbracelet/lipgloss v1.1.0
-	github.com/coreos/go-systemd/v22 v22.7.0
+	github.com/coreos/go-systemd/v22 v22.8.0
 	github.com/drone/go-scm v1.42.23
 	github.com/extism/go-sdk v1.7.1
 	github.com/fluxcd/helm-controller/api v1.7.2
@@ -55,6 +55,7 @@ require (
 	github.com/muesli/roff v0.1.0
 	github.com/muesli/termenv v0.16.0
 	github.com/opencontainers/image-spec v1.1.1
+	github.com/package-url/packageurl-go v0.1.7
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/shurcooL/githubv4 v0.0.0-20260209031235-2402fdf4a9ed
 	github.com/sirupsen/logrus v1.10.2
@@ -88,7 +89,7 @@ require (
 	golang.org/x/text v0.44.0
 	golang.org/x/time v0.16.0
 	gopkg.in/ini.v1 v1.68.0
-	helm.sh/helm/v3 v3.22.1
+	helm.sh/helm/v3 v3.22.2
 	oras.land/oras-go/v2 v2.7.1
 	sigs.k8s.io/yaml v1.6.0
 )
