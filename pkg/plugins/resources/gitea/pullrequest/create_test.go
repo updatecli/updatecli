@@ -26,10 +26,21 @@ func testActionReport(targetID string) reports.Action {
 	}
 }
 
+// truncatedNote is part of the note shown when a report was truncated
+const truncatedNote = "The report was truncated"
+
 func TestCreateActionExistingPullRequest(t *testing.T) {
 	previousReport := testActionReport("previous")
-	previousBody, err := utils.GeneratePullRequestBody("", previousReport.ToActionsString())
+	previousBody, err := utils.GeneratePullRequestBody("", previousReport.ToActionsString(), false)
 	require.NoError(t, err)
+
+	longReport := testActionReport("previous")
+	longReport.Targets[0].Changelogs = []reports.ActionTargetChangelog{
+		{Title: "v2.0.0", Description: strings.Repeat("A release note line\n", 5000)},
+	}
+	truncatedBody, err := utils.GeneratePullRequestBody("", longReport.ToActionsString(), false)
+	require.NoError(t, err)
+	require.True(t, utils.IsReportTruncated(truncatedBody))
 
 	testData := []struct {
 		name             string
@@ -48,6 +59,20 @@ func TestCreateActionExistingPullRequest(t *testing.T) {
 			existingBody:     previousBody,
 			expectedTitle:    "report title",
 			expectedContains: []string{"title of previous", "title of current"},
+		},
+		{
+			name:             "Truncation note is kept when merging a truncated description",
+			existingBody:     truncatedBody,
+			expectedTitle:    "report title",
+			expectedContains: []string{"title of previous", "title of current", truncatedNote},
+		},
+		{
+			name:             "Truncation note is dropped on reset",
+			existingBody:     truncatedBody,
+			resetDescription: true,
+			expectedTitle:    "report title",
+			expectedContains: []string{"title of current"},
+			expectedMissing:  []string{"title of previous", truncatedNote},
 		},
 		{
 			name:             "Report replaces the existing description on reset",

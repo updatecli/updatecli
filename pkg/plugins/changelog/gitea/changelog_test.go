@@ -79,7 +79,7 @@ func TestChangelogRanges(t *testing.T) {
 		{name: "no old version", to: "v2.0.0", want: []string{"v2.0.0"}},
 		{name: "no new version", from: "v2.0.0", want: []string{"v2.0.0"}},
 		{name: "no new version and missing old release", from: "v9.9.9"},
-		{name: "lex without new version", from: "v1.0.0", filter: version.Filter{Kind: "lex"}},
+		{name: "lex without new version", from: "v1.0.0", filter: version.Filter{Kind: "lex"}, want: []string{"v1.0.0"}},
 		{name: "no versions"},
 		{name: "no releases", from: "v1.0.0", to: "v2.0.0", releases: []*scm.Release{}},
 		{
@@ -111,7 +111,7 @@ func TestChangelogRanges(t *testing.T) {
 			want:     []string{"2.0.0"},
 		},
 		{
-			name:   "lex returns the selected release",
+			name:   "lex orders releases lexically, not by publication",
 			from:   "release-a",
 			to:     "release-c",
 			filter: version.Filter{Kind: "lex"},
@@ -120,7 +120,7 @@ func TestChangelogRanges(t *testing.T) {
 				{Tag: "release-b", Published: date.Add(24 * time.Hour)},
 				{Tag: "release-c", Published: date},
 			},
-			want: []string{"release-c"},
+			want: []string{"release-c", "release-b"},
 		},
 		{
 			name:   "date tags keep API order",
