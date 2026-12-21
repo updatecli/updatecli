@@ -372,6 +372,14 @@ func (p *Pipeline) Run(ctx context.Context) error {
 			hasError = true
 		}
 	}
+	// DescendantsFlow only returns the leaves. A failed source can have
+	// a skipped target as its only leaf.
+	for _, source := range p.Report.Sources {
+		if source.Result == result.FAILURE {
+			hasError = true
+			break
+		}
+	}
 	if hasError {
 		p.Report.Result = result.FAILURE
 		span.SetAttributes(attribute.String("updatecli.pipeline.result", result.FAILURE))
