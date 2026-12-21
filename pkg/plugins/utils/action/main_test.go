@@ -64,9 +64,12 @@ func TestGeneratePullRequestBodyTruncatesReportCleanly(t *testing.T) {
 	assert.Contains(t, body, truncatedReportNote)
 
 	start := strings.Index(body, "<actions>")
-	end := strings.Index(body, truncatedReportNote)
-	require.True(t, start >= 0 && end > start)
+	require.GreaterOrEqual(t, start, 0)
+	end := start + strings.Index(body[start:], "\n---\n")
+	require.Greater(t, end, start)
 	assertWellFormedXML(t, body[start:end])
+	// The note goes after the footer separator, out of the report.
+	assert.Greater(t, strings.Index(body, truncatedReportNote), end)
 }
 
 func TestGeneratePullRequestBodyMarkdownClosesCodeFence(t *testing.T) {
@@ -77,8 +80,35 @@ func TestGeneratePullRequestBodyMarkdownClosesCodeFence(t *testing.T) {
 	assert.Contains(t, body, "Created automatically by [Updatecli]")
 	assert.Contains(t, body, truncatedReportNote)
 
-	report := body[:strings.Index(body, truncatedReportNote)]
-	assert.Equal(t, 0, strings.Count(report, "```")%2)
+	end := strings.Index(body, "\n---\n")
+	require.Greater(t, end, 0)
+	assert.Equal(t, 0, strings.Count(body[:end], "```")%2)
+	assert.Greater(t, strings.Index(body, truncatedReportNote), end)
+}
+
+func TestGeneratePullRequestBodyUnchangedWhenNotTruncated(t *testing.T) {
+	body, err := GeneratePullRequestBodyMarkdown("", "# report")
+	require.NoError(t, err)
+	assert.Contains(t, body, "# report\n\n---\n\nCreated automatically by")
+}
+
+func TestCloseOpenCodeFence(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{"closed", "```\nx\n```\ntext", "```\nx\n```\ntext"},
+		{"open", "```\nx", "```\nx\n```"},
+		{"info string inside block", "```\n```not-a-close\n```\ntext", "```\n```not-a-close\n```\ntext"},
+		{"longer fence", "````\n```\nx", "````\n```\nx\n````"},
+		{"tilde fence", "~~~\n```\nx", "~~~\n```\nx\n~~~"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, closeOpenCodeFence(tt.input))
+		})
+	}
 }
 
 func TestCloseOpenElements(t *testing.T) {
@@ -90,6 +120,8 @@ func TestCloseOpenElements(t *testing.T) {
 		{"closed", "<a><b>x</b></a>", "<a><b>x</b></a>"},
 		{"open", "<a>\n<b>x", "<a>\n<b>x\n</b>\n</a>"},
 		{"self-closing", "<a><br/>", "<a><br/>\n</a>"},
+		{"incomplete tag", "<a>\n<b>x</b>\n<acti", "<a>\n<b>x</b>\n\n</a>"},
+		{"link element", "<actions><action><link>http://x</link><p>d2 cut", "<actions><action><link>http://x</link><p>d2 cut\n</p>\n</action>\n</actions>"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

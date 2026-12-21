@@ -3,6 +3,7 @@ package action
 import (
 	"bytes"
 	"encoding/xml"
+	"io"
 	"strings"
 	"text/template"
 	"unicode/utf8"
@@ -23,7 +24,9 @@ const PULLREQUESTBODYTEMPLATE = `
 {{ .Report }}
 
 ---
-
+{{ if .Truncated }}
+{{ .TruncatedNote }}
+{{ end }}
 <table>
   <tr>
     <td width="77">
@@ -62,7 +65,9 @@ const PULLREQUESTBODYTEMPLATEMARKDOWN = `
 {{ .Report }}
 
 ---
-
+{{ if .Truncated }}
+{{ .TruncatedNote }}
+{{ end }}
 Created automatically by [Updatecli](https://www.updatecli.io/)
 
 Most of Updatecli configuration is done via [its manifest(s)](https://www.updatecli.io/docs/prologue/quick-start/).
@@ -80,8 +85,9 @@ If you find this tool useful, do not hesitate to star [our GitHub repository](ht
 // To avoid that, we ensure to cap the message to 65k chars.
 const maxCharactersPerMessage = 65000
 
-// truncatedReportNote is appended to a report that was shortened to fit in the body
-const truncatedReportNote = "\n\n_The report was truncated because it exceeds the maximum pull request description size._\n"
+// truncatedReportNote is shown after the footer separator when the report was shortened to fit in the body.
+// It is kept out of the report itself so that parsing the body back into a report doesn't pick it up.
+const truncatedReportNote = "_The report was truncated because it exceeds the maximum pull request description size._"
 
 // GeneratePullRequestBody generates the Pull Request's body based on PULLREQUESTBODYTEMPLATE
 func GeneratePullRequestBody(Description, Report string) (string, error) {
@@ -97,7 +103,7 @@ func GeneratePullRequestBodyMarkdown(Description, Report string) (string, error)
 // When the body is too long, the report is shortened so the description and the footer are kept,
 // and closeReport closes whatever the cut left open.
 func generatePullRequestBodyFromTemplate(Description, Report, Template string, closeReport func(string) string) (string, error) {
-	body, err := renderPullRequestBody(Description, Report, Template)
+	body, err := renderPullRequestBody(Description, Report, Template, false)
 	if err != nil {
 		return "", err
 	}
@@ -113,7 +119,7 @@ func generatePullRequestBodyFromTemplate(Description, Report, Template string, c
 		utf8.RuneCountInString(truncatedReportNote) - closingReserve
 
 	if budget > 0 {
-		body, err = renderPullRequestBody(Description, truncateReport(Report, budget, closeReport), Template)
+		body, err = renderPullRequestBody(Description, truncateReport(Report, budget, closeReport), Template, true)
 		if err != nil {
 			return "", err
 		}
@@ -124,28 +130,33 @@ func generatePullRequestBodyFromTemplate(Description, Report, Template string, c
 }
 
 // truncateReport keeps at most length runes of report, cut at a line boundary when possible,
-// closes what the cut left open and appends truncatedReportNote.
+// and closes what the cut left open.
 func truncateReport(report string, length int, closeReport func(string) string) string {
 	kept := string([]rune(report)[:length])
 	if i := strings.LastIndex(kept, "\n"); i > 0 {
 		kept = kept[:i]
 	}
 
-	return closeReport(kept) + truncatedReportNote
+	return closeReport(kept)
 }
 
-// closeOpenElements appends the end tags of the elements left open in a truncated XML/HTML report.
+// closeOpenElements drops an incomplete tag or entity at the end of a truncated XML report
+// and appends the end tags of the elements left open.
 func closeOpenElements(report string) string {
 	decoder := xml.NewDecoder(strings.NewReader(report))
 	decoder.Strict = false
-	decoder.AutoClose = xml.HTMLAutoClose
 
 	var open []string
+	complete := int64(0)
 	for {
 		token, err := decoder.Token()
 		if err != nil {
+			if err != io.EOF {
+				report = report[:complete]
+			}
 			break
 		}
+		complete = decoder.InputOffset()
 		switch t := token.(type) {
 		case xml.StartElement:
 			open = append(open, t.Name.Local)
@@ -167,22 +178,50 @@ func closeOpenElements(report string) string {
 	return sb.String()
 }
 
-// closeOpenCodeFence closes a markdown code block left open in a truncated report.
+// closeOpenCodeFence closes a markdown fenced code block left open in a truncated report.
 func closeOpenCodeFence(report string) string {
-	fences := 0
+	openFence := ""
 	for _, line := range strings.Split(report, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			fences++
+		trimmed := strings.TrimLeft(line, " ")
+		if len(line)-len(trimmed) > 3 {
+			continue
+		}
+		fence := codeFence(trimmed)
+		if fence == "" {
+			continue
+		}
+		switch {
+		case openFence == "":
+			openFence = fence
+		// A closing fence uses the same character, is at least as long and has nothing after it.
+		case fence[0] == openFence[0] && len(fence) >= len(openFence) &&
+			strings.TrimSpace(trimmed[len(fence):]) == "":
+			openFence = ""
 		}
 	}
-	if fences%2 == 1 {
-		return report + "\n```"
+	if openFence != "" {
+		return report + "\n" + openFence
 	}
 	return report
 }
 
+// codeFence returns the run of three or more backticks or tildes a line starts with
+func codeFence(line string) string {
+	if line == "" || (line[0] != '`' && line[0] != '~') {
+		return ""
+	}
+	n := 0
+	for n < len(line) && line[n] == line[0] {
+		n++
+	}
+	if n < 3 {
+		return ""
+	}
+	return line[:n]
+}
+
 // renderPullRequestBody executes the pull request body template
-func renderPullRequestBody(Description, Report, Template string) (string, error) {
+func renderPullRequestBody(Description, Report, Template string, truncated bool) (string, error) {
 	t := template.Must(template.New("pullRequest").Parse(Template))
 
 	buffer := new(bytes.Buffer)
@@ -190,11 +229,15 @@ func renderPullRequestBody(Description, Report, Template string) (string, error)
 	type params struct {
 		Report         string
 		PreDescription string
+		Truncated      bool
+		TruncatedNote  string
 	}
 
 	err := t.Execute(buffer, params{
 		PreDescription: Description,
 		Report:         Report,
+		Truncated:      truncated,
+		TruncatedNote:  truncatedReportNote,
 	})
 	if err != nil {
 		return "", err
