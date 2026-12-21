@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -20,13 +21,56 @@ import (
 	"golang.org/x/text/encoding/ianaindex"
 )
 
+const (
+	// httpsScheme is the scheme of the forge urls the changelog lookups use.
+	httpsScheme = "https"
+	// maxParentDepth bounds how many parent pom files are read to find an
+	// inherited source control url, so a parent chain that loops ends.
+	maxParentDepth = 3
+)
+
+var (
+	// pomFetchTimeout bounds one pom file request and body read. It is a
+	// variable so tests can exercise a stalled response without waiting thirty
+	// seconds.
+	pomFetchTimeout = 30 * time.Second
+
+	// searchGitHubReleases retrieves the release notes between two versions of
+	// a GitHub repository. It is a variable so the tests can stub the GitHub
+	// API.
+	searchGitHubReleases = func(owner, repository, from, to string) (result.Changelogs, error) {
+		changelog := githubChangelog.Changelog{
+			Owner:      owner,
+			Repository: repository,
+		}
+
+		return changelog.Search(from, to)
+	}
+)
+
 // project describes the part of a pom file the changelog needs.
 type project struct {
-	SCM struct {
+	Parent parent `xml:"parent"`
+	SCM    struct {
 		URL                 string `xml:"url"`
 		Connection          string `xml:"connection"`
 		DeveloperConnection string `xml:"developerConnection"`
 	} `xml:"scm"`
+}
+
+// parent identifies the parent pom file a project inherits from.
+type parent struct {
+	GroupID    string `xml:"groupId"`
+	ArtifactID string `xml:"artifactId"`
+	Version    string `xml:"version"`
+}
+
+// declared reports whether the parent is fully identified, so its pom file can
+// be located.
+func (p parent) declared() bool {
+	return strings.TrimSpace(p.GroupID) != "" &&
+		strings.TrimSpace(p.ArtifactID) != "" &&
+		strings.TrimSpace(p.Version) != ""
 }
 
 // scmURL returns the forge url of a project, preferring the web url over the
@@ -75,19 +119,22 @@ func (m *Maven) Changelog(from, to string) *result.Changelogs {
 
 // sourceControlURL returns the forge url declared by the pom file of a version.
 // Repositories are tried in order, as the source does, and the first pom file
-// found wins. It returns an empty url when none of the pom files declares a
-// source control url.
+// found wins. A pom file without a source control url inherits the one of its
+// parent, as Maven does, so the parent pom files are read from the same
+// repository. It returns an empty url when none of them declares one.
 func (m *Maven) sourceControlURL(version string) (string, error) {
 	var errs []error
 
 	for _, metadataHandler := range m.metadataHandlers {
-		pom, err := m.pomURL(metadataHandler.GetMetadataURL(), version)
+		metadataURL := metadataHandler.GetMetadataURL()
+
+		pom, err := m.pomURL(metadataURL, version)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
 
-		body, err := m.fetchPOM(pom)
+		pomProject, err := m.readPOM(pom)
 		if err != nil {
 			var statusErr *httpStatusError
 
@@ -102,21 +149,97 @@ func (m *Maven) sourceControlURL(version string) (string, error) {
 			continue
 		}
 
-		var pomProject project
-		if err := decodePOM(body, &pomProject); err != nil {
-			errs = append(errs, fmt.Errorf("decoding %s: %w", redact.URL(pom), err))
-			continue
-		}
-
-		return pomProject.scmURL(), nil
+		return m.inheritedSCMURL(metadataURL, pomProject), nil
 	}
 
 	return "", errors.Join(errs...)
 }
 
-// pomFetchTimeout bounds one pom file request and body read. It is a variable so
-// tests can exercise a stalled response without waiting thirty seconds.
-var pomFetchTimeout = 30 * time.Second
+// inheritedSCMURL returns the source control url of a project, or of the
+// closest parent declaring one, reading at most maxParentDepth parent pom files.
+// Only parents sharing the artifact's groupId are read: a shared parent from
+// another project, such as spring-boot-starter-parent or the Apache parent,
+// declares its own repository, whose releases aren't the artifact's.
+// A parent that can't be read ends the lookup with an empty url: the artifact's
+// own pom file was found, so the repository isn't failing for this version.
+func (m *Maven) inheritedSCMURL(metadataURL string, pomProject project) string {
+	for depth := 0; ; depth++ {
+		if scmURL := pomProject.scmURL(); scmURL != "" {
+			return scmURL
+		}
+
+		if depth == maxParentDepth || !pomProject.Parent.declared() {
+			return ""
+		}
+
+		if strings.TrimSpace(pomProject.Parent.GroupID) != m.spec.GroupID {
+			log.Debugf("not inheriting the source control url of the parent %s:%s from another group than %s",
+				pomProject.Parent.GroupID, pomProject.Parent.ArtifactID, m.spec.GroupID)
+			return ""
+		}
+
+		parentPOM, err := m.parentPOMURL(metadataURL, pomProject.Parent)
+		if err != nil {
+			log.Debugf("locating the parent pom file %s:%s:%s: %s",
+				pomProject.Parent.GroupID, pomProject.Parent.ArtifactID, pomProject.Parent.Version, err)
+			return ""
+		}
+
+		pomProject, err = m.readPOM(parentPOM)
+		if err != nil {
+			log.Debugf("reading the parent pom file: %s", err)
+			return ""
+		}
+	}
+}
+
+// parentPOMURL returns the url of a parent pom file in the repository holding
+// the given maven-metadata.xml file of the artifact.
+func (m *Maven) parentPOMURL(metadataURL string, p parent) (string, error) {
+	u, err := url.Parse(metadataURL)
+	if err != nil {
+		return "", err
+	}
+
+	artifactPath := path.Join(
+		strings.ReplaceAll(m.spec.GroupID, ".", "/"),
+		m.spec.ArtifactID,
+		"maven-metadata.xml")
+
+	root, found := strings.CutSuffix(u.Path, artifactPath)
+	if !found {
+		return "", fmt.Errorf("%s doesn't end with %s", redact.URL(metadataURL), artifactPath)
+	}
+
+	groupID := strings.TrimSpace(p.GroupID)
+	artifactID := strings.TrimSpace(p.ArtifactID)
+	version := strings.TrimSpace(p.Version)
+
+	u.Path = path.Join(
+		root,
+		strings.ReplaceAll(groupID, ".", "/"),
+		artifactID,
+		version,
+		fmt.Sprintf("%s-%s.pom", artifactID, version))
+
+	return u.String(), nil
+}
+
+// readPOM retrieves and decodes a pom file.
+func (m *Maven) readPOM(pomURL string) (project, error) {
+	var pomProject project
+
+	body, err := m.fetchPOM(pomURL)
+	if err != nil {
+		return pomProject, err
+	}
+
+	if err := decodePOM(body, &pomProject); err != nil {
+		return pomProject, fmt.Errorf("decoding %s: %w", redact.URL(pomURL), err)
+	}
+
+	return pomProject, nil
+}
 
 // fetchPOM retrieves the content of a pom file. Credentials in the url are kept
 // so the request is authenticated the same way as the source one.
@@ -223,20 +346,6 @@ func changelogFromVCSURL(rawURL, from, to string) *result.Changelogs {
 	// isn't queried.
 	return giteaChangelog.SearchRepository(normalized, from, to)
 }
-
-// searchGitHubReleases retrieves the release notes between two versions of a
-// GitHub repository. It is a variable so the tests can stub the GitHub API.
-var searchGitHubReleases = func(owner, repository, from, to string) (result.Changelogs, error) {
-	changelog := githubChangelog.Changelog{
-		Owner:      owner,
-		Repository: repository,
-	}
-
-	return changelog.Search(from, to)
-}
-
-// httpsScheme is the scheme of the forge urls the changelog lookups use.
-const httpsScheme = "https"
 
 // normalizeVCSURL turns the source control url variants found in pom files
 // into an https url. It accepts the "scm:git:" prefix Maven defines, the

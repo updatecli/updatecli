@@ -14,10 +14,12 @@ import (
 )
 
 // fakeChangelogRepository serves the pom files of org.example:lib and counts
-// their requests. poms maps a version to its pom content; a version missing
-// from the map answers 404.
+// their requests. poms maps a version to its pom content and files maps any
+// other path, such as a parent pom file, to its content; anything else
+// answers 404.
 type fakeChangelogRepository struct {
 	poms      map[string]string
+	files     map[string]string
 	requested []string
 }
 
@@ -29,6 +31,11 @@ func (f *fakeChangelogRepository) ServeHTTP(w http.ResponseWriter, r *http.Reque
 			_, _ = w.Write([]byte(pom))
 			return
 		}
+	}
+
+	if content, ok := f.files[r.URL.Path]; ok {
+		_, _ = w.Write([]byte(content))
+		return
 	}
 
 	w.WriteHeader(http.StatusNotFound)
@@ -490,4 +497,190 @@ func TestChangelogStalledBodyFallsBackToSecondRepository(t *testing.T) {
 	assert.Equal(t, result.Changelogs{{Title: "v1.2.0", Body: "Fallback notes"}}, *changelogs)
 	assert.Equal(t, []string{"owner/repo 1.1.0..1.2.0"}, *calls)
 	assert.Equal(t, []string{"/org/example/lib/1.2.0/lib-1.2.0.pom"}, second.requested)
+}
+
+// pomWithParent returns a minimal pom file inheriting from the given parent and
+// declaring the given scm url, if any.
+func pomWithParent(groupID, artifactID, version, scmURL string) string {
+	pom := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <parent>
+    <groupId>%s</groupId>
+    <artifactId>%s</artifactId>
+    <version>%s</version>
+  </parent>
+  <artifactId>lib</artifactId>
+`, groupID, artifactID, version)
+
+	if scmURL != "" {
+		pom += fmt.Sprintf("  <scm>\n    <url>%s</url>\n  </scm>\n", scmURL)
+	}
+
+	return pom + "</project>\n"
+}
+
+// TestChangelogInheritsParentSCM checks a pom file declaring no source control
+// url inherits the one of its parent, as multi module projects such as guava
+// and netty do.
+func TestChangelogInheritsParentSCM(t *testing.T) {
+	calls := stubGitHubReleases(t, result.Changelogs{{Title: "v1.2.0"}}, nil)
+
+	repository := &fakeChangelogRepository{
+		poms: map[string]string{
+			"1.2.0": pomWithParent("org.example", "lib-parent", "1.2.0", ""),
+		},
+		files: map[string]string{
+			"/org/example/lib-parent/1.2.0/lib-parent-1.2.0.pom": pomWithSCM("https://github.com/owner/repo", "", ""),
+		},
+	}
+	m := newChangelogTestMaven(t, repository)
+
+	changelogs := m.Changelog("1.1.0", "1.2.0")
+	require.NotNil(t, changelogs)
+	assert.Equal(t, []string{"owner/repo 1.1.0..1.2.0"}, *calls)
+	assert.Equal(t, []string{
+		"/org/example/lib/1.2.0/lib-1.2.0.pom",
+		"/org/example/lib-parent/1.2.0/lib-parent-1.2.0.pom",
+	}, repository.requested)
+}
+
+// TestChangelogInheritsGrandparentSCM checks the lookup goes up the parent
+// chain until a pom file declares a url, as slf4j-api does through
+// slf4j-parent and slf4j-bom.
+func TestChangelogInheritsGrandparentSCM(t *testing.T) {
+	calls := stubGitHubReleases(t, result.Changelogs{{Title: "v1.2.0"}}, nil)
+
+	repository := &fakeChangelogRepository{
+		poms: map[string]string{
+			"1.2.0": pomWithParent("org.example", "lib-parent", "1.2.0", ""),
+		},
+		files: map[string]string{
+			"/org/example/lib-parent/1.2.0/lib-parent-1.2.0.pom": pomWithParent("org.example", "lib-bom", "1.2.0", ""),
+			"/org/example/lib-bom/1.2.0/lib-bom-1.2.0.pom":       pomWithSCM("https://github.com/owner/repo", "", ""),
+		},
+	}
+	m := newChangelogTestMaven(t, repository)
+
+	require.NotNil(t, m.Changelog("1.1.0", "1.2.0"))
+	assert.Equal(t, []string{"owner/repo 1.1.0..1.2.0"}, *calls)
+}
+
+// TestChangelogIgnoresParentFromAnotherGroup checks a shared parent from
+// another project, such as spring-boot-starter-parent, isn't read: its
+// repository's releases would be shown as the artifact's own.
+func TestChangelogIgnoresParentFromAnotherGroup(t *testing.T) {
+	tests := []struct {
+		name  string
+		poms  map[string]string
+		files map[string]string
+	}{
+		{
+			name: "parent",
+			poms: map[string]string{
+				"1.2.0": pomWithParent("org.springframework.boot", "spring-boot-starter-parent", "3.2.0", ""),
+			},
+			files: map[string]string{
+				"/org/springframework/boot/spring-boot-starter-parent/3.2.0/spring-boot-starter-parent-3.2.0.pom": pomWithSCM("https://github.com/spring-projects/spring-boot", "", ""),
+			},
+		},
+		{
+			name: "grandparent",
+			poms: map[string]string{
+				"1.2.0": pomWithParent("org.example", "lib-parent", "1.2.0", ""),
+			},
+			files: map[string]string{
+				"/org/example/lib-parent/1.2.0/lib-parent-1.2.0.pom": pomWithParent("org.apache", "apache", "33", ""),
+				"/org/apache/apache/33/apache-33.pom":                pomWithSCM("https://github.com/apache/maven-apache-parent", "", ""),
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := stubGitHubReleases(t, result.Changelogs{{Title: "v1.2.0"}}, nil)
+
+			repository := &fakeChangelogRepository{poms: tt.poms, files: tt.files}
+			m := newChangelogTestMaven(t, repository)
+
+			assert.Nil(t, m.Changelog("1.1.0", "1.2.0"))
+			assert.Empty(t, *calls)
+			for _, requested := range repository.requested {
+				assert.Contains(t, requested, "/org/example/")
+			}
+		})
+	}
+}
+
+// TestChangelogOwnSCMWinsOverParent checks the parent pom file isn't read when
+// the artifact declares its own source control url.
+func TestChangelogOwnSCMWinsOverParent(t *testing.T) {
+	calls := stubGitHubReleases(t, result.Changelogs{{Title: "v1.2.0"}}, nil)
+
+	repository := &fakeChangelogRepository{
+		poms: map[string]string{
+			"1.2.0": pomWithParent("org.example", "lib-parent", "1.2.0", "https://github.com/owner/repo"),
+		},
+	}
+	m := newChangelogTestMaven(t, repository)
+
+	require.NotNil(t, m.Changelog("1.1.0", "1.2.0"))
+	assert.Equal(t, []string{"owner/repo 1.1.0..1.2.0"}, *calls)
+	assert.Equal(t, []string{"/org/example/lib/1.2.0/lib-1.2.0.pom"}, repository.requested)
+}
+
+// TestChangelogMissingParent checks a parent pom file missing from the
+// repository, or one using an unresolved property as version, returns no
+// changelog.
+func TestChangelogMissingParent(t *testing.T) {
+	for _, version := range []string{"1.2.0", "${revision}"} {
+		t.Run(version, func(t *testing.T) {
+			repository := &fakeChangelogRepository{
+				poms: map[string]string{
+					"1.2.0": pomWithParent("org.example", "lib-parent", version, ""),
+				},
+			}
+			m := newChangelogTestMaven(t, repository)
+
+			assert.Nil(t, m.Changelog("1.1.0", "1.2.0"))
+			assert.Len(t, repository.requested, 2)
+		})
+	}
+}
+
+// TestChangelogParentLoopEnds checks a parent chain that loops stops after
+// maxParentDepth parent pom files.
+func TestChangelogParentLoopEnds(t *testing.T) {
+	repository := &fakeChangelogRepository{
+		poms: map[string]string{
+			"1.2.0": pomWithParent("org.example", "lib-parent", "1.2.0", ""),
+		},
+		files: map[string]string{
+			"/org/example/lib-parent/1.2.0/lib-parent-1.2.0.pom": pomWithParent("org.example", "lib-parent", "1.2.0", ""),
+		},
+	}
+	m := newChangelogTestMaven(t, repository)
+
+	assert.Nil(t, m.Changelog("1.1.0", "1.2.0"))
+	assert.Len(t, repository.requested, 1+maxParentDepth)
+}
+
+// TestParentPOMURLKeepsRepositoryPath checks the parent pom file is looked up
+// under the repository path, such as /maven2 on Maven Central.
+func TestParentPOMURLKeepsRepositoryPath(t *testing.T) {
+	m, err := New(Spec{
+		Repository: "https://user:secret@repo.example.com/maven2",
+		GroupID:    "org.example",
+		ArtifactID: "lib",
+	})
+	require.NoError(t, err)
+
+	got, err := m.parentPOMURL(m.metadataHandlers[0].GetMetadataURL(), parent{
+		GroupID:    "com.google.guava",
+		ArtifactID: "guava-parent",
+		Version:    "33.4.0-jre",
+	})
+	require.NoError(t, err)
+	assert.Equal(t,
+		"https://user:secret@repo.example.com/maven2/com/google/guava/guava-parent/33.4.0-jre/guava-parent-33.4.0-jre.pom",
+		got)
 }
