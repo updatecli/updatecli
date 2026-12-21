@@ -143,7 +143,7 @@ func (s *Source) Run(ctx context.Context, sourceCache *cache.SourceCache) (err e
 
 	log.Infof("%s %s", s.Result.Result, s.Result.Description)
 
-	if len(s.Config.Transformers) > 0 {
+	if s.Result.Result != result.SKIPPED && len(s.Config.Transformers) > 0 {
 		s.Output, err = s.Config.Transformers.Apply(s.Output)
 		if err != nil {
 			s.Result.Result = result.FAILURE
