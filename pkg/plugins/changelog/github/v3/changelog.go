@@ -28,8 +28,9 @@ func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 
 	// Updatecli's HTTP client brings proxy settings, retries on rate limits and
 	// server errors, and tracing. The release list is cached per run by the
-	// catalog, so the HTTP cache wouldn't save requests.
-	client := github.NewClient(httpclient.NewUncachedRetryClient())
+	// catalog, so the HTTP cache wouldn't save requests. Its dial and TLS
+	// handshake timeouts keep a stalled server from blocking the lookup.
+	client := github.NewClient(httpclient.NewBoundedUncachedRetryClient())
 	client.UserAgent = httpclient.UserAgent()
 
 	// No need to retrieve authToken from environment variable as

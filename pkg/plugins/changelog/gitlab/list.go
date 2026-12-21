@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/gitlab/client"
 	gitlab "gitlab.com/gitlab-org/api/client-go"
@@ -15,8 +16,10 @@ const (
 	// number of requests down on projects with a long release history.
 	releasesPerPage = 100
 	// releasesRequestTimeout bounds each page request rather than the whole listing,
-	// so a project with many releases is not cut short by a single deadline.
-	releasesRequestTimeout = 30 * time.Second
+	// so a project with many releases is not cut short by a single deadline. It
+	// leaves room for the longest wait the retry client allows, such as a rate
+	// limit's Retry-After, so those waits end in a retry rather than a timeout.
+	releasesRequestTimeout = httpclient.MaxRetryWait + 30*time.Second
 )
 
 // ListReleases returns every published release of a project, newest first.
