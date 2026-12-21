@@ -1,16 +1,17 @@
 package maven
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/updatecli/updatecli/pkg/core/result"
+	"github.com/updatecli/updatecli/pkg/plugins/changelog/forge"
 )
 
 // fakeChangelogRepository serves the pom files of org.example:lib and counts
@@ -110,10 +111,10 @@ func TestChangelogMissingPOM(t *testing.T) {
 }
 
 func TestChangelogUnsupportedForge(t *testing.T) {
-	// GitLab and Bitbucket have no release lookup here, so no changelog is
-	// returned rather than an empty entry pointing nowhere.
+	// Bitbucket and self hosted forges have no release lookup, so no changelog
+	// is returned rather than an empty entry pointing nowhere.
 	for _, scmURL := range []string{
-		"https://gitlab.com/owner/repo",
+		"https://git.example.com/owner/repo",
 		"https://github.com/owner",
 		"https://bitbucket.org/owner/repo",
 	} {
@@ -133,8 +134,8 @@ func TestChangelogUsesTargetVersionPOM(t *testing.T) {
 	// older release may not declare the source control url yet.
 	repository := &fakeChangelogRepository{
 		poms: map[string]string{
-			"1.1.0": pomWithSCM("https://gitlab.com/owner/repo", "", ""),
-			"1.2.0": pomWithSCM("https://gitlab.com/owner/repo", "", ""),
+			"1.1.0": pomWithSCM("https://git.example.com/owner/repo", "", ""),
+			"1.2.0": pomWithSCM("https://git.example.com/owner/repo", "", ""),
 		},
 	}
 	m := newChangelogTestMaven(t, repository)
@@ -146,7 +147,7 @@ func TestChangelogUsesTargetVersionPOM(t *testing.T) {
 func TestChangelogFallsBackToTheSourceVersion(t *testing.T) {
 	// Without "to", the pom file of "from" is the only one that can be read.
 	repository := &fakeChangelogRepository{
-		poms: map[string]string{"1.2.0": pomWithSCM("https://gitlab.com/owner/repo", "", "")},
+		poms: map[string]string{"1.2.0": pomWithSCM("https://git.example.com/owner/repo", "", "")},
 	}
 	m := newChangelogTestMaven(t, repository)
 
@@ -161,8 +162,8 @@ func TestChangelogFallsBackToGitConnections(t *testing.T) {
 		connection          string
 		developerConnection string
 	}{
-		{name: "connection", connection: "scm:git:git://gitlab.com/owner/repo.git"},
-		{name: "developer connection", developerConnection: "scm:git:ssh://git@gitlab.com/owner/repo.git"},
+		{name: "connection", connection: "scm:git:git://git.example.com/owner/repo.git"},
+		{name: "developer connection", developerConnection: "scm:git:ssh://git@git.example.com/owner/repo.git"},
 	}
 
 	for _, tt := range tests {
@@ -182,25 +183,35 @@ func TestChangelogFallsBackToGitConnections(t *testing.T) {
 	}
 }
 
-// stubGitHubReleases replaces the GitHub release lookup for one test.
-func stubGitHubReleases(t *testing.T, releases result.Changelogs, err error) *[]string {
+// stubForge replaces the forge release lookup for one test. Each call is
+// recorded as "host/path from..to", parsed the way the forge package does, so
+// a location it can't parse fails the test.
+func stubForge(t *testing.T, releases result.Changelogs) *[]string {
 	t.Helper()
 
 	var calls []string
-	previous := searchGitHubReleases
-	searchGitHubReleases = func(owner, repository, from, to string) (result.Changelogs, error) {
-		calls = append(calls, fmt.Sprintf("%s/%s %s..%s", owner, repository, from, to))
-		return releases, err
+	previous := searchForge
+	searchForge = func(location, from, to string) *result.Changelogs {
+		repository, ok := forge.ParseRepository(location)
+		require.True(t, ok, "forge can't parse %q", location)
+
+		calls = append(calls, fmt.Sprintf("%s/%s %s..%s",
+			repository.Host, strings.Join(repository.Segments, "/"), from, to))
+
+		if len(releases) == 0 {
+			return nil
+		}
+		return &releases
 	}
-	t.Cleanup(func() { searchGitHubReleases = previous })
+	t.Cleanup(func() { searchForge = previous })
 
 	return &calls
 }
 
 func TestChangelogReturnsGitHubReleases(t *testing.T) {
-	calls := stubGitHubReleases(t, result.Changelogs{
+	calls := stubForge(t, result.Changelogs{
 		{Title: "v1.2.0", Body: "Second"},
-	}, nil)
+	})
 
 	repository := &fakeChangelogRepository{
 		poms: map[string]string{
@@ -212,13 +223,13 @@ func TestChangelogReturnsGitHubReleases(t *testing.T) {
 	changelogs := m.Changelog("1.1.0", "1.2.0")
 	require.NotNil(t, changelogs)
 	assert.Equal(t, "v1.2.0", (*changelogs)[0].Title)
-	assert.Equal(t, []string{"owner/repo 1.1.0..1.2.0"}, *calls)
+	assert.Equal(t, []string{"github.com/owner/repo 1.1.0..1.2.0"}, *calls)
 }
 
 func TestChangelogGitConnectionIsUsed(t *testing.T) {
 	// Maven projects regularly only declare a git connection, without a web
 	// url, and connect over ssh.
-	calls := stubGitHubReleases(t, result.Changelogs{{Title: "1.2.0"}}, nil)
+	calls := stubForge(t, result.Changelogs{{Title: "1.2.0"}})
 
 	repository := &fakeChangelogRepository{
 		poms: map[string]string{
@@ -229,13 +240,13 @@ func TestChangelogGitConnectionIsUsed(t *testing.T) {
 
 	changelogs := m.Changelog("1.1.0", "1.2.0")
 	require.NotNil(t, changelogs)
-	assert.Equal(t, []string{"owner/repo 1.1.0..1.2.0"}, *calls)
+	assert.Equal(t, []string{"github.com/owner/repo 1.1.0..1.2.0"}, *calls)
 }
 
 func TestChangelogNoReleaseFromGitHub(t *testing.T) {
 	// A repository whose release tags don't match the artifact versions
 	// returns nothing rather than an empty changelog.
-	stubGitHubReleases(t, nil, nil)
+	stubForge(t, nil)
 
 	repository := &fakeChangelogRepository{
 		poms: map[string]string{
@@ -247,100 +258,75 @@ func TestChangelogNoReleaseFromGitHub(t *testing.T) {
 	assert.Nil(t, m.Changelog("1.1.0", "1.2.0"))
 }
 
-func TestChangelogGitHubLookupError(t *testing.T) {
-	// A failing lookup, such as a rate limit, is logged and returns nothing.
-	calls := stubGitHubReleases(t, nil, errors.New("rate limit"))
+// TestChangelogGitLab checks a GitLab project, whose group may be nested, is
+// passed to the forge lookup.
+func TestChangelogGitLab(t *testing.T) {
+	calls := stubForge(t, result.Changelogs{{Title: "v1.2.0"}})
 
 	repository := &fakeChangelogRepository{
 		poms: map[string]string{
-			"1.2.0": pomWithSCM("https://github.com/owner/repo", "", ""),
+			"1.2.0": pomWithSCM("", "scm:git:git@gitlab.com:group/subgroup/project.git", ""),
+		},
+	}
+	m := newChangelogTestMaven(t, repository)
+
+	require.NotNil(t, m.Changelog("1.1.0", "1.2.0"))
+	assert.Equal(t, []string{"gitlab.com/group/subgroup/project 1.1.0..1.2.0"}, *calls)
+}
+
+// TestChangelogOtherVCSIsNotSearched checks a project kept in another version
+// control system isn't looked up on a forge.
+func TestChangelogOtherVCSIsNotSearched(t *testing.T) {
+	calls := stubForge(t, result.Changelogs{{Title: "v1.2.0"}})
+
+	repository := &fakeChangelogRepository{
+		poms: map[string]string{
+			"1.2.0": pomWithSCM("", "scm:svn:https://github.com/owner/repo/trunk", ""),
 		},
 	}
 	m := newChangelogTestMaven(t, repository)
 
 	assert.Nil(t, m.Changelog("1.1.0", "1.2.0"))
-	assert.Equal(t, []string{"owner/repo 1.1.0..1.2.0"}, *calls)
+	assert.Empty(t, *calls)
 }
 
-func TestNormalizeVCSURL(t *testing.T) {
+// TestRepositoryLocation checks the source control url forms found in pom
+// files reach the forge package as a repository it parses.
+func TestRepositoryLocation(t *testing.T) {
 	tests := []struct {
 		name     string
-		rawURL   string
+		scmURL   string
 		expected string
-		wantErr  bool
+		notGit   bool
 	}{
-		{
-			name:     "https url",
-			rawURL:   "https://github.com/FasterXML/jackson-databind",
-			expected: "https://github.com/FasterXML/jackson-databind",
-		},
-		{
-			name:     "https url with .git suffix",
-			rawURL:   "https://github.com/FasterXML/jackson-databind.git",
-			expected: "https://github.com/FasterXML/jackson-databind",
-		},
-		{
-			name:     "http url is upgraded",
-			rawURL:   "http://github.com/owner/repo",
-			expected: "https://github.com/owner/repo",
-		},
-		{
-			name:     "scm prefixed git protocol",
-			rawURL:   "scm:git:git://github.com/spring-projects/spring-framework",
-			expected: "https://github.com/spring-projects/spring-framework",
-		},
-		{
-			name:     "scm prefixed ssh url",
-			rawURL:   "scm:git:ssh://git@github.com/owner/repo.git",
-			expected: "https://github.com/owner/repo",
-		},
-		{
-			name:     "scp-like syntax",
-			rawURL:   "scm:git:git@github.com:FasterXML/jackson-databind.git",
-			expected: "https://github.com/FasterXML/jackson-databind",
-		},
-		{
-			name:     "git+https prefix",
-			rawURL:   "git+https://github.com/owner/repo.git",
-			expected: "https://github.com/owner/repo",
-		},
-		{
-			name:     "credentials are dropped",
-			rawURL:   "https://user:password@github.com/owner/repo",
-			expected: "https://github.com/owner/repo",
-		},
-		{
-			name:     "query and fragment are dropped",
-			rawURL:   "https://github.com/owner/repo?tab=readme#top",
-			expected: "https://github.com/owner/repo",
-		},
-		{
-			name:     "trailing slash is kept out of the repository name",
-			rawURL:   "https://github.com/owner/repo/",
-			expected: "https://github.com/owner/repo",
-		},
-		{
-			name:    "unsupported scheme",
-			rawURL:  "svn://example.com/owner/repo",
-			wantErr: true,
-		},
-		{
-			name:    "no host",
-			rawURL:  "owner/repo",
-			wantErr: true,
-		},
+		{name: "https url", scmURL: "https://github.com/FasterXML/jackson-databind", expected: "github.com/FasterXML/jackson-databind"},
+		{name: "https url with .git suffix", scmURL: "https://github.com/owner/repo.git", expected: "github.com/owner/repo"},
+		{name: "http url", scmURL: "http://github.com/owner/repo", expected: "github.com/owner/repo"},
+		{name: "web page in the repository", scmURL: "https://github.com/owner/repo/tree/main", expected: "github.com/owner/repo/tree/main"},
+		{name: "scm prefixed git protocol", scmURL: "scm:git:git://github.com/spring-projects/spring-framework", expected: "github.com/spring-projects/spring-framework"},
+		{name: "scm prefixed ssh url", scmURL: "scm:git:ssh://git@github.com/owner/repo.git", expected: "github.com/owner/repo"},
+		{name: "scm prefixed scp-like syntax", scmURL: "scm:git:git@github.com:FasterXML/jackson-databind.git", expected: "github.com/FasterXML/jackson-databind"},
+		{name: "scp-like syntax", scmURL: "git@codeberg.org:owner/repo.git", expected: "codeberg.org/owner/repo"},
+		{name: "git+https prefix", scmURL: "git+https://github.com/owner/repo.git", expected: "github.com/owner/repo"},
+		{name: "credentials", scmURL: "https://user:password@github.com/owner/repo", expected: "github.com/owner/repo"},
+		{name: "query and fragment", scmURL: "https://github.com/owner/repo?tab=readme#top", expected: "github.com/owner/repo"},
+		{name: "surrounding spaces", scmURL: "  scm:git:https://github.com/owner/repo.git\n", expected: "github.com/owner/repo"},
+		{name: "subversion", scmURL: "scm:svn:https://svn.apache.org/repos/asf/commons/proper/lang", notGit: true},
+		{name: "mercurial", scmURL: "scm:hg:https://hg.example.com/repo", notGit: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := normalizeVCSURL(tt.rawURL)
-			if tt.wantErr {
-				assert.Error(t, err)
+			location, ok := repositoryLocation(tt.scmURL)
+			if tt.notGit {
+				assert.False(t, ok)
 				return
 			}
+			require.True(t, ok)
 
-			require.NoError(t, err)
-			assert.Equal(t, tt.expected, got)
+			repository, ok := forge.ParseRepository(location)
+			require.True(t, ok)
+			assert.Equal(t, tt.expected, repository.Host+"/"+strings.Join(repository.Segments, "/"))
 		})
 	}
 }
@@ -414,7 +400,7 @@ func TestChangelogSecondRepository(t *testing.T) {
 	t.Cleanup(firstServer.Close)
 
 	second := &fakeChangelogRepository{
-		poms: map[string]string{"1.2.0": pomWithSCM("https://gitlab.com/owner/repo", "", "")},
+		poms: map[string]string{"1.2.0": pomWithSCM("https://git.example.com/owner/repo", "", "")},
 	}
 	secondServer := httptest.NewServer(second)
 	t.Cleanup(secondServer.Close)
@@ -483,7 +469,7 @@ func TestChangelogStalledBodyFallsBackToSecondRepository(t *testing.T) {
 	secondServer := httptest.NewServer(second)
 	t.Cleanup(secondServer.Close)
 
-	calls := stubGitHubReleases(t, result.Changelogs{{Title: "v1.2.0", Body: "Fallback notes"}}, nil)
+	calls := stubForge(t, result.Changelogs{{Title: "v1.2.0", Body: "Fallback notes"}})
 
 	m, err := New(Spec{
 		Repositories: []string{stalled.URL, secondServer.URL},
@@ -495,7 +481,7 @@ func TestChangelogStalledBodyFallsBackToSecondRepository(t *testing.T) {
 	changelogs := m.Changelog("1.1.0", "1.2.0")
 	require.NotNil(t, changelogs)
 	assert.Equal(t, result.Changelogs{{Title: "v1.2.0", Body: "Fallback notes"}}, *changelogs)
-	assert.Equal(t, []string{"owner/repo 1.1.0..1.2.0"}, *calls)
+	assert.Equal(t, []string{"github.com/owner/repo 1.1.0..1.2.0"}, *calls)
 	assert.Equal(t, []string{"/org/example/lib/1.2.0/lib-1.2.0.pom"}, second.requested)
 }
 
@@ -523,7 +509,7 @@ func pomWithParent(groupID, artifactID, version, scmURL string) string {
 // url inherits the one of its parent, as multi module projects such as guava
 // and netty do.
 func TestChangelogInheritsParentSCM(t *testing.T) {
-	calls := stubGitHubReleases(t, result.Changelogs{{Title: "v1.2.0"}}, nil)
+	calls := stubForge(t, result.Changelogs{{Title: "v1.2.0"}})
 
 	repository := &fakeChangelogRepository{
 		poms: map[string]string{
@@ -537,7 +523,7 @@ func TestChangelogInheritsParentSCM(t *testing.T) {
 
 	changelogs := m.Changelog("1.1.0", "1.2.0")
 	require.NotNil(t, changelogs)
-	assert.Equal(t, []string{"owner/repo 1.1.0..1.2.0"}, *calls)
+	assert.Equal(t, []string{"github.com/owner/repo 1.1.0..1.2.0"}, *calls)
 	assert.Equal(t, []string{
 		"/org/example/lib/1.2.0/lib-1.2.0.pom",
 		"/org/example/lib-parent/1.2.0/lib-parent-1.2.0.pom",
@@ -548,7 +534,7 @@ func TestChangelogInheritsParentSCM(t *testing.T) {
 // chain until a pom file declares a url, as slf4j-api does through
 // slf4j-parent and slf4j-bom.
 func TestChangelogInheritsGrandparentSCM(t *testing.T) {
-	calls := stubGitHubReleases(t, result.Changelogs{{Title: "v1.2.0"}}, nil)
+	calls := stubForge(t, result.Changelogs{{Title: "v1.2.0"}})
 
 	repository := &fakeChangelogRepository{
 		poms: map[string]string{
@@ -562,7 +548,7 @@ func TestChangelogInheritsGrandparentSCM(t *testing.T) {
 	m := newChangelogTestMaven(t, repository)
 
 	require.NotNil(t, m.Changelog("1.1.0", "1.2.0"))
-	assert.Equal(t, []string{"owner/repo 1.1.0..1.2.0"}, *calls)
+	assert.Equal(t, []string{"github.com/owner/repo 1.1.0..1.2.0"}, *calls)
 }
 
 // TestChangelogIgnoresParentFromAnotherGroup checks a shared parent from
@@ -597,7 +583,7 @@ func TestChangelogIgnoresParentFromAnotherGroup(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			calls := stubGitHubReleases(t, result.Changelogs{{Title: "v1.2.0"}}, nil)
+			calls := stubForge(t, result.Changelogs{{Title: "v1.2.0"}})
 
 			repository := &fakeChangelogRepository{poms: tt.poms, files: tt.files}
 			m := newChangelogTestMaven(t, repository)
@@ -614,7 +600,7 @@ func TestChangelogIgnoresParentFromAnotherGroup(t *testing.T) {
 // TestChangelogOwnSCMWinsOverParent checks the parent pom file isn't read when
 // the artifact declares its own source control url.
 func TestChangelogOwnSCMWinsOverParent(t *testing.T) {
-	calls := stubGitHubReleases(t, result.Changelogs{{Title: "v1.2.0"}}, nil)
+	calls := stubForge(t, result.Changelogs{{Title: "v1.2.0"}})
 
 	repository := &fakeChangelogRepository{
 		poms: map[string]string{
@@ -624,7 +610,7 @@ func TestChangelogOwnSCMWinsOverParent(t *testing.T) {
 	m := newChangelogTestMaven(t, repository)
 
 	require.NotNil(t, m.Changelog("1.1.0", "1.2.0"))
-	assert.Equal(t, []string{"owner/repo 1.1.0..1.2.0"}, *calls)
+	assert.Equal(t, []string{"github.com/owner/repo 1.1.0..1.2.0"}, *calls)
 	assert.Equal(t, []string{"/org/example/lib/1.2.0/lib-1.2.0.pom"}, repository.requested)
 }
 

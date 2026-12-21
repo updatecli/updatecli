@@ -15,15 +15,12 @@ import (
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
-	giteaChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitea"
-	githubChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/github/v3"
+	"github.com/updatecli/updatecli/pkg/plugins/changelog/forge"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 	"golang.org/x/text/encoding/ianaindex"
 )
 
 const (
-	// httpsScheme is the scheme of the forge urls the changelog lookups use.
-	httpsScheme = "https"
 	// maxParentDepth bounds how many parent pom files are read to find an
 	// inherited source control url, so a parent chain that loops ends.
 	maxParentDepth = 3
@@ -35,17 +32,10 @@ var (
 	// seconds.
 	pomFetchTimeout = 30 * time.Second
 
-	// searchGitHubReleases retrieves the release notes between two versions of
-	// a GitHub repository. It is a variable so the tests can stub the GitHub
-	// API.
-	searchGitHubReleases = func(owner, repository, from, to string) (result.Changelogs, error) {
-		changelog := githubChangelog.Changelog{
-			Owner:      owner,
-			Repository: repository,
-		}
-
-		return changelog.Search(from, to)
-	}
+	// searchForge retrieves the release notes between two versions of a
+	// repository on a known forge. It is a variable so the tests can stub the
+	// forge APIs.
+	searchForge = forge.Search
 )
 
 // project describes the part of a pom file the changelog needs.
@@ -114,7 +104,34 @@ func (m *Maven) Changelog(from, to string) *result.Changelogs {
 		return nil
 	}
 
-	return changelogFromVCSURL(scmURL, from, to)
+	location, ok := repositoryLocation(scmURL)
+	if !ok {
+		log.Debugf("source control url %q isn't a git repository", redact.URL(scmURL))
+		return nil
+	}
+
+	// The forge package ignores hosts it doesn't know, so an unsupported forge
+	// isn't queried.
+	return searchForge(location, from, to)
+}
+
+// repositoryLocation returns the git repository location of a pom file source
+// control url, without the "scm:git:" prefix Maven gives to connections. It
+// returns false for another version control system, such as "scm:svn:".
+func repositoryLocation(scmURL string) (string, bool) {
+	scmURL = strings.TrimSpace(scmURL)
+
+	provider, found := strings.CutPrefix(scmURL, "scm:")
+	if !found {
+		return scmURL, true
+	}
+
+	location, isGit := strings.CutPrefix(provider, "git:")
+	if !isGit {
+		return "", false
+	}
+
+	return location, true
 }
 
 // sourceControlURL returns the forge url declared by the pom file of a version.
@@ -305,97 +322,4 @@ func decodePOM(body string, pomProject *project) error {
 	}
 
 	return decoder.Decode(pomProject)
-}
-
-// changelogFromVCSURL returns the release notes between two versions for a
-// repository url on GitHub or a known Gitea compatible forge, such as
-// Codeberg. It returns nil for any other host.
-func changelogFromVCSURL(rawURL, from, to string) *result.Changelogs {
-	normalized, err := normalizeVCSURL(rawURL)
-	if err != nil {
-		log.Debugf("normalizing source control url %q: %s", rawURL, err)
-		return nil
-	}
-
-	u, err := url.Parse(normalized)
-	if err != nil {
-		log.Debugf("parsing source control url %q: %s", normalized, err)
-		return nil
-	}
-
-	if strings.EqualFold(u.Hostname(), "github.com") {
-		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-		if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
-			log.Debugf("source control url %q doesn't name a GitHub repository", rawURL)
-			return nil
-		}
-
-		releases, err := searchGitHubReleases(parts[0], parts[1], from, to)
-		if err != nil {
-			log.Debugf("searching GitHub releases: %s", err)
-		}
-
-		if len(releases) == 0 {
-			return nil
-		}
-
-		return &releases
-	}
-
-	// SearchRepository ignores hosts it doesn't know, so an unsupported forge
-	// isn't queried.
-	return giteaChangelog.SearchRepository(normalized, from, to)
-}
-
-// normalizeVCSURL turns the source control url variants found in pom files
-// into an https url. It accepts the "scm:git:" prefix Maven defines, the
-// "git+https://" and "ssh://git@host/" forms, and the scp-like
-// "git@host:owner/repository.git" form.
-func normalizeVCSURL(rawURL string) (string, error) {
-	rawURL = strings.TrimSpace(rawURL)
-
-	switch {
-	case strings.HasPrefix(rawURL, "scm:git:"):
-		rawURL = strings.TrimPrefix(rawURL, "scm:git:")
-	case strings.HasPrefix(rawURL, "scm:"):
-		rawURL = strings.TrimPrefix(rawURL, "scm:")
-	}
-
-	rawURL = strings.TrimPrefix(rawURL, "git+")
-
-	// scp-like syntax, as used by Maven for "git@github.com:owner/repo.git"
-	if !strings.Contains(rawURL, "://") {
-		if host, path, found := strings.Cut(rawURL, ":"); found {
-			if at := strings.LastIndex(host, "@"); at >= 0 {
-				host = host[at+1:]
-			}
-			if host != "" && path != "" && !strings.Contains(host, "/") {
-				rawURL = httpsScheme + "://" + host + "/" + strings.TrimPrefix(path, "/")
-			}
-		}
-	}
-
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return "", err
-	}
-
-	switch u.Scheme {
-	case "http", "git", "ssh":
-		u.Scheme = httpsScheme
-	case httpsScheme:
-	default:
-		return "", fmt.Errorf("unsupported scheme %q", u.Scheme)
-	}
-
-	u.User = nil
-	u.RawQuery = ""
-	u.Fragment = ""
-	u.Path = strings.TrimSuffix(strings.TrimSuffix(u.Path, "/"), ".git")
-
-	if u.Hostname() == "" {
-		return "", fmt.Errorf("no host in %q", rawURL)
-	}
-
-	return u.String(), nil
 }
