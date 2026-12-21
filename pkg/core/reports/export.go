@@ -3,7 +3,6 @@ package reports
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -47,7 +46,7 @@ func (r *Report) ExportToYAML(reportDir string) (string, error) {
 		return "", fmt.Errorf("marshal report to YAML: %w", err)
 	}
 
-	if err := os.WriteFile(reportFilename, byteReport, fs.ModePerm); err != nil {
+	if err := os.WriteFile(reportFilename, byteReport, 0o600); err != nil {
 		return "", err
 	}
 
