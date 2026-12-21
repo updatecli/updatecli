@@ -1,11 +1,84 @@
 package npm
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/vulnerability"
 )
+
+func stubPackageManagers(t *testing.T, script string, commands ...string) string {
+	t.Helper()
+	if _, err := exec.LookPath("/bin/sh"); err != nil {
+		t.Skip("sh not available")
+	}
+
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	for _, cmd := range commands {
+		require.NoError(t, os.WriteFile(filepath.Join(bin, cmd), []byte("#!/bin/sh\n"+script), 0o700)) //nolint:gosec // test helper script
+	}
+	return bin
+}
+
+func TestDiscoverManifestsChecksPackageManagersOncePerScan(t *testing.T) {
+	bin := stubPackageManagers(t, `echo "$@" >> "$0.log"
+echo "$NPM_VERSION"
+`, "npm", "yarn")
+
+	n := Npm{rootDir: t.TempDir()}
+	projects := []string{"app", "lib"}
+	for _, project := range projects {
+		require.NoError(t, os.CopyFS(filepath.Join(n.rootDir, project), os.DirFS("testdata/nolockfile")))
+	}
+	manifests, err := n.DiscoverManifests()
+	require.NoError(t, err)
+	require.Len(t, manifests, len(projects))
+	assert.NoFileExists(t, filepath.Join(bin, "npm.log"))
+
+	for _, project := range projects {
+		require.NoError(t, os.WriteFile(filepath.Join(n.rootDir, project, "yarn.lock"), nil, 0o600))
+	}
+	for _, tt := range []struct{ version, command string }{
+		{"7.0.0", "yarn add --mode update-lockfile --exact"},
+		{"8.0.0", "npm install --package-lock-only --save-exact --dry-run=$DRY_RUN"},
+	} {
+		t.Setenv("NPM_VERSION", tt.version)
+		manifests, err := n.DiscoverManifests()
+		require.NoError(t, err)
+		require.Len(t, manifests, len(projects))
+		for _, manifest := range manifests {
+			assert.Contains(t, string(manifest), "  yarn.lock:")
+			assert.Contains(t, string(manifest), tt.command)
+		}
+	}
+
+	for _, cmd := range []string{"npm", "yarn"} {
+		probes, err := os.ReadFile(filepath.Join(bin, cmd+".log"))
+		require.NoError(t, err)
+		assert.Equal(t, "--version\n--version\n", string(probes), cmd)
+	}
+}
+
+// A failed npm check at the workspace root must not skip security updates for its members.
+func TestDiscoverManifestsRetriesNpm(t *testing.T) {
+	stubPackageManagers(t, `if [ ! -f "$0.checked" ]; then
+    : > "$0.checked"
+    exit 1
+fi
+echo 8.0.0
+`, "npm")
+
+	manifests := discoverManifests(t, Spec{Vulnerability: &vulnerability.Spec{}}, "testdata/npmworkspace")
+	require.Len(t, manifests, 1)
+	assert.Contains(t, manifests[0], "kind: 'vulnerability/osv'")
+	assert.Contains(t, manifests[0], "version: '1.2.6'")
+}
 
 // TestRoutineVersionFilterLockOutOfSync checks that a locked version the package.json constraint
 // doesn't accept, such as after editing package.json without updating the lock file, doesn't

@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	gitlabChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitlab"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	gitlab "gitlab.com/gitlab-org/api/client-go"
 )
@@ -145,7 +146,7 @@ func TestReleaseDate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := releaseDate(&tt.release)
+			got, ok := gitlabChangelog.ReleaseDate(&tt.release)
 			assert.Equal(t, tt.wantOk, ok)
 			if tt.wantOk {
 				assert.Equal(t, tt.want, got)
