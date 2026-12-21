@@ -15,15 +15,16 @@ func TestParseRepository(t *testing.T) {
 		wantParsed   bool
 	}{
 		{raw: "https://codeberg.org/forgejo/forgejo", wantHost: "codeberg.org", wantSegments: []string{"forgejo", "forgejo"}, wantParsed: true},
-		{raw: "https://codeberg.org/forgejo/forgejo.git", wantHost: "codeberg.org", wantSegments: []string{"forgejo", "forgejo"}, wantParsed: true},
+		{raw: "https://codeberg.org/forgejo/forgejo.git", wantHost: "codeberg.org", wantSegments: []string{"forgejo", "forgejo.git"}, wantParsed: true},
 		{raw: "https://Gitea.com/gitea/tea/", wantHost: "gitea.com", wantSegments: []string{"gitea", "tea"}, wantParsed: true},
-		{raw: "git+https://github.com/owner/repo.git", wantHost: "github.com", wantSegments: []string{"owner", "repo"}, wantParsed: true},
-		{raw: "git+ssh://git@github.com/owner/repo.git", wantHost: "github.com", wantSegments: []string{"owner", "repo"}, wantParsed: true},
-		{raw: "git@gitlab.com:group/sub/project.git", wantHost: "gitlab.com", wantSegments: []string{"group", "sub", "project"}, wantParsed: true},
+		{raw: "git+https://github.com/owner/repo.git", wantHost: "github.com", wantSegments: []string{"owner", "repo.git"}, wantParsed: true},
+		{raw: "git+ssh://git@github.com/owner/repo.git", wantHost: "github.com", wantSegments: []string{"owner", "repo.git"}, wantParsed: true},
+		{raw: "git@gitlab.com:group/sub/project.git", wantHost: "gitlab.com", wantSegments: []string{"group", "sub", "project.git"}, wantParsed: true},
 		{raw: "github.com/owner/repo/v2", wantHost: "github.com", wantSegments: []string{"owner", "repo", "v2"}, wantParsed: true},
 		{raw: "https://github.com/owner/repo/tree/main?tab=readme#top", wantHost: "github.com", wantSegments: []string{"owner", "repo", "tree", "main"}, wantParsed: true},
 		{raw: "gitlab.com/group/project?ref=main", wantHost: "gitlab.com", wantSegments: []string{"group", "project"}, wantParsed: true},
-		{raw: "https://codeberg.org/owner/.git", wantHost: "codeberg.org", wantSegments: []string{"owner"}, wantParsed: true},
+		{raw: "https://codeberg.org/owner/.git", wantHost: "codeberg.org", wantSegments: []string{"owner", ".git"}, wantParsed: true},
+		{raw: "https://github.com/owner/repo.git/tree/main", wantHost: "github.com", wantSegments: []string{"owner", "repo.git", "tree", "main"}, wantParsed: true},
 		{raw: "git@codeberg.org"},
 		{raw: ""},
 	}
@@ -71,9 +72,21 @@ func TestSearch(t *testing.T) {
 		{raw: "https://gitlab.com/gitlab-org/api/client-go", wantCall: "GitLab https://gitlab.com gitlab-org/api/client-go"},
 		{raw: "https://gitlab.com/gitlab-org/gitlab/-/releases", wantCall: "GitLab https://gitlab.com gitlab-org/gitlab"},
 		{raw: "git+ssh://git@gitlab.com/group/project.git", wantCall: "GitLab https://gitlab.com group/project"},
+		{raw: "https://github.com/owner/repo.git/tree/main", wantCall: "GitHub https://github.com owner/repo"},
+		{raw: "git+https://github.com/owner/repo.git/tree/main", wantCall: "GitHub https://github.com owner/repo"},
+		{raw: "https://codeberg.org/owner/repo.git/src/branch/main", wantCall: "Gitea https://codeberg.org owner/repo"},
+		// Gitea owner names may end in ".git": only the repository loses it.
+		{raw: "https://gitea.com/sanketg.git/repo.git", wantCall: "Gitea https://gitea.com sanketg.git/repo"},
+		{raw: "https://gitea.com/sanketg.git/repo/src/branch/main", wantCall: "Gitea https://gitea.com sanketg.git/repo"},
+		{raw: "https://gitlab.com/group/sub/project.git/-/tree/main", wantCall: "GitLab https://gitlab.com group/sub/project"},
+		{raw: "https://gitlab.com/group/sub/.git", wantCall: "GitLab https://gitlab.com group/sub"},
 		// Not a repository, or not a known forge.
 		{raw: "https://github.com/onlyowner"},
 		{raw: "https://gitlab.com/group/-/issues"},
+		{raw: "https://github.com/owner/.git"},
+		// GitLab group paths can't end in ".git", so these name no project.
+		{raw: "https://gitlab.com/group.git/sub/repo"},
+		{raw: "https://gitlab.com/group/sub.git/repo/-/releases"},
 		{raw: "https://gitea.example.com/owner/repo"},
 		{raw: "https://bitbucket.org/owner/repo"},
 		{raw: ""},

@@ -10,8 +10,9 @@ import (
 type Repository struct {
 	// Host is the forge host name, lowercased, such as "github.com".
 	Host string
-	// Segments holds the path after the host, without a ".git" suffix or empty
-	// segments. It may go past the repository, such as "owner/repo/tree/main" or a
+	// Segments holds the path after the host, without empty segments. They are
+	// kept as written, ".git" suffixes included: where the repository ends, and
+	// so which segment may carry the suffix, depends on the forge. It may go past the repository, such as "owner/repo/tree/main" or a
 	// Go module path such as "owner/repo/v2".
 	Segments []string
 }
@@ -61,13 +62,6 @@ func ParseRepository(raw string) (Repository, bool) {
 	for segment := range strings.SplitSeq(path, "/") {
 		if segment != "" {
 			segments = append(segments, segment)
-		}
-	}
-	if len(segments) > 0 {
-		last := len(segments) - 1
-		segments[last] = strings.TrimSuffix(segments[last], ".git")
-		if segments[last] == "" {
-			segments = segments[:last]
 		}
 	}
 
