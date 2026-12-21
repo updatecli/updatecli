@@ -6,8 +6,9 @@ import (
 	giteaChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitea"
 )
 
-// Changelog returns release notes between two versions, including both endpoints.
-// For version kinds without range support, it returns only the new release.
+// Changelog returns the release notes after the current version up to and
+// including the new one, newest first. When both versions match, or the new
+// version is older than the current one, it returns only the current release.
 func (g *Gitea) Changelog(from, to string) *result.Changelogs {
 	changelog := giteaChangelog.Changelog{
 		URL:           g.spec.URL,
