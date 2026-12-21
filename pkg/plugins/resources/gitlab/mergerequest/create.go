@@ -50,7 +50,7 @@ func (g *Gitlab) CreateAction(ctx context.Context, report *reports.Action, reset
 		log.Debugln("GitLab mergerequest already exist, updating it")
 
 		mergedDescription := reports.MergeFromString(existingMR.Description, report.ToActionsString())
-		body, err = utils.GeneratePullRequestBody("", mergedDescription)
+		body, err = utils.GeneratePullRequestBody("", mergedDescription, utils.IsReportTruncated(existingMR.Description))
 		if err != nil {
 			log.Warningf("something went wrong while generating GitLab body: %s", err)
 			return fmt.Errorf("generate GitLab body: %s", err.Error())
@@ -111,7 +111,7 @@ func (g *Gitlab) CreateAction(ctx context.Context, report *reports.Action, reset
 		return nil
 	}
 
-	body, err = utils.GeneratePullRequestBody("", report.ToActionsString())
+	body, err = utils.GeneratePullRequestBody("", report.ToActionsString(), false)
 	if err != nil {
 		log.Warningf("something went wrong while generating GitLab body: %s", err)
 		return fmt.Errorf("generate GitLab body: %s", err.Error())
