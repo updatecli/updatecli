@@ -134,7 +134,7 @@ func (g *Gitea) pullRequestBody(existingDescription string, report *reports.Acti
 
 	if resetBody {
 		log.Debugf("Resetting pull request description with new report")
-		return utils.GeneratePullRequestBody("", actions)
+		return utils.GeneratePullRequestBody("", actions, false)
 	}
 
 	if existingDescription != "" {
@@ -142,5 +142,5 @@ func (g *Gitea) pullRequestBody(existingDescription string, report *reports.Acti
 		actions = reports.MergeFromString(existingDescription, actions)
 	}
 
-	return utils.GeneratePullRequestBody("", actions)
+	return utils.GeneratePullRequestBody("", actions, utils.IsReportTruncated(existingDescription))
 }
