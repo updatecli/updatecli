@@ -185,7 +185,8 @@ func TestChangelogFallsBackToGitConnections(t *testing.T) {
 
 // stubForge replaces the forge release lookup for one test. Each call is
 // recorded as "host/path from..to", parsed the way the forge package does, so
-// a location it can't parse fails the test.
+// a location it can't parse fails the test. The path keeps any ".git" suffix:
+// each forge decides which segment may carry it.
 func stubForge(t *testing.T, releases result.Changelogs) *[]string {
 	t.Helper()
 
@@ -240,7 +241,7 @@ func TestChangelogGitConnectionIsUsed(t *testing.T) {
 
 	changelogs := m.Changelog("1.1.0", "1.2.0")
 	require.NotNil(t, changelogs)
-	assert.Equal(t, []string{"github.com/owner/repo 1.1.0..1.2.0"}, *calls)
+	assert.Equal(t, []string{"github.com/owner/repo.git 1.1.0..1.2.0"}, *calls)
 }
 
 func TestChangelogNoReleaseFromGitHub(t *testing.T) {
@@ -271,7 +272,7 @@ func TestChangelogGitLab(t *testing.T) {
 	m := newChangelogTestMaven(t, repository)
 
 	require.NotNil(t, m.Changelog("1.1.0", "1.2.0"))
-	assert.Equal(t, []string{"gitlab.com/group/subgroup/project 1.1.0..1.2.0"}, *calls)
+	assert.Equal(t, []string{"gitlab.com/group/subgroup/project.git 1.1.0..1.2.0"}, *calls)
 }
 
 // TestChangelogOtherVCSIsNotSearched checks a project kept in another version
@@ -300,17 +301,17 @@ func TestRepositoryLocation(t *testing.T) {
 		notGit   bool
 	}{
 		{name: "https url", scmURL: "https://github.com/FasterXML/jackson-databind", expected: "github.com/FasterXML/jackson-databind"},
-		{name: "https url with .git suffix", scmURL: "https://github.com/owner/repo.git", expected: "github.com/owner/repo"},
+		{name: "https url with .git suffix", scmURL: "https://github.com/owner/repo.git", expected: "github.com/owner/repo.git"},
 		{name: "http url", scmURL: "http://github.com/owner/repo", expected: "github.com/owner/repo"},
 		{name: "web page in the repository", scmURL: "https://github.com/owner/repo/tree/main", expected: "github.com/owner/repo/tree/main"},
 		{name: "scm prefixed git protocol", scmURL: "scm:git:git://github.com/spring-projects/spring-framework", expected: "github.com/spring-projects/spring-framework"},
-		{name: "scm prefixed ssh url", scmURL: "scm:git:ssh://git@github.com/owner/repo.git", expected: "github.com/owner/repo"},
-		{name: "scm prefixed scp-like syntax", scmURL: "scm:git:git@github.com:FasterXML/jackson-databind.git", expected: "github.com/FasterXML/jackson-databind"},
-		{name: "scp-like syntax", scmURL: "git@codeberg.org:owner/repo.git", expected: "codeberg.org/owner/repo"},
-		{name: "git+https prefix", scmURL: "git+https://github.com/owner/repo.git", expected: "github.com/owner/repo"},
+		{name: "scm prefixed ssh url", scmURL: "scm:git:ssh://git@github.com/owner/repo.git", expected: "github.com/owner/repo.git"},
+		{name: "scm prefixed scp-like syntax", scmURL: "scm:git:git@github.com:FasterXML/jackson-databind.git", expected: "github.com/FasterXML/jackson-databind.git"},
+		{name: "scp-like syntax", scmURL: "git@codeberg.org:owner/repo.git", expected: "codeberg.org/owner/repo.git"},
+		{name: "git+https prefix", scmURL: "git+https://github.com/owner/repo.git", expected: "github.com/owner/repo.git"},
 		{name: "credentials", scmURL: "https://user:password@github.com/owner/repo", expected: "github.com/owner/repo"},
 		{name: "query and fragment", scmURL: "https://github.com/owner/repo?tab=readme#top", expected: "github.com/owner/repo"},
-		{name: "surrounding spaces", scmURL: "  scm:git:https://github.com/owner/repo.git\n", expected: "github.com/owner/repo"},
+		{name: "surrounding spaces", scmURL: "  scm:git:https://github.com/owner/repo.git\n", expected: "github.com/owner/repo.git"},
 		{name: "subversion", scmURL: "scm:svn:https://svn.apache.org/repos/asf/commons/proper/lang", notGit: true},
 		{name: "mercurial", scmURL: "scm:hg:https://hg.example.com/repo", notGit: true},
 	}
