@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSplitVersion(t *testing.T) {
@@ -25,4 +26,10 @@ func TestSplitVersion(t *testing.T) {
 func TestSplitDigest(t *testing.T) {
 	assert.Equal(t, "sha256:abc", SplitDigest("0.5.0@sha256:abc"))
 	assert.Equal(t, "", SplitDigest("0.5.0"))
+}
+
+func TestValidateHidesName(t *testing.T) {
+	err := Spec{Name: "user:secret@ghcr.io/policy"}.Validate("test")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "secret")
 }

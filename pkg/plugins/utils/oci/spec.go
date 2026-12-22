@@ -73,9 +73,10 @@ func (s Spec) Validate(kind string) error {
 		return fmt.Errorf("validation error in the resource of kind %q: `spec.name` is required", kind)
 	}
 
-	// A repository name holds no version nor digest.
+	// A repository name holds no version nor digest. Neither the name nor the parser error,
+	// which quotes it, is shown: a name with credentials would reach the logs.
 	if _, err := name.NewRepository(s.Name); err != nil {
-		return fmt.Errorf("validation error in the resource of kind %q: invalid `spec.name` %q, which must not hold a version or a digest: %w", kind, s.Name, err)
+		return fmt.Errorf("validation error in the resource of kind %q: invalid `spec.name`, which must be a repository such as ghcr.io/owner/name, without version, digest or credentials", kind)
 	}
 
 	return s.InlineKeyChain.Validate()
