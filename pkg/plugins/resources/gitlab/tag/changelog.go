@@ -46,8 +46,10 @@ func (g *Gitlab) Changelog(from, to string) *result.Changelogs {
 
 	// A downgrade only selects the release of "from", so look up the release of
 	// "to" on its own before falling back to the tag. The releases are cached.
-	if err == nil && from != "" {
-		if own, _ := changelog.Search("", to); slices.ContainsFunc(own, hasTo) {
+	var own result.Changelogs
+	if err == nil {
+		own, _ = changelog.Search("", to)
+		if slices.ContainsFunc(own, hasTo) {
 			return &own
 		}
 	}
@@ -56,6 +58,12 @@ func (g *Gitlab) Changelog(from, to string) *result.Changelogs {
 	// "1.0.0". Ask for the release of the exact tag before using the tag itself.
 	if release := g.releaseChangelog(to); release != nil {
 		return release
+	}
+
+	// Without a release for the exact tag, a release of the same version is
+	// still a better description than the tag.
+	if len(own) > 0 {
+		return &own
 	}
 
 	return g.tagChangelog(to)
@@ -68,7 +76,8 @@ func (g *Gitlab) releaseChangelog(tag string) *result.Changelogs {
 	defer cancel()
 
 	r, _, err := g.client.Releases.GetRelease(g.getPID(), tag, gitlab.WithContext(ctx))
-	if err != nil || r == nil || r.TagName != tag {
+	// Upcoming releases are left out of the release search too.
+	if err != nil || r == nil || r.TagName != tag || r.UpcomingRelease {
 		if err != nil {
 			log.Debugf("failed to retrieve GitLab release %q: %s",
 				tag, strings.ReplaceAll(err.Error(), g.spec.URL, redact.URL(g.spec.URL)))

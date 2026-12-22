@@ -143,6 +143,34 @@ func TestChangelog(t *testing.T) {
 			},
 		},
 		{
+			// Only "v1.0.0" has a release, which is still the notes for "1.0.0".
+			name:       "release that only differs by prefix",
+			repository: "alias",
+			status:     http.StatusOK,
+			releases:   `[{"tag_name":"v1.0.0","description":"Prefixed"}]`,
+			tag:        `{"name":"1.0.0","message":"Tagged 1.0.0"}`,
+			from:       "0.9.0",
+			to:         "1.0.0",
+			want: func(string) *result.Changelogs {
+				return &result.Changelogs{{Title: "v1.0.0", Body: "Prefixed"}}
+			},
+		},
+		{
+			// The release list leaves out upcoming releases, and so does the
+			// lookup of the exact tag.
+			name:       "upcoming release of the exact tag",
+			repository: "upcoming",
+			status:     http.StatusOK,
+			releases:   `[]`,
+			release:    `{"tag_name":"v1.1.0","description":"Not out yet","upcoming_release":true}`,
+			tag:        `{"name":"v1.1.0","message":"Tagged 1.1.0"}`,
+			from:       "v1.0.0",
+			to:         "v1.1.0",
+			want: func(base string) *result.Changelogs {
+				return &result.Changelogs{{Title: "v1.1.0", Body: "Tagged 1.1.0", URL: base + "/updatecli/upcoming/-/tags/v1.1.0"}}
+			},
+		},
+		{
 			name:       "releases and tag endpoints fail",
 			repository: "broken",
 			status:     http.StatusNotFound,
