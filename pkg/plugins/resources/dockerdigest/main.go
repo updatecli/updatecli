@@ -4,12 +4,11 @@ import (
 	"strings"
 
 	"github.com/go-viper/mapstructure/v2"
-	"github.com/google/go-containerregistry/pkg/authn"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
-	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/docker"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/oci"
 )
 
 /*
@@ -117,14 +116,6 @@ func New(spec interface{}) (*DockerDigest, error) {
 		return nil, err
 	}
 
-	keychains := []authn.Keychain{}
-
-	if !newSpec.Empty() {
-		keychains = append(keychains, newSpec.InlineKeyChain)
-	}
-
-	keychains = append(keychains, authn.DefaultKeychain)
-
 	os, architecture, variant := getOSArch(newSpec.Architecture)
 	platform := v1.Platform{Architecture: architecture, OS: os}
 
@@ -132,9 +123,7 @@ func New(spec interface{}) (*DockerDigest, error) {
 		platform.Variant = variant
 	}
 
-	newResource.options = append(newResource.options, remote.WithPlatform(platform))
-	newResource.options = append(newResource.options, remote.WithAuthFromKeychain(authn.NewMultiKeychain(keychains...)))
-	newResource.options = append(newResource.options, remote.WithTransport(httpclient.ProxyOnlyTransport()))
+	newResource.options = append(oci.Options(newSpec.InlineKeyChain), remote.WithPlatform(platform))
 	return newResource, nil
 
 }
