@@ -14,6 +14,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/oci"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
@@ -66,7 +67,7 @@ func (di *DockerImage) tagAge(tag string, options []remote.Option) (tagAge, erro
 
 	descriptor, err := remote.Get(ref, options...)
 	if err != nil {
-		if isStatus(err, http.StatusNotFound) {
+		if oci.IsStatus(err, http.StatusNotFound) {
 			return tagAge{reason: fmt.Sprintf("docker image %s not found", ref.Name())}, nil
 		}
 		return tagAge{}, fmt.Errorf("retrieving the Docker image %s: %w", ref.Name(), err)
@@ -103,7 +104,7 @@ func (di *DockerImage) tagAge(tag string, options []remote.Option) (tagAge, erro
 					date, dated, err = imageDate(img)
 				}
 				switch {
-				case err != nil && isStatus(err, http.StatusNotFound):
+				case err != nil && oci.IsStatus(err, http.StatusNotFound):
 					// The index lists an image the registry no longer holds
 					return tagAge{reason: fmt.Sprintf("docker image %s not found, the index lists %s which is missing", image, child.Digest)}, nil
 				case err != nil:
@@ -308,7 +309,7 @@ func (di *DockerImage) tagMatchingAge(ctx context.Context, tags []string) (versi
 			answered = true
 			unreadable = err
 			continue
-		case err != nil && (answered || isStatus(err, http.StatusTooManyRequests)):
+		case err != nil && (answered || oci.IsStatus(err, http.StatusTooManyRequests)):
 			return version.Version{}, fmt.Errorf("%w: the tag %q of the Docker image %s couldn't be dated: %s", errTagNotDated, tag, di.spec.Image, err)
 		case err != nil:
 			return version.Version{}, fmt.Errorf("dating the tag %q: %w", tag, err)
