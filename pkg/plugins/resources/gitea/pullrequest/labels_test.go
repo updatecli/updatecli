@@ -68,7 +68,7 @@ func TestPullRequestLabels(t *testing.T) {
 		Repository:   "project",
 		SourceBranch: "updatecli",
 		TargetBranch: "main",
-		spec:         Spec{Labels: []string{"dependencies", "go", "go", "unknown"}},
+		spec:         Spec{Labels: []string{"dependencies", "go", "go", "unknown"}, ForceLabelCreation: new(false)},
 	}
 	for range 2 {
 		report := testActionReport("current")
@@ -118,17 +118,30 @@ func TestPullRequestLabelsChangedBetweenPages(t *testing.T) {
 	require.ErrorContains(t, err, "labels changed")
 }
 
-func TestPullRequestHiddenOrganization(t *testing.T) {
+func TestPullRequestLabelCreation(t *testing.T) {
+	var created []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Method + " " + r.URL.Path {
-		case "GET /api/v1/repos/team/project/labels":
-			w.Header().Set("X-Total-Count", "0")
-			_, _ = w.Write([]byte(`[]`))
-		case "GET /api/v1/orgs/team/labels":
+		case "GET /api/v1/repos/team/project/labels", "GET /api/v1/repos/alice/project/labels":
+			w.Header().Set("X-Total-Count", "1")
+			_, _ = w.Write([]byte(`[{"id":1,"name":"old","is_archived":true}]`))
+		case "GET /api/v1/orgs/team/labels", "GET /api/v1/orgs/alice/labels":
 			http.Error(w, `{"message":"not found"}`, http.StatusNotFound)
 		case "GET /api/v1/repos/team/project/teams":
 			_, _ = w.Write([]byte(`[]`))
+		case "GET /api/v1/repos/alice/project/teams":
+			http.Error(w, `{"message":"repo is not owned by an organization"}`, http.StatusMethodNotAllowed)
+		case "POST /api/v1/repos/alice/project/labels":
+			var opt giteasdk.CreateLabelOption
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&opt))
+			created = append(created, opt.Name)
+			if opt.Name == "denied" {
+				http.Error(w, `{"message":"forbidden"}`, http.StatusForbidden)
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":2,"name":"go"}`))
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -138,7 +151,18 @@ func TestPullRequestHiddenOrganization(t *testing.T) {
 
 	client, err := giteasdk.NewClient(server.URL, giteasdk.SetGiteaVersion("1.24.0"))
 	require.NoError(t, err)
-	g := Gitea{client: client, Owner: "team", Repository: "project", spec: Spec{Labels: []string{"go"}}}
+	g := Gitea{
+		client:     client,
+		Owner:      "team",
+		Repository: "project",
+		spec:       Spec{Labels: []string{"old", "denied", "go", "go"}},
+	}
 	_, err = g.pullRequestLabels(t.Context(), nil)
 	require.ErrorContains(t, err, "not found")
+
+	g.Owner = "alice"
+	labels, err := g.pullRequestLabels(t.Context(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"denied", "go"}, created)
+	assert.Equal(t, []*giteasdk.Label{{ID: 2, Name: "go"}}, labels)
 }

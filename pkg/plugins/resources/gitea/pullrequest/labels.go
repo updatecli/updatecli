@@ -39,8 +39,28 @@ func (g *Gitea) pullRequestLabels(ctx context.Context, current []*giteasdk.Label
 	if err := checkExclusiveLabels(labels, current); err != nil {
 		return nil, err
 	}
-	for name := range wanted {
-		log.Warningf("Skipping unknown Gitea label %q", name)
+	if len(wanted) == 0 || (g.spec.ForceLabelCreation != nil && !*g.spec.ForceLabelCreation) {
+		return labels, nil
+	}
+
+	for _, name := range g.spec.Labels {
+		// An archived label may still have an active organization match.
+		// If neither is active, don't create a duplicate.
+		if label, ok := wanted[name]; !ok || label != nil {
+			continue
+		}
+		delete(wanted, name)
+		label, _, err := g.client.Repositories.CreateLabel(ctx, g.Owner, g.Repository, giteasdk.CreateLabelOption{
+			Name:        name,
+			Color:       "#ededed",
+			Description: "Created by Updatecli",
+		})
+		if err != nil {
+			log.Warningf("Skipping label %q, unable to create it on repository %s: %s", name, g.FullRepoName, err)
+			continue
+		}
+		log.Infof("Label %q created on repository %s", name, g.FullRepoName)
+		labels = append(labels, label)
 	}
 	return labels, nil
 }
