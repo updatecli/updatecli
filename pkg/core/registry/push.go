@@ -112,54 +112,62 @@ func Push(p PushData) error {
 		return fmt.Errorf("pack manifest: %w", err)
 	}
 
-	for i := range p.PolicyReferenceNames {
+	tag := policySpec.Version
+	if err = fs.Tag(ctx, manifestDescriptor, tag); err != nil {
+		return fmt.Errorf("tag manifest: %w", err)
+	}
 
-		refName, err := name.ParseReference(p.PolicyReferenceNames[i])
-		if err != nil {
-			log.Errorf("parse reference: %s", err)
-			continue
+	// Push to every reference, even when one fails, and report all failures.
+	var errs []error
+	for _, reference := range p.PolicyReferenceNames {
+		if err := pushReference(ctx, fs, reference, tag, p.DisableTLS, p.Overwrite); err != nil {
+			errs = append(errs, fmt.Errorf("push policy %s: %w", reference, err))
 		}
+	}
 
-		tag := policySpec.Version
+	return errors.Join(errs...)
+}
 
-		if err = fs.Tag(ctx, manifestDescriptor, tag); err != nil {
-			return fmt.Errorf("tag manifest: %w", err)
-		}
+// pushReference copies the policy tagged tag in the file store to the repository of reference,
+// whose own tag is ignored. A version already published is left unchanged unless overwrite is set.
+func pushReference(ctx context.Context, fs *file.Store, reference, tag string, disableTLS, overwrite bool) error {
+	refName, err := name.ParseReference(reference)
+	if err != nil {
+		return fmt.Errorf("parse reference: %w", err)
+	}
 
-		// 3. Connect to a remote repository
-		repo, err := remote.NewRepository(refName.Name())
-		if err != nil {
-			return fmt.Errorf("connect to remote repository: %w", err)
-		}
-		ctx = auth.AppendRepositoryScope(ctx, repo.Reference, auth.ActionPush, auth.ActionPull)
+	// 3. Connect to a remote repository
+	repo, err := remote.NewRepository(refName.Context().Name())
+	if err != nil {
+		return fmt.Errorf("connect to remote repository: %w", err)
+	}
+	ctx = auth.AppendRepositoryScope(ctx, repo.Reference, auth.ActionPush, auth.ActionPull)
 
-		if p.DisableTLS {
-			repo.PlainHTTP = true
-		}
+	if disableTLS {
+		repo.PlainHTTP = true
+	}
 
-		// 2. Get credentials from the docker credential store
-		if err := getCredentialsFromDockerStore(repo); err != nil {
-			return fmt.Errorf("credstore from docker: %w", err)
-		}
+	// 4. Get credentials from the docker credential store
+	if err := getCredentialsFromDockerStore(repo); err != nil {
+		return fmt.Errorf("credstore from docker: %w", err)
+	}
 
-		_, _, err = repo.FetchReference(ctx, tag)
-		if err == nil && !p.Overwrite {
-			log.Infof("tag %q already published for policy %s", tag, p.PolicyReferenceNames[i])
-			return nil
-		} else if err == nil {
-			log.Infof("overwriting, already published, tag %q for policy %s", tag, p.PolicyReferenceNames[i])
+	_, _, err = repo.FetchReference(ctx, tag)
+	switch {
+	case err == nil && !overwrite:
+		log.Infof("tag %q already published for policy %s", tag, reference)
+		return nil
+	case err == nil:
+		log.Infof("overwriting, already published, tag %q for policy %s", tag, reference)
+	case errors.Is(err, errdef.ErrNotFound):
+		log.Infof("publishing policy %s", tag)
+	default:
+		return fmt.Errorf("check if %s is already published: %w", reference, err)
+	}
 
-		} else if errors.Is(err, errdef.ErrNotFound) {
-			log.Infof("publishing policy %s", tag)
-		} else {
-			return fmt.Errorf("check if %s is already published: %s", p.PolicyReferenceNames[i], err)
-		}
-
-		// 3. Copy from the file store to the remote repository
-		_, err = oras.Copy(ctx, fs, tag, repo, tag, oras.DefaultCopyOptions)
-		if err != nil {
-			return fmt.Errorf("upload artifact to %s: %w", repo.Reference.Reference, err)
-		}
+	// 5. Copy from the file store to the remote repository
+	if _, err = oras.Copy(ctx, fs, tag, repo, tag, oras.DefaultCopyOptions); err != nil {
+		return fmt.Errorf("upload artifact to %s: %w", repo.Reference, err)
 	}
 
 	return nil
