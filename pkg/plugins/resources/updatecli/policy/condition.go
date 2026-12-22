@@ -27,7 +27,7 @@ func (p *Policy) Condition(_ context.Context, source string, scm scm.ScmHandler,
 		return false, "", fmt.Errorf("no version of the policy %s to check in %q", p.spec.Name, value)
 	}
 
-	m, err := p.getManifest(policyVersion)
+	m, err := p.getManifest(policyVersion, "")
 	if errors.Is(err, oci.ErrNotFound) {
 		return false, fmt.Sprintf("Updatecli policy %s:%s not found", p.spec.Name, policyVersion), nil
 	}

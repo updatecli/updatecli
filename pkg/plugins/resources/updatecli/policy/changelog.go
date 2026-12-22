@@ -1,11 +1,13 @@
 package policy
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/updatecli/updatecli/pkg/core/httpclient"
@@ -23,6 +25,12 @@ const (
 	maxChangelogSize int64 = 5 << 20
 )
 
+var (
+	// changelogTimeout bounds the whole changelog download, response headers and body included,
+	// so an unresponsive server can't hold up the pipeline after its target ran.
+	changelogTimeout = 30 * time.Second
+)
+
 // Changelog returns the changelog of the versions after "from" up to "to", read from the markdown
 // file the changelog annotation of the "to" version links to, as "updatecli manifest push" sets
 // it from the policy metadata. It returns nil if none could be found.
@@ -33,7 +41,8 @@ func (p *Policy) Changelog(from, to string) *result.Changelogs {
 		return nil
 	}
 
-	m, err := p.getManifest(toVersion)
+	// With a digest, read the manifest the target pinned, even if the tag moved since.
+	m, err := p.getManifest(toVersion, oci.SplitDigest(to))
 	if err != nil {
 		log.Debugf("no changelog for the policy %s:%s: %v", p.spec.Name, toVersion, err)
 		return nil
@@ -117,9 +126,18 @@ func getChangelogURL(annotations map[string]string) (*url.URL, error) {
 	return changelogURL, nil
 }
 
-// fetchChangelog returns the content of the changelog at u.
+// fetchChangelog returns the content of the changelog at u, within changelogTimeout.
 func fetchChangelog(u *url.URL) ([]byte, error) {
-	resp, err := httpclient.NewRetryClient().Get(u.String())
+	// The context stays alive until the body is read, so the deadline covers the read too.
+	ctx, cancel := context.WithTimeout(context.Background(), changelogTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := httpclient.NewRetryClient().Do(req)
 	if err != nil {
 		return nil, err
 	}

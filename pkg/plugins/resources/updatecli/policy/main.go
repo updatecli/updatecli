@@ -79,12 +79,18 @@ func (p *Policy) Purl() (string, error) {
 	return oci.Purl(p.spec.Name)
 }
 
-// getManifest returns the manifest of a policy version. It returns oci.ErrNotFound when the
-// registry doesn't hold the version, and an error when the artifact isn't an Updatecli policy.
-func (p *Policy) getManifest(policyVersion string) (*oci.Manifest, error) {
-	ref, err := name.ParseReference(p.spec.Name + ":" + policyVersion)
+// getManifest returns the manifest of a policy version, or when digest is set, the manifest with
+// that digest. It returns oci.ErrNotFound when the registry doesn't hold it, and an error when the
+// artifact isn't an Updatecli policy.
+func (p *Policy) getManifest(policyVersion, digest string) (*oci.Manifest, error) {
+	reference := p.spec.Name + ":" + policyVersion
+	if digest != "" {
+		reference = p.spec.Name + "@" + digest
+	}
+
+	ref, err := name.ParseReference(reference)
 	if err != nil {
-		return nil, fmt.Errorf("invalid policy version %s:%s: %w", p.spec.Name, policyVersion, err)
+		return nil, fmt.Errorf("invalid policy version %s: %w", reference, err)
 	}
 
 	m, err := oci.GetManifest(ref, p.options...)

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,7 +19,10 @@ func TestChangelog(t *testing.T) {
 	changelogURL := newChangelogServer(t)
 	reg := newTestRegistry(t, "", "")
 
-	reg.push(t, "policy", "0.5.0", registry.PolicyArtifactType, false, map[string]string{registry.PolicyChangelogAnnotation: changelogURL})
+	policyDigest := reg.push(t, "policy", "0.5.0", registry.PolicyArtifactType, false, map[string]string{registry.PolicyChangelogAnnotation: changelogURL})
+	// The tag 0.5.0 moved to a manifest without changelog after a target pinned the first one.
+	movedDigest := reg.push(t, "moved", "0.5.0", registry.PolicyArtifactType, false, map[string]string{registry.PolicyChangelogAnnotation: changelogURL})
+	reg.push(t, "moved", "0.5.0", registry.PolicyArtifactType, false, map[string]string{registry.PolicyChangelogAnnotation: "https://example.com/CHANGELOG"})
 	reg.push(t, "legacy", "0.5.0", registry.PolicyArtifactType, false, map[string]string{registry.LegacyPolicyChangelogAnnotation: changelogURL})
 	reg.push(t, "both", "0.5.0", registry.PolicyArtifactType, false, map[string]string{
 		registry.PolicyChangelogAnnotation:       changelogURL,
@@ -49,9 +53,18 @@ func TestChangelog(t *testing.T) {
 			name:     "every version since the one in the compose file, as the crawler writes them",
 			policy:   "policy",
 			from:     reg.host + "/policy:0.3.3" + digest,
-			to:       "0.5.0" + digest,
+			to:       "0.5.0@" + policyDigest,
 			expected: all,
 		},
+		{
+			name:     "the manifest the target pinned, after its tag moved",
+			policy:   "moved",
+			from:     "0.4.0",
+			to:       "0.5.0@" + movedDigest,
+			expected: only,
+		},
+		{name: "the tag moved, without digest", policy: "moved", from: "0.4.0", to: "0.5.0"},
+		{name: "digest the registry doesn't hold", policy: "policy", to: "0.5.0" + digest},
 		{
 			name:     "only the new version when the target holds no version",
 			policy:   "policy",
@@ -146,4 +159,41 @@ func TestFetchChangelogTooLarge(t *testing.T) {
 
 	_, err = fetchChangelog(u)
 	assert.Error(t, err)
+}
+
+func TestFetchChangelogTimeout(t *testing.T) {
+	changelogTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { changelogTimeout = 30 * time.Second })
+
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/stalled-headers.md" {
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+			return
+		}
+		// Headers and part of the body, then the body stalls.
+		_, _ = w.Write([]byte("## 0.5.0\n"))
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() {
+		close(release)
+		server.Close()
+	})
+
+	for _, path := range []string{"/stalled-headers.md", "/stalled-body.md"} {
+		u, err := url.Parse(server.URL + path)
+		require.NoError(t, err)
+
+		start := time.Now()
+		_, err = fetchChangelog(u)
+		assert.Error(t, err, path)
+		assert.Less(t, time.Since(start), 10*time.Second, path)
+	}
 }

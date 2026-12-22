@@ -21,7 +21,7 @@ func (p *Policy) Source(_ context.Context, _ pathresolver.Resolver, resultSource
 		return err
 	}
 
-	m, err := p.getManifest(policyVersion)
+	m, err := p.getManifest(policyVersion, "")
 	if errors.Is(err, oci.ErrNotFound) {
 		return fmt.Errorf("the policy %s:%s can't be found", p.spec.Name, policyVersion)
 	}
