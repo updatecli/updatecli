@@ -51,15 +51,16 @@ URL:
 
 // Changelog returns a rendered template with this chart version information
 func (c Chart) Changelog(from, to string) *result.Changelogs {
-	// An OCI registry hosts no repository index, so the chart information the changelog
-	// is built from can't be retrieved for a chart it hosts
-	if strings.HasPrefix(c.spec.URL, "oci://") {
-		log.Debugf("no changelog for the OCI Helm chart %q", c.spec.Name)
-		return nil
-	}
+	var index repo.IndexFile
+	var err error
 
-	// TODO: propagate ctx when Changelog interface gains context.Context
-	index, err := c.GetRepoIndexFromURL(context.TODO())
+	if strings.HasPrefix(c.spec.URL, "oci://") {
+		// An OCI registry hosts no repository index, so one is built from the chart artifacts
+		index, err = c.getOCIRepoIndex(from, to)
+	} else {
+		// TODO: propagate ctx when Changelog interface gains context.Context
+		index, err = c.GetRepoIndexFromURL(context.TODO())
+	}
 
 	if err != nil {
 		log.Debugf("failed to get helm repository index: %s", err)

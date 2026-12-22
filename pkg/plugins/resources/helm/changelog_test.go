@@ -1,16 +1,24 @@
 package helm
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
-	"sync/atomic"
 	"testing"
 
+	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/static"
+	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/updatecli/updatecli/pkg/core/result"
+	helmchart "helm.sh/helm/v3/pkg/chart"
+	helmregistry "helm.sh/helm/v3/pkg/registry"
 )
 
 func TestChangelog(t *testing.T) {
@@ -218,27 +226,88 @@ func TestChangelog(t *testing.T) {
 }
 
 func TestChangelogOCI(t *testing.T) {
-	/*
-		The server records the requests it serves, and answers an index holding the chart,
-		so a changelog would be built if the chart information was looked up. A chart of an
-		OCI registry must make it serve none, as such a registry hosts no index.
-	*/
-	var indexRequests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		indexRequests.Add(1)
-		_, _ = w.Write([]byte("apiVersion: v1\nentries:\n  app:\n  - name: app\n    version: 1.6.0\n"))
-	}))
-	t.Cleanup(server.Close)
+	reg := newOCITestRegistry(t)
+	reg.push(t, ociArtifact{tag: "1.4.0", kind: "image"})
+	reg.pushChart(t, "1.5.0", map[string]string{artifactHubChangesAnnotation: "- kind: added\n  description: old change\n"})
+	reg.pushChart(t, "1.6.0", map[string]string{artifactHubChangesAnnotation: "- kind: fixed\n  description: oci change\n"})
+	reg.pushChart(t, "1.7.0", map[string]string{artifactHubChangesAnnotation: "- kind: added\n  description: newer change\n"})
+	reg.pushChart(t, "2.0.0", nil)
+	// The tag of an image shares the repository, and must be left out of the changelog
+	reg.push(t, ociArtifact{tag: "1.6.5", kind: "image"})
 
-	chart, err := New(Spec{
-		URL:  "oci://" + strings.TrimPrefix(server.URL, "http://") + "/charts",
-		Name: "app",
+	newChart := func(foundVersion string) *Chart {
+		chart, err := New(Spec{
+			URL:  "oci://" + reg.host + "/charts",
+			Name: "app",
+		})
+		require.NoError(t, err)
+		chart.foundVersion.OriginalVersion = foundVersion
+		return chart
+	}
+
+	t.Run("artifact hub annotations", func(t *testing.T) {
+		changelogs := newChart("1.7.0").Changelog("1.5.0", "1.7.0")
+		require.NotNil(t, changelogs)
+		require.Len(t, *changelogs, 2)
+
+		var bodies []string
+		for _, changelog := range *changelogs {
+			bodies = append(bodies, changelog.Title+":"+changelog.Body)
+		}
+		joined := strings.Join(bodies, "\n")
+		assert.Contains(t, joined, "1.6.0:\n## Fixed\n\n* oci change")
+		assert.Contains(t, joined, "1.7.0:\n## Added\n\n* newer change")
+		assert.NotContains(t, joined, "old change")
+		assert.Equal(t, "2024-05-01 10:00:00 +0000 UTC", (*changelogs)[0].PublishedAt)
+	})
+
+	t.Run("fallback to the chart information", func(t *testing.T) {
+		changelogs := newChart("2.0.0").Changelog("1.7.0", "2.0.0")
+		require.NotNil(t, changelogs)
+		require.Len(t, *changelogs, 1)
+		assert.Contains(t, (*changelogs)[0].Body, "Helm Chart: app")
+		assert.Contains(t, (*changelogs)[0].Body, "oci://"+reg.host+"/charts/app:2.0.0")
+	})
+}
+
+// pushChart pushes a Helm chart whose config, holding its Chart.yaml metadata, can be read
+func (reg *ociTestRegistry) pushChart(t *testing.T, chartVersion string, annotations map[string]string) {
+	t.Helper()
+
+	repository, err := name.NewRepository(reg.host + "/" + ociTestRepository)
+	require.NoError(t, err)
+
+	config, err := json.Marshal(helmchart.Metadata{
+		Name:        "app",
+		Version:     chartVersion,
+		APIVersion:  "v2",
+		Annotations: annotations,
 	})
 	require.NoError(t, err)
 
-	// To speed up the process, we don't call the source to get the latest version
-	chart.foundVersion.OriginalVersion = "1.6.0"
+	configLayer := static.NewLayer(config, helmregistry.ConfigMediaType)
+	require.NoError(t, remote.WriteLayer(repository, configLayer))
+	configDigest, err := configLayer.Digest()
+	require.NoError(t, err)
 
-	assert.Nil(t, chart.Changelog("1.5.0", "1.6.0"))
-	assert.Equal(t, int32(0), indexRequests.Load(), "no repository index must be requested for an OCI Helm chart")
+	chart := []byte("the chart " + chartVersion)
+	chartDigest, chartSize, err := v1.SHA256(bytes.NewReader(chart))
+	require.NoError(t, err)
+
+	manifest, err := json.Marshal(v1.Manifest{
+		SchemaVersion: 2,
+		MediaType:     types.OCIManifestSchema1,
+		Config: v1.Descriptor{
+			MediaType: helmregistry.ConfigMediaType,
+			Digest:    configDigest,
+			Size:      int64(len(config)),
+		},
+		Layers: []v1.Descriptor{{MediaType: helmregistry.ChartLayerMediaType, Digest: chartDigest, Size: chartSize}},
+		Annotations: map[string]string{
+			ociCreatedAnnotation: "2024-05-01T10:00:00Z",
+		},
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, remote.Put(repository.Tag(chartVersion), chartManifest{manifest: manifest, mediaType: types.OCIManifestSchema1}))
 }
