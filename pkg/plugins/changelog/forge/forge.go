@@ -116,21 +116,42 @@ func search(rawURL, from, to string, modulePath bool) (*result.Changelogs, bool)
 }
 
 // ownerRepository returns "owner/repository" from the first two segments,
-// ignoring the rest of the path.
+// ignoring the rest of the path. Only the repository segment may end in ".git",
+// as in "owner/repo.git/tree/main".
 func ownerRepository(segments []string) (string, bool) {
 	if len(segments) < 2 {
 		return "", false
 	}
-	return segments[0] + "/" + segments[1], true
+	repository := strings.TrimSuffix(segments[1], ".git")
+	if repository == "" {
+		return "", false
+	}
+	return segments[0] + "/" + repository, true
 }
 
 // gitlabProject returns the full project path, which ends where GitLab's own
 // pages start, at the "-" segment, such as in "group/project/-/releases".
+// Only the project segment, the last one, may end in ".git": GitLab forbids
+// group paths ending in ".git", so a path such as "group.git/sub/project"
+// names no project and is rejected rather than read as "group/sub/project".
 func gitlabProject(segments []string) (string, bool) {
 	for i, segment := range segments {
 		if segment == "-" {
 			segments = segments[:i]
 			break
+		}
+	}
+	if len(segments) > 0 {
+		last := len(segments) - 1
+		project := strings.TrimSuffix(segments[last], ".git")
+		segments = append(segments[:last:last], project)
+		if project == "" {
+			segments = segments[:last]
+		}
+	}
+	for _, segment := range segments {
+		if strings.HasSuffix(segment, ".git") {
+			return "", false
 		}
 	}
 	if len(segments) < 2 {

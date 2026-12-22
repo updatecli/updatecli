@@ -19,7 +19,6 @@ import (
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	"github.com/updatecli/updatecli/pkg/core/log"
-	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
@@ -50,7 +49,8 @@ type PackageVersion struct {
 }
 
 type PackageCrate struct {
-	Name string `json:"name"`
+	Name       string `json:"name"`
+	Repository string `json:"repository"`
 }
 
 type PackageData struct {
@@ -109,11 +109,6 @@ func New(spec interface{}, isSCM bool) (*CargoPackage, error) {
 	}
 
 	return newResource, nil
-}
-
-// Changelog returns the changelog for this resource, or an empty string if not supported
-func (cp *CargoPackage) Changelog(from, to string) *result.Changelogs {
-	return nil
 }
 
 // GetVersions fetch all versions of the Cargo package
