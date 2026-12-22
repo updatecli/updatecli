@@ -11,6 +11,7 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	gitlabChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitlab"
+	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/gitlab/client"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 	gitlab "gitlab.com/gitlab-org/api/client-go"
@@ -61,7 +62,12 @@ func (g *Gitlab) Changelog(from, to string) *result.Changelogs {
 	}
 
 	// Without a release for the exact tag, a release of the same version is
-	// still a better description than the tag.
+	// still a better description than the tag. Keep the whole range when it
+	// reaches that release, so "1.2.0" lists the same notes as "v1.2.0".
+	sameVersion := func(c result.Changelog) bool { return vprefix.Equal(c.Title, to) }
+	if slices.ContainsFunc(changelogs, sameVersion) {
+		return &changelogs
+	}
 	if len(own) > 0 {
 		return &own
 	}

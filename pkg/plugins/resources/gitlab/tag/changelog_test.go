@@ -156,6 +156,23 @@ func TestChangelog(t *testing.T) {
 			},
 		},
 		{
+			// Only the prefixed tags have releases, and the range is the same
+			// as it would be for "v1.2.0".
+			name:       "upgrade to a tag whose release only differs by prefix",
+			repository: "alias-range",
+			status:     http.StatusOK,
+			releases: `[
+				{"tag_name":"v1.2.0","description":"Third"},
+				{"tag_name":"v1.1.0","description":"Second"},
+				{"tag_name":"v0.9.0","description":"First"}
+			]`,
+			from: "0.9.0",
+			to:   "1.2.0",
+			want: func(string) *result.Changelogs {
+				return &result.Changelogs{{Title: "v1.2.0", Body: "Third"}, {Title: "v1.1.0", Body: "Second"}}
+			},
+		},
+		{
 			// The release list leaves out upcoming releases, and so does the
 			// lookup of the exact tag.
 			name:       "upcoming release of the exact tag",
