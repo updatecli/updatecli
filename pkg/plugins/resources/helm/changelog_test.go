@@ -268,10 +268,53 @@ func TestChangelogOCI(t *testing.T) {
 		assert.Contains(t, (*changelogs)[0].Body, "Helm Chart: app")
 		assert.Contains(t, (*changelogs)[0].Body, "oci://"+reg.host+"/charts/app:2.0.0")
 	})
+
+	t.Run("fallback describes the target without a found version", func(t *testing.T) {
+		// The changelog runs on a fresh resource, so the found version is empty.
+		changelogs := newChart("").Changelog("1.7.0", "2.0.0")
+		require.NotNil(t, changelogs)
+		require.Len(t, *changelogs, 1)
+		assert.Contains(t, (*changelogs)[0].Body, "oci://"+reg.host+"/charts/app:2.0.0")
+		assert.NotContains(t, (*changelogs)[0].Body, "app:1.7.0")
+	})
+}
+
+func TestChangelogOCIBuildMetadataAndUnknownDate(t *testing.T) {
+	reg := newOCITestRegistry(t)
+	reg.pushChart(t, "1.5.0", nil)
+	reg.pushChartAs(t, "1.6.0_build.1", "1.6.0+build.1",
+		map[string]string{artifactHubChangesAnnotation: "- kind: fixed\n  description: build change\n"}, "2024-05-01T10:00:00Z")
+	reg.pushChartAs(t, "1.7.0", "1.7.0", nil, "")
+
+	chart, err := New(Spec{URL: "oci://" + reg.host + "/charts", Name: "app"})
+	require.NoError(t, err)
+
+	t.Run("tag with encoded build metadata", func(t *testing.T) {
+		changelogs := chart.Changelog("1.5.0", "1.7.0")
+		require.NotNil(t, changelogs)
+		require.Len(t, *changelogs, 1)
+		assert.Equal(t, "1.6.0+build.1", (*changelogs)[0].Title)
+		assert.Contains(t, (*changelogs)[0].Body, "build change")
+	})
+
+	t.Run("unknown creation date is left out", func(t *testing.T) {
+		changelogs := chart.Changelog("1.6.0+build.1", "1.7.0")
+		require.NotNil(t, changelogs)
+		require.Len(t, *changelogs, 1)
+		assert.Empty(t, (*changelogs)[0].PublishedAt)
+		assert.NotContains(t, (*changelogs)[0].Body, "0001-01-01")
+		assert.NotContains(t, (*changelogs)[0].Body, "Version created")
+	})
 }
 
 // pushChart pushes a Helm chart whose config, holding its Chart.yaml metadata, can be read
 func (reg *ociTestRegistry) pushChart(t *testing.T, chartVersion string, annotations map[string]string) {
+	t.Helper()
+	reg.pushChartAs(t, chartVersion, chartVersion, annotations, "2024-05-01T10:00:00Z")
+}
+
+// pushChartAs pushes a Helm chart under a given tag, without a creation annotation when created is empty
+func (reg *ociTestRegistry) pushChartAs(t *testing.T, tag, chartVersion string, annotations map[string]string, created string) {
 	t.Helper()
 
 	repository, err := name.NewRepository(reg.host + "/" + ociTestRepository)
@@ -294,7 +337,7 @@ func (reg *ociTestRegistry) pushChart(t *testing.T, chartVersion string, annotat
 	chartDigest, chartSize, err := v1.SHA256(bytes.NewReader(chart))
 	require.NoError(t, err)
 
-	manifest, err := json.Marshal(v1.Manifest{
+	m := v1.Manifest{
 		SchemaVersion: 2,
 		MediaType:     types.OCIManifestSchema1,
 		Config: v1.Descriptor{
@@ -303,11 +346,12 @@ func (reg *ociTestRegistry) pushChart(t *testing.T, chartVersion string, annotat
 			Size:      int64(len(config)),
 		},
 		Layers: []v1.Descriptor{{MediaType: helmregistry.ChartLayerMediaType, Digest: chartDigest, Size: chartSize}},
-		Annotations: map[string]string{
-			ociCreatedAnnotation: "2024-05-01T10:00:00Z",
-		},
-	})
+	}
+	if created != "" {
+		m.Annotations = map[string]string{ociCreatedAnnotation: created}
+	}
+	manifest, err := json.Marshal(m)
 	require.NoError(t, err)
 
-	require.NoError(t, remote.Put(repository.Tag(chartVersion), chartManifest{manifest: manifest, mediaType: types.OCIManifestSchema1}))
+	require.NoError(t, remote.Put(repository.Tag(tag), chartManifest{manifest: manifest, mediaType: types.OCIManifestSchema1}))
 }

@@ -58,7 +58,9 @@ func (c *Chart) getOCIRepoIndex(from, to string) (repo.IndexFile, error) {
 	}
 
 	for _, tag := range tags {
-		version, err := semver.NewVersion(tag)
+		// OCI tags can't hold "+", so Helm pushes the build metadata of 1.6.0+build.1
+		// under the tag 1.6.0_build.1. The tag itself is still what the registry knows.
+		version, err := semver.NewVersion(strings.ReplaceAll(tag, "_", "+"))
 		if err != nil {
 			continue
 		}
@@ -126,7 +128,7 @@ func (c *Chart) getOCIChartVersion(repository name.Repository, tag string) (*rep
 	}
 
 	if metadata.Version == "" {
-		metadata.Version = tag
+		metadata.Version = strings.ReplaceAll(tag, "_", "+")
 	}
 
 	chartVersion := &repo.ChartVersion{

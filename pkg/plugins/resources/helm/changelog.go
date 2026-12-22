@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/updatecli/updatecli/pkg/core/log"
@@ -67,13 +68,18 @@ func (c Chart) Changelog(from, to string) *result.Changelogs {
 		return nil
 	}
 
-	e, err := index.Get(c.spec.Name, c.foundVersion.OriginalVersion)
+	// Get picks the first match, so sort first: an OCI index keeps the registry's tag order.
+	index.SortEntries()
+
+	// Describe the version the changelog leads to, which a fresh resource doesn't know as its found version.
+	e, err := index.Get(c.spec.Name, to)
+	if to == "" || err != nil {
+		e, err = index.Get(c.spec.Name, c.foundVersion.OriginalVersion)
+	}
 	if err != nil {
 		log.Debugf("failed to get helm chart information: %s", err)
 		return nil
 	}
-
-	index.SortEntries()
 
 	changelogs := c.getChangelogsFromArtifactHubAnnotations(index, from, to)
 
@@ -106,7 +112,7 @@ func (c Chart) Changelog(from, to string) *result.Changelogs {
 		Description: e.Description,
 		Home:        e.Home,
 		KubeVersion: e.KubeVersion,
-		Created:     e.Created.String(),
+		Created:     formatCreated(e.Created),
 		URLs:        e.URLs,
 		Sources:     e.Sources})
 
@@ -120,9 +126,18 @@ func (c Chart) Changelog(from, to string) *result.Changelogs {
 		{
 			Title:       from,
 			Body:        changelog,
-			PublishedAt: e.Created.String(),
+			PublishedAt: formatCreated(e.Created),
 		},
 	}
+}
+
+// formatCreated returns the creation time of a chart version, or nothing when it isn't known,
+// as for an OCI chart pushed without a creation annotation.
+func formatCreated(created time.Time) string {
+	if created.IsZero() {
+		return ""
+	}
+	return created.String()
 }
 
 func (c Chart) getChangelogsFromForgeReleases(index repo.IndexFile, from string, to string) result.Changelogs {
@@ -215,7 +230,7 @@ func (c Chart) getChangelogsFromArtifactHubAnnotations(index repo.IndexFile, fro
 				changelogs = append(changelogs, result.Changelog{
 					Title:       version.Version,
 					Body:        parseChangeAnnotation(changesAnnotation),
-					PublishedAt: version.Created.String(),
+					PublishedAt: formatCreated(version.Created),
 				})
 				versionAdded[version.Version] = true
 			}
