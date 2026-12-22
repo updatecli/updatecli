@@ -95,25 +95,9 @@ func Push(p PushData) error {
 		Layers: fileDescriptors,
 	}
 
-	// Set default OCI annotations which are understood by OCI registries
-	// https://github.com/opencontainers/image-spec/blob/main/annotations.md
-	opts.ManifestAnnotations = map[string]string{
-		"org.opencontainers.image.created":       time.Now().Format(time.RFC3339),
-		"org.opencontainers.image.authors":       strings.Join(policySpec.Authors, ", "),
-		"org.opencontainers.image.url":           policySpec.URL,
-		"org.opencontainers.image.documentation": policySpec.Documentation,
-		"org.opencontainers.image.source":        policySpec.Source,
-		"org.opencontainers.image.version":       policySpec.Version,
-		"org.opencontainers.image.vendor":        policySpec.Vendor,
-		"org.opencontainers.image.licenses":      strings.Join(policySpec.Licenses, ", "),
-		// I don't understand why if set, it creates a file locally named with the value
-		// To investigate...
-		//"org.opencontainers.image.title":       policySpec.Title,
-		"org.opencontainers.image.description": policySpec.Description,
-		"org.opencontainers.image.changelog":   policySpec.Changelog,
-	}
+	opts.ManifestAnnotations = policyAnnotations(policySpec, time.Now())
 
-	manifestDescriptor, err := oras.PackManifest(ctx, fs, oras.PackManifestVersion1_1, ociArtifactType, opts)
+	manifestDescriptor, err := oras.PackManifest(ctx, fs, oras.PackManifestVersion1_1, PolicyArtifactType, opts)
 	if err != nil {
 		return fmt.Errorf("pack manifest: %w", err)
 	}
@@ -169,4 +153,34 @@ func Push(p PushData) error {
 	}
 
 	return nil
+}
+
+// policyAnnotations returns the manifest annotations of a policy, leaving out the empty ones.
+func policyAnnotations(policySpec *PolicySpec, created time.Time) map[string]string {
+	// Keys from the OCI pre-defined annotations, understood by OCI registries
+	// https://github.com/opencontainers/image-spec/blob/main/annotations.md
+	// The changelog has no OCI key, so it uses the Updatecli namespace.
+	annotations := map[string]string{
+		"org.opencontainers.image.created":       created.Format(time.RFC3339),
+		"org.opencontainers.image.authors":       strings.Join(policySpec.Authors, ", "),
+		"org.opencontainers.image.url":           policySpec.URL,
+		"org.opencontainers.image.documentation": policySpec.Documentation,
+		"org.opencontainers.image.source":        policySpec.Source,
+		"org.opencontainers.image.version":       policySpec.Version,
+		"org.opencontainers.image.vendor":        policySpec.Vendor,
+		"org.opencontainers.image.licenses":      strings.Join(policySpec.Licenses, ", "),
+		// I don't understand why if set, it creates a file locally named with the value
+		// To investigate...
+		//"org.opencontainers.image.title":       policySpec.Title,
+		"org.opencontainers.image.description": policySpec.Description,
+		PolicyChangelogAnnotation:              policySpec.Changelog,
+	}
+
+	for key, value := range annotations {
+		if value == "" {
+			delete(annotations, key)
+		}
+	}
+
+	return annotations
 }
