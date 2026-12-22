@@ -50,6 +50,7 @@ import (
 	terraformRegistry "github.com/updatecli/updatecli/pkg/plugins/resources/terraform/registry"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/toml"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/toolversions"
+	updateclipolicy "github.com/updatecli/updatecli/pkg/plugins/resources/updatecli/policy"
 	updateclihttp "github.com/updatecli/updatecli/pkg/plugins/resources/updateclihttp"
 	vulnerabilityOsv "github.com/updatecli/updatecli/pkg/plugins/resources/vulnerability/osv"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/xml"
@@ -96,6 +97,8 @@ type ResourceConfig struct {
 }
 
 // New returns a newly initialized Resource or an error
+//
+//nolint:funlen // one case per resource kind
 func New(rs ResourceConfig) (resource Resource, err error) {
 	kind := strings.ToLower(rs.Kind)
 
@@ -280,6 +283,10 @@ func New(rs ResourceConfig) (resource Resource, err error) {
 
 		return toolversions.New(rs.Spec)
 
+	case "updatecli/policy":
+
+		return updateclipolicy.New(rs.Spec)
+
 	case "vulnerability/osv":
 
 		return vulnerabilityOsv.New(rs.Spec)
@@ -378,6 +385,7 @@ func GetResourceMapping() map[string]interface{} {
 		"terraform/registry": &terraformRegistry.Spec{},
 		"toml":               &toml.Spec{},
 		"toolversions":       &toolversions.Spec{},
+		"updatecli/policy":   &updateclipolicy.Spec{},
 		"vulnerability/osv":  &vulnerabilityOsv.Spec{},
 		"xml":                &xml.Spec{},
 		"yaml":               &yaml.Spec{},
