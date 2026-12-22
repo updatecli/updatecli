@@ -152,7 +152,8 @@ func pushReference(ctx context.Context, fs *file.Store, reference, tag string, d
 		return fmt.Errorf("credstore from docker: %w", err)
 	}
 
-	_, _, err = repo.FetchReference(ctx, tag)
+	// Resolve only reads the descriptor, so no response body is left open.
+	_, err = repo.Resolve(ctx, tag)
 	switch {
 	case err == nil && !overwrite:
 		log.Infof("tag %q already published for policy %s", tag, reference)
