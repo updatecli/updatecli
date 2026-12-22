@@ -126,6 +126,8 @@ A source reports the package it follows as a link:https://github.com/package-url
 such as `pkg:npm/%40updatecli/website`. Tools reading reports, such as Udash, use it to group the sources
 that follow the same dependency. It is optional: a plugin that does not provide one reports no identity,
 and a manifest can always set `purl` on a source.
+With `--vulnerability-scan`, an experimental flag that needs `--experimental`, Updatecli also uses it to look up on osv.dev the known vulnerabilities each
+target update fixes or keeps, for the purl types osv.dev knows and only for packages of the default registry.
 
 To add it to a plugin:
 
@@ -136,7 +138,9 @@ To add it to a plugin:
 * Leave out the version, which is the source value.
 * Never put credentials or query parameters in it, as reports are published. `RepositoryURL` removes them.
   A token carried in the url path, as with Cloudsmith or Gemfury registries, cannot be detected and is kept:
-  this is a documented limit, and the manifest `purl` setting is the way around it.
+  this is a documented limit. The manifest `purl` setting keeps such a token out of the purl only: the
+  report still carries the resource configuration, whose url may hold it, so it does not make the report
+  safe to publish.
 * Set `repository_url` only for a registry other than the default one of the type, so a package keeps one
   identity whatever registry spelling the manifest uses. The default registries of each type are listed
   once, in `pkg/core/purl`: pass `purl.DefaultRepositories(<type>)` to `RepositoryURL`, and add a new type

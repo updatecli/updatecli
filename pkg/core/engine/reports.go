@@ -28,6 +28,10 @@ func (e *Engine) showReports() error {
 	log.Infof("  * Succeeded:\t%d", totalSuccessPipeline)
 	log.Infof("  * Total:\t%d\n\n", totalPipeline)
 
+	if e.Options.Pipeline.VulnerabilityScan {
+		log.Infof("%s\n\n", e.Reports.RenderVulnerabilities())
+	}
+
 	switch len(actionLinks) {
 	case 0:
 		//

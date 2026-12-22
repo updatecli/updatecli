@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/updatecli/updatecli/pkg/core/purl"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/goprivate"
 )
 
 // Purl returns the package URL of the Go module read from the go.mod file, or the one
@@ -28,4 +29,23 @@ func (g *GoMod) Purl() (string, error) {
 	}
 
 	return purl.Build("golang", namespace, name, nil)
+}
+
+// MayBePrivate returns true when the module path matches the go command private settings,
+// such as GOPRIVATE, or when GOPROXY names a proxy other than the public one, which may serve
+// private modules. The Go toolchain is public.
+func (g *GoMod) MayBePrivate() bool {
+	if g.kind == kindGolang {
+		return false
+	}
+	return goprivate.Module(g.spec.Module) || goprivate.CustomProxy("")
+}
+
+// PackageName returns the module path, whose case the package URL loses,
+// or "stdlib" for the Go toolchain.
+func (g *GoMod) PackageName() string {
+	if g.kind == kindGolang {
+		return "stdlib"
+	}
+	return strings.Trim(g.spec.Module, "/")
 }

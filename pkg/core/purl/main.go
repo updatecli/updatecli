@@ -196,8 +196,9 @@ func Build(purlType, namespace, name string, qualifiers map[string]string) (stri
 			continue
 		}
 		// Last guard before a purl is published: a url qualifier must have the shape
-		// of a remote url without credentials, query or fragment.
-		if urlQualifiers[key] {
+		// of a remote url without credentials, query or fragment. Keys are matched
+		// lower-cased, as normalisation lower-cases them afterwards.
+		if urlQualifiers[strings.ToLower(key)] {
 			if u, ok := checkURL(value); !ok || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 				return "", errQualifierCredentials
 			}
@@ -299,6 +300,15 @@ func manifestPurlHoldsCredentials(raw string, p packageurl.PackageURL) error {
 			if urlQualifiers[strings.ToLower(key)] && strings.Contains(value, "/") {
 				unencodedURL = true
 			}
+		}
+	}
+
+	// The parser strips the leading "/" of a subpath, so an absolute path, such as
+	// "#/home/alice", is told from the purl as written.
+	if _, fragment, found := strings.Cut(raw, "#"); found {
+		decoded, err := url.PathUnescape(fragment)
+		if err != nil || strings.HasPrefix(decoded, "/") || strings.HasPrefix(decoded, "~") {
+			return errQualifierCredentials
 		}
 	}
 
@@ -467,8 +477,14 @@ func canonicalURL(raw string) string {
 	if port := u.Port(); u.Scheme == schemeHTTPS && port == "443" || u.Scheme == schemeHTTP && port == "80" {
 		u.Host = strings.TrimSuffix(u.Host, ":"+port)
 	}
-	u.Path = strings.TrimRight(u.Path, "/")
-	u.RawPath = ""
+	// Only literal trailing slashes are trimmed, from the escaped path, so an escaped
+	// "/", which a registry may route apart from a real one, stays escaped.
+	escaped := strings.TrimRight(u.EscapedPath(), "/")
+	path, err := url.PathUnescape(escaped)
+	if err != nil {
+		return ""
+	}
+	u.Path, u.RawPath = path, escaped
 
 	return u.String()
 }

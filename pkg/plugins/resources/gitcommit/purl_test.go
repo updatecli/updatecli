@@ -58,6 +58,7 @@ func TestPurlFromSCM(t *testing.T) {
 		{name: "the scm repository", spec: Spec{}, want: "pkg:github/updatecli/updatecli"},
 		{name: "the spec url wins", spec: Spec{URL: "https://github.com/golang/go.git"}, want: "pkg:github/golang/go"},
 		{name: "a local path identifies no package", spec: Spec{Path: "/tmp/repository"}, want: ""},
+		{name: "a blank path is a local path too, as the plugin reads it", spec: Spec{Path: " "}, want: ""},
 	}
 
 	for _, tt := range tests {

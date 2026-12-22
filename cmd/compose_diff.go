@@ -48,6 +48,7 @@ var (
 			e.Options.Pipeline.Target.Clean = composeCmdClean
 			e.Options.Pipeline.Target.DryRun = true
 			e.Options.Pipeline.DisableChangelog = disableChangelog
+			e.Options.Pipeline.VulnerabilityScan = vulnerabilityScan
 			e.Options.Config.ValidateSchema = validateSchema
 			e.Options.ManifestOptions.RelativePaths = config.RelativePathBase(relativePaths)
 			compose.ValidateSchema = validateSchema
@@ -72,6 +73,7 @@ func init() {
 	composeDiffCmd.Flags().StringArrayVar(&composeDiffIgnoredPolicyIDs, "ignored-policy-ids", []string{}, "Filter policies to ignore by their policy IDs, accepted as a comma separated list")
 
 	addDisableChangelogFlag(composeDiffCmd, &disableChangelog)
+	addVulnerabilityScanFlag(composeDiffCmd, &vulnerabilityScan)
 	addValidateSchemaFlag(composeDiffCmd, &validateSchema)
 	addRelativePathsFlag(composeDiffCmd, &relativePaths)
 	addLocalCheckoutFlag(composeDiffCmd)

@@ -27,6 +27,10 @@ func TestPurl(t *testing.T) {
 		// Other registries.
 		{image: "ghcr.io/updatecli/updatecli", want: "pkg:docker/updatecli/updatecli?repository_url=ghcr.io"},
 		{image: "ghcr.io/updatecli/updatecli:latest", want: "pkg:docker/updatecli/updatecli?repository_url=ghcr.io"},
+		// Registry hosts are case insensitive.
+		{image: "Docker.io/library/nginx", want: "pkg:docker/library/nginx"},
+		{image: "GHCR.io/updatecli/updatecli", want: "pkg:docker/updatecli/updatecli?repository_url=ghcr.io"},
+		{image: "Registry.Example.com:5000/team/app", want: "pkg:docker/team/app?repository_url=registry.example.com:5000"},
 		{image: "localhost:5000/team/app/api:1.0", want: ""},
 		{image: "127.0.0.1:5000/team/app", want: ""},
 		{image: "registry.example.com:5000/team/app/api:1.0", want: "pkg:docker/team/app/api?repository_url=registry.example.com:5000"},

@@ -978,3 +978,40 @@ func TestRoutesBeyondPath(t *testing.T) {
 		assert.Equal(t, want, RoutesBeyondPath(raw), raw)
 	}
 }
+
+// TestBuildChecksMixedCaseURLQualifiers checks that a url qualifier key in any case is
+// checked like the lower-cased one it is normalised to.
+func TestBuildChecksMixedCaseURLQualifiers(t *testing.T) {
+	_, err := Build("npm", "", "lib", map[string]string{"Repository_URL": "https://user:s3cr3t@npm.example.com/?token=x"})
+	require.Error(t, err)
+}
+
+// TestCanonicalRefusesAbsoluteSubpath checks that an absolute subpath, whose leading
+// "/" the parser strips, is refused, while a relative one is kept.
+func TestCanonicalRefusesAbsoluteSubpath(t *testing.T) {
+	for _, raw := range []string{"pkg:npm/lib#/home/alice/project", "pkg:npm/lib#%2Fhome%2Falice", "pkg:npm/lib#~/project"} {
+		_, err := Canonical(raw)
+		assert.Error(t, err, raw)
+	}
+
+	got, err := Canonical("pkg:npm/lib#dist/lib")
+	require.NoError(t, err)
+	assert.Equal(t, "pkg:npm/lib#dist/lib", got)
+}
+
+// TestRepositoryURLKeepsEscapedSeparator checks that an escaped "/" in a registry path
+// stays escaped, so it doesn't give the identity of a real "/", while literal trailing
+// slashes are trimmed.
+func TestRepositoryURLKeepsEscapedSeparator(t *testing.T) {
+	escaped, err := RepositoryURL("https://charts.example.com/team%2Fstable/")
+	require.NoError(t, err)
+	assert.Equal(t, "https://charts.example.com/team%2Fstable", escaped)
+
+	plain, err := RepositoryURL("https://charts.example.com/team/stable/")
+	require.NoError(t, err)
+	assert.Equal(t, "https://charts.example.com/team/stable", plain)
+
+	got, err := Canonical("pkg:helm/app?repository_url=https://charts.example.com/team%252Fstable")
+	require.NoError(t, err)
+	assert.NotEqual(t, "pkg:helm/app?repository_url=https:%2F%2Fcharts.example.com%2Fteam%2Fstable", got)
+}

@@ -44,6 +44,7 @@ var (
 			e.Options.Pipeline.Target.CleanGitBranches = applyCleanGitBranches
 			e.Options.Pipeline.Target.ExistingOnly = applyExistingOnly
 			e.Options.Pipeline.DisableChangelog = disableChangelog
+			e.Options.Pipeline.VulnerabilityScan = vulnerabilityScan
 			e.Options.Config.ValidateSchema = validateSchema
 			e.Options.ManifestOptions.RelativePaths = config.RelativePathBase(relativePaths)
 
@@ -72,6 +73,7 @@ func init() {
 	pipelineApplyCmd.Flags().StringArrayVar(&labels, "labels", []string{}, "Filter pipelines to apply by their labels, accepted as a comma separated list (key:value)")
 
 	addDisableChangelogFlag(pipelineApplyCmd, &disableChangelog)
+	addVulnerabilityScanFlag(pipelineApplyCmd, &vulnerabilityScan)
 	addValidateSchemaFlag(pipelineApplyCmd, &validateSchema)
 	addRelativePathsFlag(pipelineApplyCmd, &relativePaths)
 	addExportReportToYAMLFlag(pipelineApplyCmd, &exportReportToYAML)

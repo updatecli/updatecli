@@ -35,6 +35,9 @@ type Source struct {
 	BaseDir string
 	// Manifest tells where the "manifest://" paths of this resource resolve.
 	Assets pathresolver.ManifestAssets
+	// InferredPurl is the package URL the plugin inferred during the last run, before the
+	// manifest purl replaces it. Empty when the plugin can't tell which package it reads.
+	InferredPurl string
 }
 
 // Config struct defines a source configuration
@@ -94,6 +97,7 @@ func (s *Source) Run(ctx context.Context, sourceCache *cache.SourceCache) (err e
 
 	// The manifest purl wins over the one the plugin infers.
 	defer func() {
+		s.InferredPurl = inferredPurl
 		s.Result.Purl = inferredPurl
 		if s.Config.Purl != "" {
 			s.Result.Purl = s.Config.Purl

@@ -46,6 +46,14 @@ func (n *Npm) Purl() (string, error) {
 	})
 }
 
+// MayBePrivate returns true when the package is read with a token, from "registrytoken" or
+// the npmrc configuration. The public registry serves private packages to the accounts
+// allowed to read them, so its default identity, without "repository_url", tells nothing
+// of the package visibility: its name must not reach a third party, such as osv.dev.
+func (n *Npm) MayBePrivate() bool {
+	return n.registryFor(n.spec.Name).AuthToken != ""
+}
+
 // hasPath reports whether a registry url has a path, which may carry a token, as
 // with Cloudsmith or Gemfury registries. A scope registry read from the npmrc file
 // is not in the report configuration, so unlike "url" its path must not be
