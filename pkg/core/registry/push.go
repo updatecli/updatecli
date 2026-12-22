@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,6 +58,10 @@ func Push(p PushData) error {
 	}
 
 	defer fs.Close()
+
+	// Leave the file times out of the directory tarballs, so publishing the same policy
+	// again gives the same digest, along with the "created" annotation.
+	fs.TarReproducible = true
 	ctx := context.Background()
 
 	// Add files to the file store
@@ -95,7 +100,12 @@ func Push(p PushData) error {
 		Layers: fileDescriptors,
 	}
 
-	opts.ManifestAnnotations = policyAnnotations(policySpec, time.Now())
+	created, err := createdTime()
+	if err != nil {
+		return err
+	}
+
+	opts.ManifestAnnotations = policyAnnotations(policySpec, created)
 
 	manifestDescriptor, err := oras.PackManifest(ctx, fs, oras.PackManifestVersion1_1, PolicyArtifactType, opts)
 	if err != nil {
@@ -168,10 +178,10 @@ func policyAnnotations(policySpec *PolicySpec, created time.Time) map[string]str
 		"org.opencontainers.image.source":        policySpec.Source,
 		"org.opencontainers.image.version":       policySpec.Version,
 		"org.opencontainers.image.vendor":        policySpec.Vendor,
-		"org.opencontainers.image.licenses":      strings.Join(policySpec.Licenses, ", "),
-		// I don't understand why if set, it creates a file locally named with the value
-		// To investigate...
-		//"org.opencontainers.image.title":       policySpec.Title,
+		"org.opencontainers.image.licenses":      licenseExpression(policySpec.Licenses),
+		// No "org.opencontainers.image.title": oras copies the manifest annotations to the
+		// manifest descriptor, and its file store writes any descriptor with a title to a
+		// file of that name.
 		"org.opencontainers.image.description": policySpec.Description,
 		PolicyChangelogAnnotation:              policySpec.Changelog,
 	}
@@ -183,4 +193,39 @@ func policyAnnotations(policySpec *PolicySpec, created time.Time) map[string]str
 	}
 
 	return annotations
+}
+
+// createdTime returns the creation time of a policy: SOURCE_DATE_EPOCH when set, so
+// publishing the same policy twice gives the same digest, or else the current time.
+// https://reproducible-builds.org/docs/source-date-epoch/
+func createdTime() (time.Time, error) {
+	epoch, ok := os.LookupEnv(sourceDateEpochEnv)
+	if !ok || epoch == "" {
+		return time.Now().UTC(), nil
+	}
+
+	seconds, err := strconv.ParseInt(epoch, 10, 64)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid %s %q: %w", sourceDateEpochEnv, epoch, err)
+	}
+
+	return time.Unix(seconds, 0).UTC(), nil
+}
+
+// licenseExpression returns the SPDX expression of the policy licenses, which must all apply.
+// An entry holding an "OR" is put in parentheses, since "AND" takes precedence over "OR".
+func licenseExpression(licenses []string) string {
+	terms := make([]string, 0, len(licenses))
+	for _, license := range licenses {
+		license = strings.TrimSpace(license)
+		switch {
+		case license == "":
+			continue
+		case len(licenses) > 1 && strings.Contains(license, " OR "):
+			license = "(" + license + ")"
+		}
+		terms = append(terms, license)
+	}
+
+	return strings.Join(terms, " AND ")
 }

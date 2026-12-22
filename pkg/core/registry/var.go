@@ -19,6 +19,9 @@ var (
 	updatecliSecretMediaType string = "application/io.updatecli.policy.secret.alpha"
 	// updatecliAssetMediaType is the OCI media type for updatecli asset file.
 	updatecliAssetMediaType string = "application/io.updatecli.policy.asset.alpha"
+	// sourceDateEpochEnv is the environment variable holding the creation time of a policy,
+	// in seconds since the Unix epoch.
+	sourceDateEpochEnv string = "SOURCE_DATE_EPOCH"
 	// ociLatestTag is the default tag for updatecli OCI images.
 	ociLatestTag string = "latest"
 )
