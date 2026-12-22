@@ -12,13 +12,14 @@ import (
 type PolicySpec struct {
 	// Authors is a list of authors of the policy
 	Authors []string `yaml:",omitempty"`
-	// Changelog is the URL of the policy changelog
+	// Changelog is the URL of the policy changelog, a markdown file with a "## <version>" section per version
 	Changelog string `yaml:",omitempty"`
 	// Description is the policy description
 	Description string `yaml:",omitempty"`
 	// Documentation is the URL of the policy documentation
 	Documentation string `yaml:",omitempty"`
-	// Licenses is the policy license
+	// Licenses lists the SPDX license expressions of the policy, such as "Apache-2.0".
+	// They all apply: the published annotation joins them with "AND".
 	Licenses []string `yaml:",omitempty"`
 	// Source is the URL of the policy source code
 	Source string `yaml:",omitempty"`
