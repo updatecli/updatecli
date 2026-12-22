@@ -109,6 +109,20 @@ func TestChangelog(t *testing.T) {
 			},
 		},
 		{
+			name:       "downgrade to a tag with a release",
+			repository: "downgrade",
+			status:     http.StatusOK,
+			releases: `[
+				{"tag_name":"v2.0.0","description":"Newer"},
+				{"tag_name":"v1.0.0","description":"Older"}
+			]`,
+			from: "v2.0.0",
+			to:   "v1.0.0",
+			want: func(string) *result.Changelogs {
+				return &result.Changelogs{{Title: "v1.0.0", Body: "Older"}}
+			},
+		},
+		{
 			name:       "releases and tag endpoints fail",
 			repository: "broken",
 			status:     http.StatusNotFound,
@@ -165,6 +179,7 @@ func TestTagURL(t *testing.T) {
 		{url: "", want: "https://gitlab.com/group/sub/project/-/tags/v1.0.0"},
 		{url: "gitlab.example.com/api/v4", want: "https://gitlab.example.com/group/sub/project/-/tags/v1.0.0"},
 		{url: "https://user:secret@example.test/gitlab/?view=1#top", want: "https://example.test/gitlab/group/sub/project/-/tags/v1.0.0"},
+		{url: "https://example.test/gitlab/api/v4?view=1#top", want: "https://example.test/gitlab/group/sub/project/-/tags/v1.0.0"},
 	}
 
 	for _, tt := range tests {

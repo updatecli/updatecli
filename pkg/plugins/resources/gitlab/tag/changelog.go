@@ -39,8 +39,17 @@ func (g *Gitlab) Changelog(from, to string) *result.Changelogs {
 	// Release notes that don't include the target tag would describe an older
 	// version, e.g. when releases weren't created in version order. Tags come
 	// straight from the repository, so compare them as is.
-	if slices.ContainsFunc(changelogs, func(c result.Changelog) bool { return c.Title == to }) {
+	hasTo := func(c result.Changelog) bool { return c.Title == to }
+	if slices.ContainsFunc(changelogs, hasTo) {
 		return &changelogs
+	}
+
+	// A downgrade only selects the release of "from", so look up the release of
+	// "to" on its own before falling back to the tag. The releases are cached.
+	if err == nil && from != "" {
+		if own, _ := changelog.Search("", to); slices.ContainsFunc(own, hasTo) {
+			return &own
+		}
 	}
 
 	return g.tagChangelog(to)
@@ -89,14 +98,14 @@ func (g *Gitlab) getTag(name string) *gitlab.Tag {
 
 // tagURL returns the web page of a tag, without credentials, query or fragment.
 func (g *Gitlab) tagURL(tag string) (string, bool) {
-	instance := client.InstanceURL(client.EnsureValidURL(g.spec.URL))
-
-	baseURL, err := url.Parse(instance)
+	baseURL, err := url.Parse(client.EnsureValidURL(g.spec.URL))
 	if err != nil || baseURL.Host == "" {
 		// The parse error quotes the raw URL, credentials included, so leave it out.
 		log.Debugf("failed to build GitLab tag URL from %q", redact.URL(g.spec.URL))
 		return "", false
 	}
+	// Drop credentials, query and fragment first, so that an API path followed
+	// by a query is still recognized and stripped.
 	baseURL.User = nil
 	baseURL.RawQuery = ""
 	baseURL.ForceQuery = false
@@ -104,7 +113,7 @@ func (g *Gitlab) tagURL(tag string) (string, bool) {
 	baseURL.RawFragment = ""
 
 	return fmt.Sprintf("%s/%s/-/tags/%s",
-		strings.TrimRight(baseURL.String(), "/"),
+		strings.TrimRight(client.InstanceURL(baseURL.String()), "/"),
 		escapePathSegments(g.getPID()),
 		escapePathSegments(tag),
 	), true
