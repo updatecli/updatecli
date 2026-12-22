@@ -2,13 +2,16 @@ package helm
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
@@ -305,6 +308,59 @@ func TestChangelogOCIBuildMetadataAndUnknownDate(t *testing.T) {
 		assert.NotContains(t, (*changelogs)[0].Body, "0001-01-01")
 		assert.NotContains(t, (*changelogs)[0].Body, "Version created")
 	})
+}
+
+func TestChangelogOCIReviewFixes(t *testing.T) {
+	reg := newOCITestRegistry(t)
+	reg.pushChart(t, "1.5.0", nil)
+	reg.pushChartAs(t, "1.6.0_build.1", "1.6.0+build.1",
+		map[string]string{artifactHubChangesAnnotation: "- kind: fixed\n  description: build change\n"}, "2024-05-01T10:00:00Z")
+	reg.pushChart(t, "1.7.0", nil)
+
+	chart, err := New(Spec{URL: "oci://" + reg.host + "/charts", Name: "app"})
+	require.NoError(t, err)
+
+	t.Run("target given as a tag with encoded build metadata", func(t *testing.T) {
+		changelogs := chart.Changelog("1.5.0", "1.6.0_build.1")
+		require.NotNil(t, changelogs)
+		require.Len(t, *changelogs, 1)
+		assert.Equal(t, "1.6.0+build.1", (*changelogs)[0].Title)
+		assert.Contains(t, (*changelogs)[0].Body, "build change")
+	})
+
+	t.Run("current version that isn't a version describes the target", func(t *testing.T) {
+		for _, from := range []string{"", "latest", "~1.2"} {
+			changelogs := chart.Changelog(from, "1.6.0_build.1")
+			require.NotNil(t, changelogs, from)
+			require.Len(t, *changelogs, 1, from)
+			assert.Contains(t, (*changelogs)[0].Body, "app:1.6.0_build.1", from)
+		}
+	})
+
+	t.Run("unknown target isn't described as another version", func(t *testing.T) {
+		// Only 1.6.0+build.1 is in the range, and it isn't the target
+		assert.Nil(t, chart.Changelog("1.6.0+build.1", "1.6.9"))
+	})
+
+	t.Run("registry requests are bound to the context", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err := chart.getOCIRepoIndex(ctx, "1.5.0", "1.7.0")
+		require.ErrorIs(t, err, context.Canceled)
+	})
+}
+
+func TestCapOCITags(t *testing.T) {
+	var candidates []ociTag
+	for i := range ociChangelogMaxTags + 5 {
+		v := semver.New(1, uint64(i), 0, "", "")
+		candidates = append(candidates, ociTag{tag: v.String(), version: v})
+	}
+
+	capped := capOCITags(candidates, semver.New(1, 0, 0, "", ""))
+	require.Len(t, capped, ociChangelogMaxTags)
+	assert.Equal(t, fmt.Sprintf("1.%d.0", ociChangelogMaxTags+4), capped[0].tag, "the newest version is kept")
+	assert.Equal(t, "1.0.0", capped[len(capped)-1].tag, "the current version is kept")
 }
 
 // pushChart pushes a Helm chart whose config, holding its Chart.yaml metadata, can be read

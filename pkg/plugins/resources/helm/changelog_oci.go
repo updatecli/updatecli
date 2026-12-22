@@ -2,10 +2,12 @@ package helm
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,8 +20,27 @@ import (
 	"helm.sh/helm/v3/pkg/repo"
 )
 
-// ociCreatedAnnotation is the manifest annotation the Helm client sets to the time a chart was pushed
-const ociCreatedAnnotation = "org.opencontainers.image.created"
+const (
+	// ociCreatedAnnotation is the manifest annotation the Helm client sets to the time a chart was pushed
+	ociCreatedAnnotation = "org.opencontainers.image.created"
+	// ociChangelogTimeout bounds the registry requests made to build the changelog of an OCI chart
+	ociChangelogTimeout = 30 * time.Second
+	// ociChangelogMaxTags caps the chart versions read between the current and the target version,
+	// as reading each one costs registry pulls
+	ociChangelogMaxTags = 20
+)
+
+// ociTagToVersion returns the chart version a tag stands for. OCI tags can't hold "+", so Helm
+// pushes the build metadata of 1.6.0+build.1 under the tag 1.6.0_build.1.
+func ociTagToVersion(tag string) string {
+	return strings.ReplaceAll(tag, "_", "+")
+}
+
+// ociTag is a registry tag and the version it stands for
+type ociTag struct {
+	tag     string
+	version *semver.Version
+}
 
 /*
 getOCIRepoIndex returns a repository index holding the versions of an OCI Helm chart from
@@ -28,20 +49,17 @@ HTTP repository. An OCI registry hosts no index, but the config of a chart artif
 metadata of its Chart.yaml, annotations included.
 
 Only the tags parsed as a version within the range are read, and a tag that doesn't hold a
-Helm chart, or can't be read, is left out of the index.
+Helm chart, or can't be read, is left out of the index. When "from" isn't a version, only
+"to" is read, so the target chart can still be described. At most ociChangelogMaxTags
+versions are read: "from", "to" and the newest versions between them.
 */
-func (c *Chart) getOCIRepoIndex(from, to string) (repo.IndexFile, error) {
+func (c *Chart) getOCIRepoIndex(ctx context.Context, from, to string) (repo.IndexFile, error) {
 	index := repo.IndexFile{Entries: map[string]repo.ChartVersions{}}
 
 	refName := path.Join(strings.TrimPrefix(c.spec.URL, "oci://"), c.spec.Name)
 	repository, err := name.NewRepository(refName)
 	if err != nil {
 		return index, fmt.Errorf("invalid OCI Helm chart %s: %w", refName, err)
-	}
-
-	fromVersion, err := semver.NewVersion(from)
-	if err != nil {
-		return index, fmt.Errorf("invalid version %q: %w", from, err)
 	}
 
 	var toVersion *semver.Version
@@ -52,25 +70,43 @@ func (c *Chart) getOCIRepoIndex(from, to string) (repo.IndexFile, error) {
 		}
 	}
 
-	tags, err := remote.List(repository, c.options...)
+	// A target can report any value, or none, as the current version
+	fromVersion, err := semver.NewVersion(from)
+	if err != nil {
+		if toVersion == nil {
+			return index, fmt.Errorf("invalid version %q: %w", from, err)
+		}
+		log.Debugf("%q isn't a version, only the OCI Helm chart version %q is read", from, to)
+		fromVersion = toVersion
+	}
+
+	options := append(slices.Clone(c.options), remote.WithContext(ctx))
+
+	tags, err := remote.List(repository, options...)
 	if err != nil {
 		return index, fmt.Errorf("unable to list versions for OCI Helm chart %s: %w", repository, err)
 	}
 
+	var candidates []ociTag
 	for _, tag := range tags {
-		// OCI tags can't hold "+", so Helm pushes the build metadata of 1.6.0+build.1
-		// under the tag 1.6.0_build.1. The tag itself is still what the registry knows.
-		version, err := semver.NewVersion(strings.ReplaceAll(tag, "_", "+"))
+		version, err := semver.NewVersion(ociTagToVersion(tag))
 		if err != nil {
 			continue
 		}
 		if version.LessThan(fromVersion) || (toVersion != nil && version.GreaterThan(toVersion)) {
 			continue
 		}
+		candidates = append(candidates, ociTag{tag: tag, version: version})
+	}
 
-		chartVersion, err := c.getOCIChartVersion(repository, tag)
+	for _, candidate := range capOCITags(candidates, fromVersion) {
+		chartVersion, err := c.getOCIChartVersion(repository, candidate.tag, options)
 		if err != nil {
-			log.Debugf("ignoring the OCI tag %q: %s", tag, err)
+			// Once the deadline is reached, every request fails, and the index would miss versions
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return index, fmt.Errorf("unable to read OCI Helm chart %s: %w", repository, ctxErr)
+			}
+			log.Debugf("ignoring the OCI tag %q: %s", candidate.tag, err)
 			continue
 		}
 		if chartVersion == nil {
@@ -83,11 +119,49 @@ func (c *Chart) getOCIRepoIndex(from, to string) (repo.IndexFile, error) {
 	return index, nil
 }
 
+/*
+capOCITags returns at most ociChangelogMaxTags tags, newest first. The newest tags are kept,
+as they lead to the target version, and so are the tags of "from", which the forge
+releases are searched from.
+*/
+func capOCITags(candidates []ociTag, fromVersion *semver.Version) []ociTag {
+	slices.SortStableFunc(candidates, func(a, b ociTag) int {
+		return b.version.Compare(a.version)
+	})
+
+	if len(candidates) <= ociChangelogMaxTags {
+		return candidates
+	}
+
+	var capped, fromTags []ociTag
+	for _, candidate := range candidates {
+		if candidate.version.Equal(fromVersion) {
+			fromTags = append(fromTags, candidate)
+			continue
+		}
+		if len(capped) < ociChangelogMaxTags-1 {
+			capped = append(capped, candidate)
+		}
+	}
+
+	log.Debugf("only the %d newest of %d OCI Helm chart versions are read for the changelog", len(capped), len(candidates)-len(fromTags))
+
+	return append(capped, fromTags...)
+}
+
 // getOCIChartVersion returns the chart version a tag holds, or nil if the tag doesn't hold a Helm chart
-func (c *Chart) getOCIChartVersion(repository name.Repository, tag string) (*repo.ChartVersion, error) {
+func (c *Chart) getOCIChartVersion(repository name.Repository, tag string, options []remote.Option) (*repo.ChartVersion, error) {
 	ref := repository.Tag(tag)
 
-	descriptor, err := remote.Get(ref, c.options...)
+	// A HEAD request, which registries such as Docker Hub don't count as a pull, rejects the
+	// tag of an image or an index without fetching its manifest. A failed one carries no
+	// detail, so the manifest is fetched instead, as isHelmChart does.
+	head, err := remote.Head(ref, options...)
+	if err == nil && !mayBeHelmChart(head.MediaType) {
+		return nil, nil
+	}
+
+	descriptor, err := remote.Get(ref, options...)
 	if err != nil {
 		return nil, fmt.Errorf("unable to get the manifest of %s: %w", ref.Name(), err)
 	}
@@ -105,7 +179,7 @@ func (c *Chart) getOCIChartVersion(repository name.Repository, tag string) (*rep
 		return nil, nil
 	}
 
-	layer, err := remote.Layer(repository.Digest(manifest.Config.Digest.String()), c.options...)
+	layer, err := remote.Layer(repository.Digest(manifest.Config.Digest.String()), options...)
 	if err != nil {
 		return nil, fmt.Errorf("unable to get the config of %s: %w", ref.Name(), err)
 	}
@@ -128,7 +202,7 @@ func (c *Chart) getOCIChartVersion(repository name.Repository, tag string) (*rep
 	}
 
 	if metadata.Version == "" {
-		metadata.Version = strings.ReplaceAll(tag, "_", "+")
+		metadata.Version = ociTagToVersion(tag)
 	}
 
 	chartVersion := &repo.ChartVersion{

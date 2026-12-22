@@ -56,8 +56,14 @@ func (c Chart) Changelog(from, to string) *result.Changelogs {
 	var err error
 
 	if strings.HasPrefix(c.spec.URL, "oci://") {
+		// The versions can be registry tags, which encode build metadata, as the source's output
+		from, to = ociTagToVersion(from), ociTagToVersion(to)
+
+		ctx, cancel := context.WithTimeout(context.Background(), ociChangelogTimeout)
+		defer cancel()
+
 		// An OCI registry hosts no repository index, so one is built from the chart artifacts
-		index, err = c.getOCIRepoIndex(from, to)
+		index, err = c.getOCIRepoIndex(ctx, from, to)
 	} else {
 		// TODO: propagate ctx when Changelog interface gains context.Context
 		index, err = c.GetRepoIndexFromURL(context.TODO())
@@ -71,16 +77,6 @@ func (c Chart) Changelog(from, to string) *result.Changelogs {
 	// Get picks the first match, so sort first: an OCI index keeps the registry's tag order.
 	index.SortEntries()
 
-	// Describe the version the changelog leads to, which a fresh resource doesn't know as its found version.
-	e, err := index.Get(c.spec.Name, to)
-	if to == "" || err != nil {
-		e, err = index.Get(c.spec.Name, c.foundVersion.OriginalVersion)
-	}
-	if err != nil {
-		log.Debugf("failed to get helm chart information: %s", err)
-		return nil
-	}
-
 	changelogs := c.getChangelogsFromArtifactHubAnnotations(index, from, to)
 
 	if len(changelogs) > 0 {
@@ -92,6 +88,12 @@ func (c Chart) Changelog(from, to string) *result.Changelogs {
 	changelogs = c.getChangelogsFromForgeReleases(index, from, to)
 	if len(changelogs) > 0 {
 		return &changelogs
+	}
+
+	e, err := c.getTargetChartVersion(index, to)
+	if err != nil {
+		log.Debugf("failed to get helm chart information: %s", err)
+		return nil
 	}
 
 	t := template.Must(template.New("changelog").Parse(CHANGELOGTEMPLATE))
@@ -129,6 +131,23 @@ func (c Chart) Changelog(from, to string) *result.Changelogs {
 			PublishedAt: formatCreated(e.Created),
 		},
 	}
+}
+
+/*
+getTargetChartVersion returns the chart version the changelog leads to, "to" or else the found
+version, which a fresh resource doesn't know. An empty version is never looked up, as the
+index would answer its first entry, which may not be the target version.
+*/
+func (c Chart) getTargetChartVersion(index repo.IndexFile, to string) (*repo.ChartVersion, error) {
+	for _, version := range []string{to, c.foundVersion.OriginalVersion} {
+		if version == "" {
+			continue
+		}
+		if e, err := index.Get(c.spec.Name, version); err == nil {
+			return e, nil
+		}
+	}
+	return nil, fmt.Errorf("no version %q of the chart %q found", to, c.spec.Name)
 }
 
 // formatCreated returns the creation time of a chart version, or nothing when it isn't known,
