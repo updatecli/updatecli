@@ -139,6 +139,24 @@ type Spec struct {
 	// ```
 	//
 	Assignees []string `yaml:",omitempty"`
+	// "labels" defines the names of existing labels to add to the pull request.
+	//
+	// remark:
+	//   * labels are added when target changes create or update a pull request.
+	//   * Updatecli looks up repository labels ("read:issue") first, then organization labels
+	//     ("read:organization"). Archived and unknown labels are skipped.
+	//   * adding labels to an existing pull request requires "write:issue".
+	//   * removing a name from this list doesn't remove the label from the pull request.
+	//   * ambiguous names and conflicting exclusive labels fail the action.
+	//
+	// example:
+	// ```
+	//   labels:
+	//     - dependencies
+	//     - go
+	// ```
+	//
+	Labels []string `yaml:",omitempty"`
 	// "reviewers" defines the usernames to request a review from.
 	//
 	// default:
