@@ -17,6 +17,12 @@ import (
 	"github.com/updatecli/updatecli/pkg/plugins/utils/oci"
 )
 
+const (
+	// maxChangelogSize is the largest changelog Updatecli downloads, in bytes. The URL comes
+	// from whoever published the policy, so the download must be bounded.
+	maxChangelogSize int64 = 5 << 20
+)
+
 // Changelog returns the changelog of the versions after "from" up to "to", read from the markdown
 // file the changelog annotation of the "to" version links to, as "updatecli manifest push" sets
 // it from the policy metadata. It returns nil if none could be found.
@@ -123,7 +129,16 @@ func fetchChangelog(u *url.URL) ([]byte, error) {
 		return nil, fmt.Errorf("unexpected status %s", resp.Status)
 	}
 
-	return io.ReadAll(resp.Body)
+	content, err := io.ReadAll(io.LimitReader(resp.Body, maxChangelogSize+1))
+	if err != nil {
+		return nil, err
+	}
+
+	if int64(len(content)) > maxChangelogSize {
+		return nil, fmt.Errorf("changelog larger than %d bytes", maxChangelogSize)
+	}
+
+	return content, nil
 }
 
 // selectVersions returns the titles, in their order, of the versions after "from" up to "to".

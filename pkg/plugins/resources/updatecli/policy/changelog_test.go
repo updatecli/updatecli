@@ -1,6 +1,10 @@
 package policy
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -129,4 +133,17 @@ func TestSelectVersions(t *testing.T) {
 			assert.Equal(t, tt.expected, selectVersions(titles, tt.from, tt.to))
 		})
 	}
+}
+
+func TestFetchChangelogTooLarge(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("a", int(maxChangelogSize)+1)))
+	}))
+	t.Cleanup(server.Close)
+
+	u, err := url.Parse(server.URL + "/CHANGELOG.md")
+	require.NoError(t, err)
+
+	_, err = fetchChangelog(u)
+	assert.Error(t, err)
 }
