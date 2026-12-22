@@ -18,6 +18,7 @@ func TestChangelog(t *testing.T) {
 		repository string
 		status     int
 		releases   string
+		release    string
 		tag        string
 		from       string
 		to         string
@@ -123,6 +124,25 @@ func TestChangelog(t *testing.T) {
 			},
 		},
 		{
+			// "v1.0.0" and "1.0.0" are the same version, so the searches pick
+			// whichever comes first. The release of the exact tag still wins.
+			name:       "downgrade to a tag that only differs by prefix",
+			repository: "prefixed",
+			status:     http.StatusOK,
+			releases: `[
+				{"tag_name":"v2.0.0","description":"Newer"},
+				{"tag_name":"v1.0.0","description":"Prefixed"},
+				{"tag_name":"1.0.0","description":"Plain"}
+			]`,
+			release: `{"tag_name":"1.0.0","description":"Plain","released_at":"2026-01-01T00:00:00Z"}`,
+			tag:     `{"name":"1.0.0","message":"Tagged 1.0.0"}`,
+			from:    "v2.0.0",
+			to:      "1.0.0",
+			want: func(string) *result.Changelogs {
+				return &result.Changelogs{{Title: "1.0.0", Body: "Plain", PublishedAt: "2026-01-01 00:00:00 +0000 UTC"}}
+			},
+		},
+		{
 			name:       "releases and tag endpoints fail",
 			repository: "broken",
 			status:     http.StatusNotFound,
@@ -149,6 +169,8 @@ func TestChangelog(t *testing.T) {
 				case strings.HasSuffix(r.URL.Path, "/releases"):
 					w.WriteHeader(tt.status)
 					fmt.Fprint(w, tt.releases)
+				case strings.Contains(r.URL.Path, "/releases/") && tt.release != "":
+					fmt.Fprint(w, tt.release)
 				case strings.Contains(r.URL.Path, "/repository/tags/") && tt.tag != "":
 					fmt.Fprint(w, tt.tag)
 				default:

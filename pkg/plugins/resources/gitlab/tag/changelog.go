@@ -52,7 +52,35 @@ func (g *Gitlab) Changelog(from, to string) *result.Changelogs {
 		}
 	}
 
+	// Both searches match releases by version, so "v1.0.0" can stand in for
+	// "1.0.0". Ask for the release of the exact tag before using the tag itself.
+	if release := g.releaseChangelog(to); release != nil {
+		return release
+	}
+
 	return g.tagChangelog(to)
+}
+
+// releaseChangelog returns the release notes of the release named after the tag,
+// or nil if there is no such release.
+func (g *Gitlab) releaseChangelog(tag string) *result.Changelogs {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	r, _, err := g.client.Releases.GetRelease(g.getPID(), tag, gitlab.WithContext(ctx))
+	if err != nil || r == nil || r.TagName != tag {
+		if err != nil {
+			log.Debugf("failed to retrieve GitLab release %q: %s",
+				tag, strings.ReplaceAll(err.Error(), g.spec.URL, redact.URL(g.spec.URL)))
+		}
+		return nil
+	}
+
+	entry := result.Changelog{Title: r.TagName, Body: r.Description, URL: r.Links.Self}
+	if date, ok := gitlabChangelog.ReleaseDate(r); ok {
+		entry.PublishedAt = date.String()
+	}
+	return &result.Changelogs{entry}
 }
 
 // tagChangelog returns a single entry for the tag, carrying its message when it is
