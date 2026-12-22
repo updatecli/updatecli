@@ -33,12 +33,17 @@ type ImageVersion struct {
 }
 
 // ParseImageVersion returns the version of image held by value, written "<tag>", "<image>:<tag>",
-// or either followed by "@<digest>", as sources output and targets hold them. A value that
-// names another image, such as "unknown", is taken as a tag.
+// or either followed by "@<digest>", as sources output and targets hold them. A value without
+// path nor colon, such as "unknown", is a tag.
 func ParseImageVersion(image, value string) ImageVersion {
 	value, digest, _ := strings.Cut(strings.TrimSpace(value), "@")
 	if value == "" {
 		return ImageVersion{Digest: digest}
+	}
+
+	// A value without path nor colon is a tag, as sources output it.
+	if !strings.ContainsAny(value, "/:") {
+		return ImageVersion{Tag: value, Digest: digest}
 	}
 
 	// The last path segment holds the tag; a colon before it is a registry port.

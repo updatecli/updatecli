@@ -137,12 +137,16 @@ func (d *DockerDigest) Changelog(from, to string) *result.Changelogs {
 }
 
 // changelogVersions returns the image versions "from" and "to" hold. With "hidetag", the source
-// returns only the digest of spec.tag, so "to" gets the tag of the spec.
+// returns only the digest of spec.tag, so "to" gets the tag the source resolved.
 func (d *DockerDigest) changelogVersions(from, to string) (fromVersion, toVersion dockerimage.ImageVersion) {
 	toVersion = dockerimage.ParseImageVersion(d.spec.Image, to)
 	if toVersion.Tag == "" {
-		tag, _, _ := strings.Cut(d.spec.Tag, "@")
-		toVersion.Tag = strings.TrimPrefix(tag, ":")
+		// The tag the source resolves: spec.tag without digest, or "latest" when unset.
+		toVersion.Tag = "latest"
+		if d.spec.Tag != "" {
+			tag, _, _ := strings.Cut(d.spec.Tag, "@")
+			toVersion.Tag = strings.TrimPrefix(tag, ":")
+		}
 	}
 
 	return dockerimage.ParseImageVersion(d.spec.Image, from), toVersion

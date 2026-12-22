@@ -178,7 +178,8 @@ func TestParseImageVersion(t *testing.T) {
 		{value: "@sha256:abc", expected: ImageVersion{Digest: "sha256:abc"}},
 		{value: "nginx:1.25", expected: ImageVersion{Tag: "1.25"}},
 		{value: "docker.io/library/nginx:1.25@sha256:abc", expected: ImageVersion{Tag: "1.25", Digest: "sha256:abc"}},
-		{value: "nginx", expected: ImageVersion{}},
+		{value: "nginx", expected: ImageVersion{Tag: "nginx"}},
+		{value: "library/nginx", expected: ImageVersion{}},
 		{value: "unknown", expected: ImageVersion{Tag: "unknown"}},
 		{value: "", expected: ImageVersion{}},
 	}

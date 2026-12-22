@@ -34,6 +34,12 @@ func TestChangelogVersions(t *testing.T) {
 			expectedFrom: dockerimage.ImageVersion{Tag: "unknown"},
 			expectedTo:   dockerimage.ImageVersion{Tag: "1.27", Digest: digest},
 		},
+		{
+			name:       "hidetag without tag resolves latest",
+			spec:       Spec{Image: "nginx", HideTag: true},
+			to:         "@" + digest,
+			expectedTo: dockerimage.ImageVersion{Tag: "latest", Digest: digest},
+		},
 	}
 
 	for _, tt := range testdata {
