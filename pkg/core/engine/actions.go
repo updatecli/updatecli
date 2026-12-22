@@ -17,13 +17,14 @@ func (e *Engine) runActions(ctx context.Context) error {
 
 	log.Title("Actions")
 
+	checked := map[string]bool{}
 	for id := range e.Pipelines {
 		pipeline := e.Pipelines[id]
 		// A pipeline rejected because its scm failed to clone, or waiting for an earlier version filter,
 		// never ran, so it must not publish or merge anything.
 		if len(pipeline.Actions) > 0 && !e.skipsActions(pipeline) {
 			stopCapture := pipeline.CaptureConsoleOutput()
-			if err := pipeline.RunActions(ctx); err != nil {
+			if err := pipeline.RunActions(ctx, checked); err != nil {
 				errs = append(errs, err.Error())
 				pipeline.Report.Result = result.FAILURE
 				log.Errorf("action stage:\t%q", err.Error())
