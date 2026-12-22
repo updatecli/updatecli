@@ -97,6 +97,14 @@ func (e *Engine) LoadConfigurations() error {
 				}
 			}
 
+			reportFailure := func(err error) {
+				e.Reports = append(e.Reports, reports.Report{
+					Name:   fmt.Sprintf("Loading manifest %q", manifestFile),
+					Result: result.FAILURE,
+					Err:    err.Error(),
+				})
+			}
+
 			loadedConfigurations, err := config.New(
 				config.Option{
 					PartialFiles:      manifestPartials,
@@ -124,13 +132,7 @@ func (e *Engine) LoadConfigurations() error {
 				formatErr()
 
 				errs = append(errs, err)
-				e.Reports = append(e.Reports,
-					reports.Report{
-						Name:   fmt.Sprintf("Loading manifest %q", manifestFile),
-						Result: result.FAILURE,
-						Err:    err.Error(),
-					},
-				)
+				reportFailure(err)
 				continue
 			}
 
@@ -139,78 +141,11 @@ func (e *Engine) LoadConfigurations() error {
 				continue
 			}
 
-			// Expand search SCMs before initializing pipelines.
-			// Appended configurations may contain other searches, so visit them too.
-			for j := 0; j < len(loadedConfigurations); j++ {
-				for scmID, scmConfig := range loadedConfigurations[j].Spec.SCMs {
-					switch scmConfig.Kind {
-					case githubsearch.Kind:
-
-						log.Debugf("Processing githubsearch scm %q for potential multiple repository discovery", scmID)
-
-						ctx := context.Background()
-						autodiscoveryScms, err := githubsearch.New(scmConfig.Spec)
-						if err != nil {
-							return fmt.Errorf("unable to instantiate githubsearch scm %q: %w", scmID, err)
-						}
-						discoveredSCms, err := autodiscoveryScms.ScmsGenerator(ctx)
-						if err != nil {
-							return fmt.Errorf("unable to generate scm specs for githubsearch scm %q: %w", scmID, err)
-						}
-
-						loadedConfigurations, err = expandSCMConfigurations(loadedConfigurations, j, scmID, github.Kind, discoveredSCms)
-						if err != nil {
-							return err
-						}
-						for _, spec := range discoveredSCms[1:] {
-							log.Debugf("githubsearch scm %q added new pipeline configuration for repository %s/%s", scmID, spec.Owner, spec.Repository)
-						}
-
-					case azuredevopssearch.Kind:
-
-						log.Debugf("Processing azuredevopssearch scm %q for potential multiple repository discovery", scmID)
-
-						ctx := context.Background()
-						azdoSearchScms, err := azuredevopssearch.New(scmConfig.Spec)
-						if err != nil {
-							return fmt.Errorf("unable to instantiate azuredevopssearch scm %q: %w", scmID, err)
-						}
-						discoveredAzureDevOpsSCms, err := azdoSearchScms.ScmsGenerator(ctx)
-						if err != nil {
-							return fmt.Errorf("unable to generate scm specs for azuredevopssearch scm %q: %w", scmID, err)
-						}
-
-						loadedConfigurations, err = expandSCMConfigurations(loadedConfigurations, j, scmID, azuredevops.Kind, discoveredAzureDevOpsSCms)
-						if err != nil {
-							return err
-						}
-						for _, spec := range discoveredAzureDevOpsSCms[1:] {
-							log.Debugf("azuredevopssearch scm %q added new pipeline configuration for repository %s/%s", scmID, spec.Project, spec.Repository)
-						}
-
-					case gitlabsearch.Kind:
-
-						log.Debugf("Processing gitlabsearch scm %q for potential multiple repository discovery", scmID)
-
-						ctx := context.Background()
-						glSearchScms, err := gitlabsearch.New(scmConfig.Spec)
-						if err != nil {
-							return fmt.Errorf("unable to instantiate gitlabsearch scm %q: %w", scmID, err)
-						}
-						discoveredGitLabSCms, err := glSearchScms.ScmsGenerator(ctx)
-						if err != nil {
-							return fmt.Errorf("unable to generate scm specs for gitlabsearch scm %q: %w", scmID, err)
-						}
-
-						loadedConfigurations, err = expandSCMConfigurations(loadedConfigurations, j, scmID, gitlab.Kind, discoveredGitLabSCms)
-						if err != nil {
-							return err
-						}
-						for _, spec := range discoveredGitLabSCms[1:] {
-							log.Debugf("gitlabsearch scm %q added new pipeline configuration for repository %s/%s", scmID, spec.Owner, spec.Repository)
-						}
-					}
-				}
+			loadedConfigurations, err = expandSearchSCMs(loadedConfigurations)
+			if err != nil {
+				// Previously loaded pipelines can still run, so the summary must include this failure.
+				reportFailure(err)
+				return err
 			}
 
 			log.Debugf("Loaded %d pipeline configuration(s) from %q", len(loadedConfigurations), manifestFile)
@@ -260,6 +195,70 @@ func (e *Engine) LoadConfigurations() error {
 	}
 
 	return nil
+}
+
+// expandSearchSCMs expands searches before initializing pipelines.
+func expandSearchSCMs(configurations []config.Config) ([]config.Config, error) {
+	ctx := context.Background()
+	// Appended configurations may contain other searches, so visit them too.
+	for i := 0; i < len(configurations); i++ {
+		for scmID, scmConfig := range configurations[i].Spec.SCMs {
+			switch scmConfig.Kind {
+			case githubsearch.Kind:
+				log.Debugf("Processing githubsearch scm %q for potential multiple repository discovery", scmID)
+				search, err := githubsearch.New(scmConfig.Spec)
+				if err != nil {
+					return nil, fmt.Errorf("unable to instantiate githubsearch scm %q: %w", scmID, err)
+				}
+				specs, err := search.ScmsGenerator(ctx)
+				if err != nil {
+					return nil, fmt.Errorf("unable to generate scm specs for githubsearch scm %q: %w", scmID, err)
+				}
+				configurations, err = expandSCMConfigurations(configurations, i, scmID, github.Kind, specs)
+				if err != nil {
+					return nil, err
+				}
+				for _, spec := range specs[1:] {
+					log.Debugf("githubsearch scm %q added new pipeline configuration for repository %s/%s", scmID, spec.Owner, spec.Repository)
+				}
+			case azuredevopssearch.Kind:
+				log.Debugf("Processing azuredevopssearch scm %q for potential multiple repository discovery", scmID)
+				search, err := azuredevopssearch.New(scmConfig.Spec)
+				if err != nil {
+					return nil, fmt.Errorf("unable to instantiate azuredevopssearch scm %q: %w", scmID, err)
+				}
+				specs, err := search.ScmsGenerator(ctx)
+				if err != nil {
+					return nil, fmt.Errorf("unable to generate scm specs for azuredevopssearch scm %q: %w", scmID, err)
+				}
+				configurations, err = expandSCMConfigurations(configurations, i, scmID, azuredevops.Kind, specs)
+				if err != nil {
+					return nil, err
+				}
+				for _, spec := range specs[1:] {
+					log.Debugf("azuredevopssearch scm %q added new pipeline configuration for repository %s/%s", scmID, spec.Project, spec.Repository)
+				}
+			case gitlabsearch.Kind:
+				log.Debugf("Processing gitlabsearch scm %q for potential multiple repository discovery", scmID)
+				search, err := gitlabsearch.New(scmConfig.Spec)
+				if err != nil {
+					return nil, fmt.Errorf("unable to instantiate gitlabsearch scm %q: %w", scmID, err)
+				}
+				specs, err := search.ScmsGenerator(ctx)
+				if err != nil {
+					return nil, fmt.Errorf("unable to generate scm specs for gitlabsearch scm %q: %w", scmID, err)
+				}
+				configurations, err = expandSCMConfigurations(configurations, i, scmID, gitlab.Kind, specs)
+				if err != nil {
+					return nil, err
+				}
+				for _, spec := range specs[1:] {
+					log.Debugf("gitlabsearch scm %q added new pipeline configuration for repository %s/%s", scmID, spec.Owner, spec.Repository)
+				}
+			}
+		}
+	}
+	return configurations, nil
 }
 
 // expandSCMConfigurations replaces a search SCM and copies its pipeline for each additional result.
