@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/go-viper/mapstructure/v2"
-	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/git"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/gitgeneric"
@@ -77,6 +76,9 @@ type Spec struct {
 	// default:
 	//   0, which means no limit
 	//
+	// remark:
+	//   * the changelog lists the commits since the previous hash only if that commit was fetched.
+	//
 	Depth *int `yaml:",omitempty"`
 	// "url" defines the Git repository URL to clone.
 	//
@@ -86,6 +88,10 @@ type Spec struct {
 	//
 	// remark:
 	//   * "url" overrides "path" and the working directory provided by the scm configuration.
+	//   * only a source with "url" returns a changelog: the commits between the previous and the new hash,
+	//     plus a link to compare them on GitHub or GitLab.
+	//   * the changelog of a private repository also appears in public pull requests,
+	//     use "--disable-changelog" to leave it out.
 	//
 	// example:
 	//   * url: git@github.com:updatecli/updatecli.git
@@ -145,18 +151,19 @@ func New(spec interface{}) (*GitCommit, error) {
 	}, nil
 }
 
-// Changelog returns nil because changelogs are not supported by this resource.
-func (gc *GitCommit) Changelog(from, to string) *result.Changelogs {
-	return nil
-}
-
-func (gc *GitCommit) clone() (string, error) {
-	g, err := git.New(git.Spec{
+// scm returns the git repository set by "url".
+func (gc *GitCommit) scm() (*git.Git, error) {
+	return git.New(git.Spec{
 		URL:      gc.spec.URL,
 		Username: gc.spec.Username,
 		Password: gc.spec.Password,
 		Depth:    gc.spec.Depth,
 	}, "")
+}
+
+// clone clones the git repository
+func (gc *GitCommit) clone() (string, error) {
+	g, err := gc.scm()
 	if err != nil {
 		return "", err
 	}

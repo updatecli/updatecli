@@ -209,7 +209,7 @@ func getOriginalCommits(baseCommit, featureCommit *object.Commit) ([]CommitInfo,
 		}
 
 		// Extract commit title (first line of message)
-		title := strings.Split(strings.TrimSpace(c.Message), "\n")[0]
+		title := commitSubject(c.Message)
 
 		commits = append(commits, CommitInfo{
 			Hash:      c.Hash.String()[:8], // Short hash
