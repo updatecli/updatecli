@@ -54,6 +54,8 @@ URL:
 func (c Chart) Changelog(from, to string) *result.Changelogs {
 	var index repo.IndexFile
 	var err error
+	// omitted counts the OCI chart versions in range that were left out to keep the requests bounded
+	omitted := 0
 
 	if strings.HasPrefix(c.spec.URL, "oci://") {
 		// The versions can be registry tags, which encode build metadata, as the source's output
@@ -63,7 +65,7 @@ func (c Chart) Changelog(from, to string) *result.Changelogs {
 		defer cancel()
 
 		// An OCI registry hosts no repository index, so one is built from the chart artifacts
-		index, err = c.getOCIRepoIndex(ctx, from, to)
+		index, omitted, err = c.getOCIRepoIndex(ctx, from, to)
 	} else {
 		// TODO: propagate ctx when Changelog interface gains context.Context
 		index, err = c.GetRepoIndexFromURL(context.TODO())
@@ -80,14 +82,14 @@ func (c Chart) Changelog(from, to string) *result.Changelogs {
 	changelogs := c.getChangelogsFromArtifactHubAnnotations(index, from, to)
 
 	if len(changelogs) > 0 {
-		return &changelogs
+		return withOmittedNote(changelogs, omitted, from)
 	}
 
 	log.Debugf("no changelog found in %s annotation for versions between %s and %s", artifactHubChangesAnnotation, from, to)
 
 	changelogs = c.getChangelogsFromForgeReleases(index, from, to)
 	if len(changelogs) > 0 {
-		return &changelogs
+		return withOmittedNote(changelogs, omitted, from)
 	}
 
 	e, err := c.getTargetChartVersion(index, to)
@@ -124,13 +126,26 @@ func (c Chart) Changelog(from, to string) *result.Changelogs {
 	}
 
 	changelog := buffer.String()
-	return &result.Changelogs{
+	return withOmittedNote(result.Changelogs{
 		{
 			Title:       from,
 			Body:        changelog,
 			PublishedAt: formatCreated(e.Created),
 		},
+	}, omitted, from)
+}
+
+// withOmittedNote adds an entry saying how many older chart versions the changelog leaves out,
+// so a partial list doesn't read as the full history since "from".
+func withOmittedNote(changelogs result.Changelogs, omitted int, from string) *result.Changelogs {
+	if omitted > 0 {
+		changelogs = append(changelogs, result.Changelog{
+			Title: "Older versions",
+			Body: fmt.Sprintf("%d chart versions released after %s aren't listed here, only the newest ones are read.",
+				omitted, from),
+		})
 	}
+	return &changelogs
 }
 
 /*

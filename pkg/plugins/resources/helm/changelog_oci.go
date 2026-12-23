@@ -51,22 +51,23 @@ metadata of its Chart.yaml, annotations included.
 Only the tags parsed as a version within the range are read, and a tag that doesn't hold a
 Helm chart, or can't be read, is left out of the index. When "from" isn't a version, only
 "to" is read, so the target chart can still be described. At most ociChangelogMaxTags
-versions are read: "from", "to" and the newest versions between them.
+versions are read: "from", "to" and the newest versions between them. The number of versions
+left out of the range is returned too.
 */
-func (c *Chart) getOCIRepoIndex(ctx context.Context, from, to string) (repo.IndexFile, error) {
+func (c *Chart) getOCIRepoIndex(ctx context.Context, from, to string) (repo.IndexFile, int, error) {
 	index := repo.IndexFile{Entries: map[string]repo.ChartVersions{}}
 
 	refName := path.Join(strings.TrimPrefix(c.spec.URL, "oci://"), c.spec.Name)
 	repository, err := name.NewRepository(refName)
 	if err != nil {
-		return index, fmt.Errorf("invalid OCI Helm chart %s: %w", refName, err)
+		return index, 0, fmt.Errorf("invalid OCI Helm chart %s: %w", refName, err)
 	}
 
 	var toVersion *semver.Version
 	if to != "" {
 		toVersion, err = semver.NewVersion(to)
 		if err != nil {
-			return index, fmt.Errorf("invalid version %q: %w", to, err)
+			return index, 0, fmt.Errorf("invalid version %q: %w", to, err)
 		}
 	}
 
@@ -74,7 +75,7 @@ func (c *Chart) getOCIRepoIndex(ctx context.Context, from, to string) (repo.Inde
 	fromVersion, err := semver.NewVersion(from)
 	if err != nil {
 		if toVersion == nil {
-			return index, fmt.Errorf("invalid version %q: %w", from, err)
+			return index, 0, fmt.Errorf("invalid version %q: %w", from, err)
 		}
 		log.Debugf("%q isn't a version, only the OCI Helm chart version %q is read", from, to)
 		fromVersion = toVersion
@@ -84,7 +85,7 @@ func (c *Chart) getOCIRepoIndex(ctx context.Context, from, to string) (repo.Inde
 
 	tags, err := remote.List(repository, options...)
 	if err != nil {
-		return index, fmt.Errorf("unable to list versions for OCI Helm chart %s: %w", repository, err)
+		return index, 0, fmt.Errorf("unable to list versions for OCI Helm chart %s: %w", repository, err)
 	}
 
 	var candidates []ociTag
@@ -102,12 +103,13 @@ func (c *Chart) getOCIRepoIndex(ctx context.Context, from, to string) (repo.Inde
 		candidates = append(candidates, ociTag{tag: tag, version: version})
 	}
 
-	for _, candidate := range capOCITags(candidates, fromVersion, toVersion) {
+	capped, omitted := capOCITags(candidates, fromVersion, toVersion)
+	for _, candidate := range capped {
 		chartVersion, err := c.getOCIChartVersion(repository, candidate.tag, options)
 		if err != nil {
 			// Once the deadline is reached, every request fails, and the index would miss versions
 			if ctxErr := ctx.Err(); ctxErr != nil {
-				return index, fmt.Errorf("unable to read OCI Helm chart %s: %w", repository, ctxErr)
+				return index, omitted, fmt.Errorf("unable to read OCI Helm chart %s: %w", repository, ctxErr)
 			}
 			log.Debugf("ignoring the OCI tag %q: %s", candidate.tag, err)
 			continue
@@ -119,7 +121,7 @@ func (c *Chart) getOCIRepoIndex(ctx context.Context, from, to string) (repo.Inde
 		index.Entries[c.spec.Name] = append(index.Entries[c.spec.Name], chartVersion)
 	}
 
-	return index, nil
+	return index, omitted, nil
 }
 
 /*
@@ -128,28 +130,39 @@ as they lead to the target version, and so are the tags of "from", which the for
 releases are searched from, and of "to". Those are matched by their full version, build
 metadata included, and count within the same budget as the other tags.
 */
-func capOCITags(candidates []ociTag, fromVersion, toVersion *semver.Version) []ociTag {
+func capOCITags(candidates []ociTag, fromVersion, toVersion *semver.Version) ([]ociTag, int) {
 	slices.SortStableFunc(candidates, func(a, b ociTag) int {
 		return b.version.Compare(a.version)
 	})
 
 	if len(candidates) <= ociChangelogMaxTags {
-		return candidates
+		return candidates, 0
 	}
 
+	// One tag per endpoint is reserved, so other spellings of the same version can't push
+	// the current or the target version out. Further spellings compete like any other tag.
 	var reserved, others []ociTag
+	var fromReserved, toReserved bool
 	for _, candidate := range candidates {
-		if sameOCIVersion(candidate.version, fromVersion) || sameOCIVersion(candidate.version, toVersion) {
-			if len(reserved) < ociChangelogMaxTags {
-				reserved = append(reserved, candidate)
+		switch {
+		case !fromReserved && sameOCIVersion(candidate.version, fromVersion):
+			fromReserved = true
+			if sameOCIVersion(candidate.version, toVersion) {
+				toReserved = true
 			}
-			continue
+			reserved = append(reserved, candidate)
+		case !toReserved && sameOCIVersion(candidate.version, toVersion):
+			toReserved = true
+			reserved = append(reserved, candidate)
+		default:
+			others = append(others, candidate)
 		}
-		others = append(others, candidate)
 	}
 
 	room := ociChangelogMaxTags - len(reserved)
+	omitted := 0
 	if len(others) > room {
+		omitted = len(others) - room
 		others = others[:room]
 	}
 
@@ -160,7 +173,7 @@ func capOCITags(candidates []ociTag, fromVersion, toVersion *semver.Version) []o
 		return b.version.Compare(a.version)
 	})
 
-	return capped
+	return capped, omitted
 }
 
 // sameOCIVersion tells if two versions are the same, build metadata included

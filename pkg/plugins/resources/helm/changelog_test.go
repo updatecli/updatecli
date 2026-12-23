@@ -345,7 +345,7 @@ func TestChangelogOCIReviewFixes(t *testing.T) {
 	t.Run("registry requests are bound to the context", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		_, err := chart.getOCIRepoIndex(ctx, "1.5.0", "1.7.0")
+		_, _, err := chart.getOCIRepoIndex(ctx, "1.5.0", "1.7.0")
 		require.ErrorIs(t, err, context.Canceled)
 	})
 }
@@ -360,10 +360,11 @@ func TestCapOCITags(t *testing.T) {
 			candidates = append(candidates, ociTag{tag: v.String(), version: v})
 		}
 
-		capped := capOCITags(candidates, from, nil)
+		capped, omitted := capOCITags(candidates, from, nil)
 		require.Len(t, capped, ociChangelogMaxTags)
 		assert.Equal(t, fmt.Sprintf("1.%d.0", ociChangelogMaxTags+4), capped[0].tag, "the newest version is kept")
 		assert.Equal(t, "1.0.0", capped[len(capped)-1].tag, "the current version is kept")
+		assert.Equal(t, 5, omitted)
 	})
 
 	t.Run("aliases of the current version share the budget", func(t *testing.T) {
@@ -374,7 +375,7 @@ func TestCapOCITags(t *testing.T) {
 			candidates = append(candidates, ociTag{tag: fmt.Sprintf("1.0.0_build.%d", i), version: v})
 		}
 
-		capped := capOCITags(candidates, from, nil)
+		capped, _ := capOCITags(candidates, from, nil)
 		assert.Len(t, capped, ociChangelogMaxTags)
 		assert.Contains(t, tagsOf(capped), "1.0.0")
 	})
@@ -390,11 +391,36 @@ func TestCapOCITags(t *testing.T) {
 		target, err := semver.NewVersion(fmt.Sprintf("2.0.0+build.%02d", ociChangelogMaxTags+1))
 		require.NoError(t, err)
 
-		capped := capOCITags(candidates, from, target)
+		capped, _ := capOCITags(candidates, from, target)
 		assert.Len(t, capped, ociChangelogMaxTags)
 		assert.Contains(t, tagsOf(capped), fmt.Sprintf("2.0.0_build.%02d", ociChangelogMaxTags+1))
 		assert.Contains(t, tagsOf(capped), "1.0.0")
 	})
+
+	t.Run("aliases of the target can't push out the current version", func(t *testing.T) {
+		target := semver.New(2, 0, 0, "", "")
+		var candidates []ociTag
+		// Leading-zero spellings all parse to 2.0.0 and sort before 1.0.0
+		for i := range ociChangelogMaxTags {
+			candidates = append(candidates, ociTag{tag: fmt.Sprintf("%s2.0.0", strings.Repeat("0", i+1)), version: target})
+		}
+		candidates = append(candidates, ociTag{tag: "1.0.0", version: from})
+
+		capped, _ := capOCITags(candidates, from, target)
+		assert.Len(t, capped, ociChangelogMaxTags)
+		assert.Contains(t, tagsOf(capped), "1.0.0")
+	})
+}
+
+func TestWithOmittedNote(t *testing.T) {
+	changelogs := result.Changelogs{{Title: "1.0.0", Body: "notes"}}
+
+	assert.Len(t, *withOmittedNote(changelogs, 0, "1.0.0"), 1)
+
+	noted := *withOmittedNote(changelogs, 3, "1.0.0")
+	require.Len(t, noted, 2)
+	assert.Equal(t, "Older versions", noted[1].Title)
+	assert.Contains(t, noted[1].Body, "3 chart versions released after 1.0.0")
 }
 
 func tagsOf(tags []ociTag) []string {
