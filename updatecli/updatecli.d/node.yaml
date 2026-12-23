@@ -60,9 +60,8 @@ targets:
     #{{- end }}
     sourceid: pnpm
     spec:
-      file: ".github/workflows/*.yaml"
-      searchpattern: true
-      key: '$.jobs.*.steps[?(@.uses =~ /^pnpm\/action-setup/)].with.version'
+      file: ".github/actions/setup-package-managers/action.yaml"
+      key: '$.runs.steps[?(@.uses =~ /^pnpm\/action-setup/)].with.version'
       engine: "yamlpath"
   node_gha_updatecli:
     name: 'deps: update node version to {{ source "node_version" }}"'
@@ -72,7 +71,6 @@ targets:
     #{{- end }}
     sourceid: node_version
     spec:
-      file: ".github/workflows/*.yaml"
-      searchpattern: true
-      key: '$.jobs.*.steps[?(@.uses =~ /^actions\/setup-node/)].with.node-version'
+      file: ".github/actions/setup-package-managers/action.yaml"
+      key: '$.runs.steps[?(@.uses =~ /^actions\/setup-node/)].with.node-version'
       engine: "yamlpath"

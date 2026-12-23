@@ -50,7 +50,6 @@ targets:
     #{{- end }}
     sourceid: uv
     spec:
-      file: ".github/workflows/*.yaml"
-      searchpattern: true
-      key: '$.jobs.*.steps[?(@.uses =~ /^astral-sh\/setup-uv/)].with.version'
+      file: ".github/actions/setup-package-managers/action.yaml"
+      key: '$.runs.steps[?(@.uses =~ /^astral-sh\/setup-uv/)].with.version'
       engine: "yamlpath"
