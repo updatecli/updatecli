@@ -5,13 +5,15 @@ import (
 	"strings"
 
 	"github.com/go-viper/mapstructure/v2"
-	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/plugins/scms/git"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/gitgeneric"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
+
+// keyHash is the value of "key" that makes the source return the hash of a tag.
+const keyHash = "hash"
 
 /*
 "gittag" defines the specification for manipulating Git tags.
@@ -114,6 +116,10 @@ type Spec struct {
 	//   * "url" is not needed when the repository is provided by "path" or by a "scmid".
 	//   * "url" overrides "path" and the working directory provided by the scm configuration.
 	//   * set "lsremote" to list the tags without cloning the repository. "url" is then required.
+	//   * only a source with "url" returns a changelog: the commits between the previous and the new tag,
+	//     plus a link to compare them on GitHub or GitLab.
+	//   * the changelog of a private repository also appears in public pull requests,
+	//     use "--disable-changelog" to leave it out.
 	//
 	// example:
 	//   * url: git@github.com:updatecli/updatecli.git
@@ -163,6 +169,7 @@ type Spec struct {
 	//   * tags are sorted alphabetically, like `git ls-remote --refs --tags`.
 	//     The default version filter "latest" then returns the last tag in alphabetical order,
 	//     so another version filter such as semver may be needed to get the expected tag.
+	//   * the changelog then only links to the comparison page, as listing commits needs a clone.
 	//
 	LsRemote *bool `yaml:",omitempty"`
 	// "depth" limits the number of commits fetched from the Git repository.
@@ -177,6 +184,7 @@ type Spec struct {
 	//
 	// remark:
 	//   * Updatecli cannot find tags that are not included in the fetched commits.
+	//   * the changelog lists the commits since the previous tag only if that tag was fetched.
 	//
 	Depth *int `yaml:",omitempty"`
 }
@@ -232,7 +240,7 @@ func New(spec interface{}) (*GitTag, error) {
 func (gt *GitTag) Validate() error {
 	validationErrors := []string{}
 
-	if gt.spec.Key != "" && gt.spec.Key != "hash" && gt.spec.Key != "name" {
+	if gt.spec.Key != "" && gt.spec.Key != keyHash && gt.spec.Key != "name" {
 		validationErrors = append(validationErrors, "The only valid values for Key are 'name', 'hash', or empty.")
 	}
 
@@ -260,19 +268,19 @@ func (gt *GitTag) Validate() error {
 	return nil
 }
 
-// Changelog returns the changelog for this resource, or an empty string if not supported
-func (gt *GitTag) Changelog(from, to string) *result.Changelogs {
-	return nil
-}
-
-// clone clones the git repository
-func (gt *GitTag) clone() (string, error) {
-	g, err := git.New(git.Spec{
+// scm returns the git repository set by "url".
+func (gt *GitTag) scm() (*git.Git, error) {
+	return git.New(git.Spec{
 		URL:      gt.spec.URL,
 		Username: gt.spec.Username,
 		Password: gt.spec.Password,
 		Depth:    gt.spec.Depth,
 	}, "")
+}
+
+// clone clones the git repository
+func (gt *GitTag) clone() (string, error) {
+	g, err := gt.scm()
 	if err != nil {
 		return "", err
 	}

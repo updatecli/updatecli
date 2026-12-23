@@ -3,7 +3,10 @@ package gitgeneric
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/go-git/go-git/v5"
@@ -157,4 +160,109 @@ func (g GoGit) SearchCommit(workingDir, branch string, match func(when time.Time
 	}
 
 	return DatedCommit{}, fmt.Errorf("%w in the history of %q", ErrNoCommitFound, branch)
+}
+
+// CommitSummary is a commit hash with the first line of its message.
+type CommitSummary struct {
+	Hash    string
+	Subject string
+}
+
+// CommitsBetween returns the commits reachable from "to" but not from "from", as
+// `git log from..to` does, newest committer date first. It returns ErrTruncatedHistory
+// when a shallow clone hides whether "from" already contains some of them.
+func (g GoGit) CommitsBetween(workingDir, from, to string) ([]CommitSummary, error) {
+	gitRepository, err := git.PlainOpen(workingDir)
+	if err != nil {
+		return nil, fmt.Errorf("opening %q git directory: %s", workingDir, err)
+	}
+
+	fromHash, err := gitRepository.ResolveRevision(plumbing.Revision(from))
+	if err != nil {
+		return nil, fmt.Errorf("resolving %q: %s", from, err)
+	}
+	toHash, err := gitRepository.ResolveRevision(plumbing.Revision(to))
+	if err != nil {
+		return nil, fmt.Errorf("resolving %q: %s", to, err)
+	}
+
+	commits, _, err := ancestors(gitRepository, *toHash, *fromHash)
+	if err != nil {
+		return nil, fmt.Errorf("walking the history of %q: %s", to, err)
+	}
+
+	// The full history of "from" is only needed when some commits may belong to it.
+	if !allDescendFrom(*fromHash, commits) {
+		excluded, truncated, err := ancestors(gitRepository, *fromHash, plumbing.ZeroHash)
+		if err != nil {
+			return nil, fmt.Errorf("walking the history of %q: %s", from, err)
+		}
+		maps.DeleteFunc(commits, func(hash plumbing.Hash, _ *object.Commit) bool {
+			return excluded[hash] != nil
+		})
+		if truncated && !allDescendFrom(*fromHash, commits) {
+			return nil, fmt.Errorf("%w of %q", ErrTruncatedHistory, from)
+		}
+	}
+
+	sorted := slices.SortedFunc(maps.Values(commits), func(a, b *object.Commit) int {
+		if c := b.Committer.When.Compare(a.Committer.When); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Hash.String(), b.Hash.String())
+	})
+
+	summaries := make([]CommitSummary, 0, len(sorted))
+	for _, c := range sorted {
+		summaries = append(summaries, CommitSummary{Hash: c.Hash.String(), Subject: commitSubject(c.Message)})
+	}
+
+	return summaries, nil
+}
+
+// ancestors returns start and every commit reachable from it without going through
+// stop. truncated reports parents missing from a shallow clone.
+func ancestors(gitRepository *git.Repository, start, stop plumbing.Hash) (found map[plumbing.Hash]*object.Commit, truncated bool, err error) {
+	found = map[plumbing.Hash]*object.Commit{}
+	pending := []plumbing.Hash{start}
+	for len(pending) > 0 {
+		hash := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if hash == stop || found[hash] != nil {
+			continue
+		}
+
+		commit, err := object.GetCommit(gitRepository.Storer, hash)
+		if errors.Is(err, plumbing.ErrObjectNotFound) {
+			truncated = true
+			continue
+		}
+		if err != nil {
+			return nil, false, fmt.Errorf("getting commit %q: %s", hash, err)
+		}
+
+		found[hash] = commit
+		pending = append(pending, commit.ParentHashes...)
+	}
+
+	return found, truncated, nil
+}
+
+// allDescendFrom reports whether base is an ancestor of every commit, which proves
+// that base contains none of them. As history has no cycle, it is enough that each
+// commit has a parent which is base or another commit of the list.
+func allDescendFrom(base plumbing.Hash, commits map[plumbing.Hash]*object.Commit) bool {
+	for _, commit := range commits {
+		if !slices.ContainsFunc(commit.ParentHashes, func(parent plumbing.Hash) bool {
+			return parent == base || commits[parent] != nil
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+func commitSubject(message string) string {
+	subject, _, _ := strings.Cut(strings.TrimSpace(message), "\n")
+	return subject
 }

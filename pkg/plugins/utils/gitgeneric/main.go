@@ -1125,6 +1125,26 @@ func (g GoGit) Tags(workingDir string) (names []string, err error) {
 	return names, nil
 }
 
+// TagNames returns the names of the git tags in no particular order. Unlike Tags, it
+// doesn't read the tagged commits.
+func (g GoGit) TagNames(workingDir string) ([]string, error) {
+	r, err := git.PlainOpen(workingDir)
+	if err != nil {
+		return nil, fmt.Errorf("opening %q git directory: %w", workingDir, err)
+	}
+	refs, err := r.Tags()
+	if err != nil {
+		return nil, fmt.Errorf("listing tags: %w", err)
+	}
+
+	var names []string
+	err = refs.ForEach(func(ref *plumbing.Reference) error {
+		names = append(names, ref.Name().Short())
+		return nil
+	})
+	return names, err
+}
+
 type DatedTag struct {
 	When time.Time
 	Name string
