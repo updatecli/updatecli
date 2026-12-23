@@ -179,7 +179,7 @@ func (j *Json) Target(_ context.Context, source string, scm scm.ScmHandler, path
 		resultTarget.Result = result.ATTENTION
 		resultTarget.Changed = true
 		resultTarget.NewInformation = j.spec.Value
-		resultTarget.Information = fmt.Sprintf("%v", modifiedValues)
+		resultTarget.Information = strings.Join(modifiedValues, ", ")
 		resultTarget.Description = fmt.Sprintf(
 			"%d json file(s) updated:\n\t* %s\n",
 			len(modifiedDescriptions), strings.Join(modifiedDescriptions, "\n\t*"))
