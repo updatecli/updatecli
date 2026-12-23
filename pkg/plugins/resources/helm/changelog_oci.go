@@ -93,13 +93,16 @@ func (c *Chart) getOCIRepoIndex(ctx context.Context, from, to string) (repo.Inde
 		if err != nil {
 			continue
 		}
-		if version.LessThan(fromVersion) || (toVersion != nil && version.GreaterThan(toVersion)) {
+		// The current and the target versions are always read, even if the update is a downgrade
+		// and nothing lies in the range between them
+		inRange := !version.LessThan(fromVersion) && (toVersion == nil || !version.GreaterThan(toVersion))
+		if !inRange && !sameOCIVersion(version, fromVersion) && !sameOCIVersion(version, toVersion) {
 			continue
 		}
 		candidates = append(candidates, ociTag{tag: tag, version: version})
 	}
 
-	for _, candidate := range capOCITags(candidates, fromVersion) {
+	for _, candidate := range capOCITags(candidates, fromVersion, toVersion) {
 		chartVersion, err := c.getOCIChartVersion(repository, candidate.tag, options)
 		if err != nil {
 			// Once the deadline is reached, every request fails, and the index would miss versions
@@ -122,9 +125,10 @@ func (c *Chart) getOCIRepoIndex(ctx context.Context, from, to string) (repo.Inde
 /*
 capOCITags returns at most ociChangelogMaxTags tags, newest first. The newest tags are kept,
 as they lead to the target version, and so are the tags of "from", which the forge
-releases are searched from.
+releases are searched from, and of "to". Those are matched by their full version, build
+metadata included, and count within the same budget as the other tags.
 */
-func capOCITags(candidates []ociTag, fromVersion *semver.Version) []ociTag {
+func capOCITags(candidates []ociTag, fromVersion, toVersion *semver.Version) []ociTag {
 	slices.SortStableFunc(candidates, func(a, b ociTag) int {
 		return b.version.Compare(a.version)
 	})
@@ -133,20 +137,35 @@ func capOCITags(candidates []ociTag, fromVersion *semver.Version) []ociTag {
 		return candidates
 	}
 
-	var capped, fromTags []ociTag
+	var reserved, others []ociTag
 	for _, candidate := range candidates {
-		if candidate.version.Equal(fromVersion) {
-			fromTags = append(fromTags, candidate)
+		if sameOCIVersion(candidate.version, fromVersion) || sameOCIVersion(candidate.version, toVersion) {
+			if len(reserved) < ociChangelogMaxTags {
+				reserved = append(reserved, candidate)
+			}
 			continue
 		}
-		if len(capped) < ociChangelogMaxTags-1 {
-			capped = append(capped, candidate)
-		}
+		others = append(others, candidate)
 	}
 
-	log.Debugf("only the %d newest of %d OCI Helm chart versions are read for the changelog", len(capped), len(candidates)-len(fromTags))
+	room := ociChangelogMaxTags - len(reserved)
+	if len(others) > room {
+		others = others[:room]
+	}
 
-	return append(capped, fromTags...)
+	log.Debugf("only %d of %d OCI Helm chart versions are read for the changelog", len(others)+len(reserved), len(candidates))
+
+	capped := append(others, reserved...)
+	slices.SortStableFunc(capped, func(a, b ociTag) int {
+		return b.version.Compare(a.version)
+	})
+
+	return capped
+}
+
+// sameOCIVersion tells if two versions are the same, build metadata included
+func sameOCIVersion(a, b *semver.Version) bool {
+	return a != nil && b != nil && a.String() == b.String()
 }
 
 // getOCIChartVersion returns the chart version a tag holds, or nil if the tag doesn't hold a Helm chart

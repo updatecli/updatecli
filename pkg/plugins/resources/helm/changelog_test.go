@@ -351,16 +351,58 @@ func TestChangelogOCIReviewFixes(t *testing.T) {
 }
 
 func TestCapOCITags(t *testing.T) {
-	var candidates []ociTag
-	for i := range ociChangelogMaxTags + 5 {
-		v := semver.New(1, uint64(i), 0, "", "")
-		candidates = append(candidates, ociTag{tag: v.String(), version: v})
-	}
+	from := semver.New(1, 0, 0, "", "")
 
-	capped := capOCITags(candidates, semver.New(1, 0, 0, "", ""))
-	require.Len(t, capped, ociChangelogMaxTags)
-	assert.Equal(t, fmt.Sprintf("1.%d.0", ociChangelogMaxTags+4), capped[0].tag, "the newest version is kept")
-	assert.Equal(t, "1.0.0", capped[len(capped)-1].tag, "the current version is kept")
+	t.Run("keeps the newest and the current version", func(t *testing.T) {
+		var candidates []ociTag
+		for i := range ociChangelogMaxTags + 5 {
+			v := semver.New(1, uint64(i), 0, "", "")
+			candidates = append(candidates, ociTag{tag: v.String(), version: v})
+		}
+
+		capped := capOCITags(candidates, from, nil)
+		require.Len(t, capped, ociChangelogMaxTags)
+		assert.Equal(t, fmt.Sprintf("1.%d.0", ociChangelogMaxTags+4), capped[0].tag, "the newest version is kept")
+		assert.Equal(t, "1.0.0", capped[len(capped)-1].tag, "the current version is kept")
+	})
+
+	t.Run("aliases of the current version share the budget", func(t *testing.T) {
+		candidates := []ociTag{{tag: "1.0.0", version: from}}
+		for i := range ociChangelogMaxTags {
+			v, err := semver.NewVersion(fmt.Sprintf("1.0.0+build.%d", i))
+			require.NoError(t, err)
+			candidates = append(candidates, ociTag{tag: fmt.Sprintf("1.0.0_build.%d", i), version: v})
+		}
+
+		capped := capOCITags(candidates, from, nil)
+		assert.Len(t, capped, ociChangelogMaxTags)
+		assert.Contains(t, tagsOf(capped), "1.0.0")
+	})
+
+	t.Run("the target is kept among equal versions", func(t *testing.T) {
+		var candidates []ociTag
+		for i := 1; i <= ociChangelogMaxTags+1; i++ {
+			v, err := semver.NewVersion(fmt.Sprintf("2.0.0+build.%02d", i))
+			require.NoError(t, err)
+			candidates = append(candidates, ociTag{tag: fmt.Sprintf("2.0.0_build.%02d", i), version: v})
+		}
+		candidates = append(candidates, ociTag{tag: "1.0.0", version: from})
+		target, err := semver.NewVersion(fmt.Sprintf("2.0.0+build.%02d", ociChangelogMaxTags+1))
+		require.NoError(t, err)
+
+		capped := capOCITags(candidates, from, target)
+		assert.Len(t, capped, ociChangelogMaxTags)
+		assert.Contains(t, tagsOf(capped), fmt.Sprintf("2.0.0_build.%02d", ociChangelogMaxTags+1))
+		assert.Contains(t, tagsOf(capped), "1.0.0")
+	})
+}
+
+func tagsOf(tags []ociTag) []string {
+	var out []string
+	for _, tag := range tags {
+		out = append(out, tag.tag)
+	}
+	return out
 }
 
 // pushChart pushes a Helm chart whose config, holding its Chart.yaml metadata, can be read
