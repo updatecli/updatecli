@@ -32,8 +32,7 @@ func (y Yaml) goYamlTarget(valueToWrite string, resultTarget *result.Target, dry
 
 	resultTargetFilesMap := map[string]bool{}
 
-	// Values replaced by the target, and values which were already up to date.
-	var replaced, current []string
+	var replaced []string
 
 	for _, filePath := range slices.Sorted(maps.Keys(y.files)) {
 		originFilePath := y.files[filePath].originalFilePath
@@ -120,11 +119,7 @@ func (y Yaml) goYamlTarget(valueToWrite string, resultTarget *result.Target, dry
 					if err != nil {
 						return 0, ignoredFiles, err
 					}
-					if changed {
-						replaced = append(replaced, oldValues...)
-					} else {
-						current = append(current, oldValues...)
-					}
+					replaced = append(replaced, oldValues...)
 					keyProcessed = true
 					keyChanged = keyChanged || changed
 
@@ -212,10 +207,9 @@ func (y Yaml) goYamlTarget(valueToWrite string, resultTarget *result.Target, dry
 		}
 	}
 
-	if len(replaced) == 0 {
-		replaced = current
+	if len(replaced) > 0 {
+		resultTarget.Information = joinDistinct(replaced)
 	}
-	resultTarget.Information = joinDistinct(replaced)
 
 	return notChanged, ignoredFiles, nil
 }
@@ -260,10 +254,9 @@ func (y Yaml) createKey(doc *ast.DocumentNode, key, valueToWrite string, resultT
 	return true, nil
 }
 
-// updateNode either appends to the sequences addressed by key, or replaces the value
-// of the nodes it addresses. matched holds every node the key selected, which is more
-// than one for a wildcard or a recursive selector. It returns the values they
-// held, except when appending, and whether the document was modified.
+// updateNode appends to the sequences in matched, or replaces the value of its nodes.
+// A wildcard or a recursive selector matches several nodes. It returns the values it
+// replaced, and whether the document was modified.
 func (y Yaml) updateNode(yamlFile *ast.File, index int, doc *ast.DocumentNode, urlPath *goyaml.Path, matched []ast.Node, key, valueToWrite string, nodeToWrite ast.Node, resultTarget *result.Target, originFilePath string, dryRun bool) ([]string, bool, error) {
 	if y.spec.AppendToArray {
 		sequences, err := appendTargetSequences(matched, key, originFilePath)
@@ -299,8 +292,6 @@ func (y Yaml) updateNode(yamlFile *ast.File, index int, doc *ast.DocumentNode, u
 		return nil, true, nil
 	}
 
-	oldValues := matchedValues(matched, aliasValues(doc))
-
 	// Every selected node must already hold the value for the target to be a no-op,
 	// as ReplaceWithNode rewrites all of them at once.
 	if alreadySet(matched, valueToWrite) {
@@ -309,8 +300,11 @@ func (y Yaml) updateNode(yamlFile *ast.File, index int, doc *ast.DocumentNode, u
 			key,
 			valueToWrite,
 			originFilePath)
-		return oldValues, false, nil
+		resultTarget.Information = valueToWrite
+		return nil, false, nil
 	}
+
+	oldValues := matchedValues(matched, aliasValues(doc))
 
 	tmpYAMLFile := ast.File{
 		Name: yamlFile.Name,
@@ -372,7 +366,7 @@ func scalarText(node ast.Node, aliases map[*ast.AliasNode]ast.Node) string {
 	case *ast.TagNode:
 		return scalarText(n.Value, aliases)
 	case *ast.AliasNode:
-		if value, ok := aliases[n]; ok {
+		if value := aliases[n]; value != nil {
 			return scalarText(value, aliases)
 		}
 	case *ast.StringNode:
@@ -410,9 +404,7 @@ func (r aliasResolver) Visit(node ast.Node) ast.Visitor {
 		r.anchors[n.Name.GetToken().Value] = n.Value
 		return nil
 	case *ast.AliasNode:
-		if value, ok := r.anchors[n.Value.GetToken().Value]; ok {
-			r.aliases[n] = value
-		}
+		r.aliases[n] = r.anchors[n.Value.GetToken().Value]
 		return nil
 	}
 	return r
