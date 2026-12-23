@@ -48,11 +48,9 @@ jobs:
         with:
           cache: false
           go-version: 1.27.5
-        id: go
       - name: Check out code into the Go module directory
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - name: Install package managers
         uses: $/.github/actions/setup-package-managers
