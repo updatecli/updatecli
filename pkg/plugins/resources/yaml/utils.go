@@ -53,7 +53,22 @@ func sanitizeYamlPathKey(key string) string {
 
 }
 
+// nodeValue returns the value held by node as a string. A number is returned as
+// written in the file, as decoding it would turn a version such as 1.10 into 1.1.
 func nodeValue(node ast.Node) string {
+	scalar := node
+	if anchor, ok := scalar.(*ast.AnchorNode); ok {
+		scalar = anchor.Value
+	}
+	if tag, ok := scalar.(*ast.TagNode); ok {
+		scalar = tag.Value
+	}
+
+	switch scalar.(type) {
+	case *ast.IntegerNode, *ast.FloatNode:
+		return scalar.GetToken().Value
+	}
+
 	var value string
 
 	if err := goyaml.NodeToValue(node, &value); err == nil {
