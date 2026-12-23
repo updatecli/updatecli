@@ -2,7 +2,9 @@ package yaml
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
@@ -30,7 +32,9 @@ func (y Yaml) goYamlTarget(valueToWrite string, resultTarget *result.Target, dry
 
 	resultTargetFilesMap := map[string]bool{}
 
-	for filePath := range y.files {
+	var replaced []string
+
+	for _, filePath := range slices.Sorted(maps.Keys(y.files)) {
 		originFilePath := y.files[filePath].originalFilePath
 		fileNotChanged := 0
 		fileKeysProcessed := 0
@@ -111,10 +115,11 @@ func (y Yaml) goYamlTarget(valueToWrite string, resultTarget *result.Target, dry
 						log.Debugf("key %q from file %q is missing from %d of the %d nodes it selects in document %d, updating the %d nodes holding it", key, originFilePath, missing, missing+len(matched), index, len(matched))
 					}
 
-					changed, err := y.updateNode(yamlFile, index, doc, urlPath, matched, key, valueToWrite, nodeToWrite, resultTarget, originFilePath, dryRun)
+					oldValues, changed, err := y.updateNode(yamlFile, index, doc, urlPath, matched, key, valueToWrite, nodeToWrite, resultTarget, originFilePath, dryRun)
 					if err != nil {
 						return 0, ignoredFiles, err
 					}
+					replaced = append(replaced, oldValues...)
 					keyProcessed = true
 					keyChanged = keyChanged || changed
 
@@ -202,6 +207,10 @@ func (y Yaml) goYamlTarget(valueToWrite string, resultTarget *result.Target, dry
 		}
 	}
 
+	if len(replaced) > 0 {
+		resultTarget.Information = joinDistinct(replaced)
+	}
+
 	return notChanged, ignoredFiles, nil
 }
 
@@ -245,22 +254,21 @@ func (y Yaml) createKey(doc *ast.DocumentNode, key, valueToWrite string, resultT
 	return true, nil
 }
 
-// updateNode either appends to the sequences addressed by key, or replaces the value
-// of the nodes it addresses. matched holds every node the key selected, which is more
-// than one for a wildcard or a recursive selector. It reports whether the document
-// was modified.
-func (y Yaml) updateNode(yamlFile *ast.File, index int, doc *ast.DocumentNode, urlPath *goyaml.Path, matched []ast.Node, key, valueToWrite string, nodeToWrite ast.Node, resultTarget *result.Target, originFilePath string, dryRun bool) (bool, error) {
+// updateNode appends to the sequences in matched, or replaces the value of its nodes.
+// A wildcard or a recursive selector matches several nodes. It returns the values it
+// replaced, and whether the document was modified.
+func (y Yaml) updateNode(yamlFile *ast.File, index int, doc *ast.DocumentNode, urlPath *goyaml.Path, matched []ast.Node, key, valueToWrite string, nodeToWrite ast.Node, resultTarget *result.Target, originFilePath string, dryRun bool) ([]string, bool, error) {
 	if y.spec.AppendToArray {
 		sequences, err := appendTargetSequences(matched, key, originFilePath)
 		if err != nil {
-			return false, err
+			return nil, false, err
 		}
 
 		appended := false
 		for _, sequence := range sequences {
 			sequenceAppended, err := appendToSequence(sequence, valueToWrite, y.spec.Comment)
 			if err != nil {
-				return false, fmt.Errorf("appending to key %q from file %q: %w", key, originFilePath, err)
+				return nil, false, fmt.Errorf("appending to key %q from file %q: %w", key, originFilePath, err)
 			}
 			appended = appended || sequenceAppended
 		}
@@ -271,7 +279,7 @@ func (y Yaml) updateNode(yamlFile *ast.File, index int, doc *ast.DocumentNode, u
 				key,
 				valueToWrite,
 				originFilePath)
-			return false, nil
+			return nil, false, nil
 		}
 
 		resultTarget.Description = fmt.Sprintf("%s\nvalue %q%sappended to key %q, in file %q",
@@ -281,11 +289,8 @@ func (y Yaml) updateNode(yamlFile *ast.File, index int, doc *ast.DocumentNode, u
 			key,
 			originFilePath)
 
-		return true, nil
+		return nil, true, nil
 	}
-
-	oldVersion := matchedValues(matched)
-	resultTarget.Information = oldVersion
 
 	// Every selected node must already hold the value for the target to be a no-op,
 	// as ReplaceWithNode rewrites all of them at once.
@@ -295,15 +300,18 @@ func (y Yaml) updateNode(yamlFile *ast.File, index int, doc *ast.DocumentNode, u
 			key,
 			valueToWrite,
 			originFilePath)
-		return false, nil
+		resultTarget.Information = valueToWrite
+		return nil, false, nil
 	}
+
+	oldValues := matchedValues(matched, aliasValues(doc))
 
 	tmpYAMLFile := ast.File{
 		Name: yamlFile.Name,
 	}
 	tmpYAMLFile.Docs = append(tmpYAMLFile.Docs, doc)
 	if err := urlPath.ReplaceWithNode(&tmpYAMLFile, nodeToWrite); err != nil {
-		return false, fmt.Errorf("replacing yaml key %q: %w", key, err)
+		return nil, false, fmt.Errorf("replacing yaml key %q: %w", key, err)
 	}
 	yamlFile.Docs[index].Body = tmpYAMLFile.Docs[0].Body
 
@@ -311,11 +319,11 @@ func (y Yaml) updateNode(yamlFile *ast.File, index int, doc *ast.DocumentNode, u
 		resultTarget.Description,
 		key,
 		shouldMessage(dryRun),
-		oldVersion,
+		joinDistinct(oldValues),
 		valueToWrite,
 		originFilePath)
 
-	return true, nil
+	return oldValues, true, nil
 }
 
 // shouldMessage crafts the message fragment depending on whether Updatecli runs in
@@ -327,19 +335,79 @@ func shouldMessage(dryRun bool) string {
 	return " "
 }
 
-// matchedValues renders the value(s) held by the matched nodes, for the target
-// description and information.
-func matchedValues(matched []ast.Node) string {
-	if len(matched) == 1 {
-		return matched[0].String()
-	}
-
+// matchedValues returns the value held by each matched node.
+func matchedValues(matched []ast.Node, aliases map[*ast.AliasNode]ast.Node) []string {
 	values := make([]string, 0, len(matched))
 	for _, node := range matched {
-		values = append(values, strings.TrimSpace(node.String()))
+		values = append(values, scalarText(node, aliases))
 	}
+	return values
+}
 
-	return strings.Join(values, ", ")
+// joinDistinct lists each value once, so that a repeated value can still resolve as a
+// single old revision.
+func joinDistinct(values []string) string {
+	var distinct []string
+	for _, value := range values {
+		if !slices.Contains(distinct, value) {
+			distinct = append(distinct, value)
+		}
+	}
+	return strings.Join(distinct, ", ")
+}
+
+// scalarText returns the value of a scalar without its quotes, anchor, tag or comment.
+// Decoding numbers would alter versions such as 1.10. An alias resolves to its
+// anchored value. Other nodes are rendered as YAML.
+func scalarText(node ast.Node, aliases map[*ast.AliasNode]ast.Node) string {
+	switch n := node.(type) {
+	case *ast.AnchorNode:
+		return scalarText(n.Value, aliases)
+	case *ast.TagNode:
+		return scalarText(n.Value, aliases)
+	case *ast.AliasNode:
+		if value := aliases[n]; value != nil {
+			return scalarText(value, aliases)
+		}
+	case *ast.StringNode:
+		return n.Value
+	case *ast.LiteralNode:
+		return strings.TrimRight(n.Value.Value, "\n")
+	case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode:
+		return n.GetToken().Value
+	}
+	return strings.TrimSpace(node.String())
+}
+
+// aliasValues maps each alias of the document to the value node it points at.
+func aliasValues(doc *ast.DocumentNode) map[*ast.AliasNode]ast.Node {
+	resolver := aliasResolver{
+		anchors: map[string]ast.Node{},
+		aliases: map[*ast.AliasNode]ast.Node{},
+	}
+	ast.Walk(resolver, doc.Body)
+	return resolver.aliases
+}
+
+// aliasResolver walks a document in order, as an anchor can be redefined and an
+// alias refers to the last definition before it.
+type aliasResolver struct {
+	anchors map[string]ast.Node
+	aliases map[*ast.AliasNode]ast.Node
+}
+
+func (r aliasResolver) Visit(node ast.Node) ast.Visitor {
+	switch n := node.(type) {
+	case *ast.AnchorNode:
+		// Registered after its value is walked, so an alias can't resolve to itself.
+		ast.Walk(r, n.Value)
+		r.anchors[n.Name.GetToken().Value] = n.Value
+		return nil
+	case *ast.AliasNode:
+		r.aliases[n] = r.anchors[n.Value.GetToken().Value]
+		return nil
+	}
+	return r
 }
 
 // alreadySet reports whether every matched node already holds valueToWrite. The
