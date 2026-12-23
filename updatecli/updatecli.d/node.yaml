@@ -60,7 +60,8 @@ targets:
     #{{- end }}
     sourceid: pnpm
     spec:
-      file: ".github/actions/setup-package-managers/action.yaml"
+      file: ".github/actions/*/action.yaml"
+      searchpattern: true
       key: '$.runs.steps[?(@.uses =~ /^pnpm\/action-setup/)].with.version'
       engine: "yamlpath"
   node_gha_updatecli:
@@ -71,6 +72,7 @@ targets:
     #{{- end }}
     sourceid: node_version
     spec:
-      file: ".github/actions/setup-package-managers/action.yaml"
+      file: ".github/actions/*/action.yaml"
+      searchpattern: true
       key: '$.runs.steps[?(@.uses =~ /^actions\/setup-node/)].with.node-version'
       engine: "yamlpath"
