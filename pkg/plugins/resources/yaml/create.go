@@ -323,11 +323,7 @@ func appendToSequence(seq *ast.SequenceNode, value string, comment string) (bool
 	for _, element := range seq.Values {
 		// Compare the decoded value so that quoted and folded scalars are not
 		// mistaken for a different entry.
-		var decoded string
-		if err := goyaml.NodeToValue(element, &decoded); err != nil {
-			continue
-		}
-		if decoded == value {
+		if decoded, err := decodeScalar(element); err == nil && decoded == value {
 			return false, nil
 		}
 	}

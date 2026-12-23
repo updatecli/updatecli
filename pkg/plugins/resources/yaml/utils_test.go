@@ -51,6 +51,10 @@ func TestNodeValue(t *testing.T) {
 		{value: `&anchor 1.10`, expectedResult: `1.10`},
 		{value: `!!str 1.10`, expectedResult: `1.10`},
 		{value: `&anchor !!float 1.10`, expectedResult: `1.10`},
+		{value: `!!str &anchor 1.10`, expectedResult: `1.10`},
+		// Other tags convert the number
+		{value: `!!bool 1`, expectedResult: `true`},
+		{value: `!!null 1`, expectedResult: ``},
 		// Other scalars are still decoded
 		{value: `"1.10"`, expectedResult: `1.10`},
 		{value: `'1.10'`, expectedResult: `1.10`},
