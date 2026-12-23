@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -21,23 +22,21 @@ var manCmd = &cobra.Command{
 	Hidden:                true,
 	Args:                  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		date := time.Now()
-		if epoch := os.Getenv("SOURCE_DATE_EPOCH"); epoch != "" {
-			seconds, err := strconv.ParseInt(epoch, 10, 64)
-			if err != nil {
-				return fmt.Errorf("invalid SOURCE_DATE_EPOCH: %w", err)
-			}
-			date = time.Unix(seconds, 0).UTC()
-		}
-
-		_, err := cmd.OutOrStdout().Write(manPage(cmd.Root(), date))
-		return err
+		return writeManPage(cmd.OutOrStdout(), cmd.Root())
 	},
 }
 
-// Cobra's GenMan links to separate pages for subcommands. Render the whole
-// command tree together because packages install only updatecli.1.
-func manPage(root *cobra.Command, date time.Time) []byte {
+// Packages install only updatecli.1, so render the whole tree in one document.
+func writeManPage(w io.Writer, root *cobra.Command) error {
+	date := time.Now()
+	if epoch := os.Getenv("SOURCE_DATE_EPOCH"); epoch != "" {
+		seconds, err := strconv.ParseInt(epoch, 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid SOURCE_DATE_EPOCH: %w", err)
+		}
+		date = time.Unix(seconds, 0).UTC()
+	}
+
 	var page bytes.Buffer
 	fmt.Fprintf(&page, "%% %s 1 %q %q %q\n", strings.ToUpper(root.Name()), date.Format(time.DateOnly), root.Name(), root.Short)
 	fmt.Fprintf(&page, "# NAME\n%s \\- %s\n\n", root.Name(), root.Short)
@@ -47,7 +46,8 @@ func manPage(root *cobra.Command, date time.Time) []byte {
 	writeManFlags(&page, root.LocalFlags())
 	page.WriteString("# COMMANDS\n\n")
 	writeManCommands(&page, root)
-	return md2man.Render(page.Bytes())
+	_, err := w.Write(md2man.Render(page.Bytes()))
+	return err
 }
 
 func writeManCommands(page *bytes.Buffer, parent *cobra.Command) {

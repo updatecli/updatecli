@@ -1,7 +1,7 @@
 package cmd
 
 import (
-	"bytes"
+	"io"
 	"strings"
 	"testing"
 
@@ -11,11 +11,8 @@ import (
 func TestManSinglePage(t *testing.T) {
 	t.Setenv("SOURCE_DATE_EPOCH", "315532800")
 
-	var out bytes.Buffer
-	manCmd.SetOut(&out)
-	t.Cleanup(func() { manCmd.SetOut(nil) })
-
-	require.NoError(t, manCmd.RunE(manCmd, nil))
+	var out strings.Builder
+	require.NoError(t, writeManPage(&out, rootCmd))
 	page := out.String()
 	require.Equal(t, 1, strings.Count(page, ".TH "))
 	require.Contains(t, page, `.TH UPDATECLI 1 "1980-01-01"`)
@@ -28,11 +25,11 @@ func TestManSinglePage(t *testing.T) {
 	require.NotContains(t, page, "SEE ALSO")
 
 	out.Reset()
-	require.NoError(t, manCmd.RunE(manCmd, nil))
+	require.NoError(t, writeManPage(&out, rootCmd))
 	require.Equal(t, page, out.String())
 }
 
 func TestManInvalidSourceDateEpoch(t *testing.T) {
 	t.Setenv("SOURCE_DATE_EPOCH", "yesterday")
-	require.ErrorContains(t, manCmd.RunE(manCmd, nil), "SOURCE_DATE_EPOCH")
+	require.ErrorContains(t, writeManPage(io.Discard, rootCmd), "SOURCE_DATE_EPOCH")
 }
