@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/go-viper/mapstructure/v2"
-	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/core/text"
 )
 
@@ -42,11 +41,6 @@ func New(spec interface{}) (*Bazelmod, error) {
 // Validate tests that the Bazelmod struct is correctly configured
 func (b *Bazelmod) Validate() error {
 	return b.spec.Validate()
-}
-
-// Changelog returns the changelog for this resource, or nil if not supported
-func (b *Bazelmod) Changelog(from, to string) *result.Changelogs {
-	return nil
 }
 
 // ReportConfig returns a new configuration object with only the necessary fields
