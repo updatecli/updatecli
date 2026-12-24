@@ -87,9 +87,11 @@ func (c Chart) Changelog(from, to string) *result.Changelogs {
 
 	log.Debugf("no changelog found in %s annotation for versions between %s and %s", artifactHubChangesAnnotation, from, to)
 
+	// The forge releases are searched over the whole range, not the capped index, so none
+	// of them were left out
 	changelogs = c.getChangelogsFromForgeReleases(index, from, to)
 	if len(changelogs) > 0 {
-		return withOmittedNote(changelogs, omitted, from)
+		return &changelogs
 	}
 
 	e, err := c.getTargetChartVersion(index, to)

@@ -410,6 +410,35 @@ func TestCapOCITags(t *testing.T) {
 		assert.Len(t, capped, ociChangelogMaxTags)
 		assert.Contains(t, tagsOf(capped), "1.0.0")
 	})
+
+	t.Run("the exact target tag is preferred over its aliases", func(t *testing.T) {
+		target := semver.New(2, 0, 0, "", "")
+		var candidates []ociTag
+		// The aliases sort first and the exact tag comes last in registry order
+		for i := range ociChangelogMaxTags {
+			candidates = append(candidates, ociTag{tag: fmt.Sprintf("%s2.0.0", strings.Repeat("0", i+1)), version: target})
+		}
+		candidates = append(candidates, ociTag{tag: "2.0.0", version: target}, ociTag{tag: "1.0.0", version: from})
+
+		capped, _ := capOCITags(candidates, from, target)
+		assert.Len(t, capped, ociChangelogMaxTags)
+		assert.Contains(t, tagsOf(capped), "2.0.0")
+		assert.Contains(t, tagsOf(capped), "1.0.0")
+	})
+
+	t.Run("dropped aliases of the current version aren't counted as omitted", func(t *testing.T) {
+		target := semver.New(2, 0, 0, "", "")
+		candidates := []ociTag{{tag: "2.0.0", version: target}, {tag: "1.0.0", version: from}}
+		for i := range ociChangelogMaxTags {
+			v, err := semver.NewVersion(fmt.Sprintf("1.0.0+build.%02d", i))
+			require.NoError(t, err)
+			candidates = append(candidates, ociTag{tag: fmt.Sprintf("1.0.0_build.%02d", i), version: v})
+		}
+
+		capped, omitted := capOCITags(candidates, from, target)
+		assert.Len(t, capped, ociChangelogMaxTags)
+		assert.Equal(t, 0, omitted)
+	})
 }
 
 func TestWithOmittedNote(t *testing.T) {

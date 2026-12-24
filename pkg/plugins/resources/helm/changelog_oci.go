@@ -141,20 +141,17 @@ func capOCITags(candidates []ociTag, fromVersion, toVersion *semver.Version) ([]
 
 	// One tag per endpoint is reserved, so other spellings of the same version can't push
 	// the current or the target version out. Further spellings compete like any other tag.
+	reservedAt := map[int]bool{}
+	for _, endpoint := range []*semver.Version{fromVersion, toVersion} {
+		if i := endpointOCITag(candidates, endpoint); i >= 0 {
+			reservedAt[i] = true
+		}
+	}
 	var reserved, others []ociTag
-	var fromReserved, toReserved bool
-	for _, candidate := range candidates {
-		switch {
-		case !fromReserved && sameOCIVersion(candidate.version, fromVersion):
-			fromReserved = true
-			if sameOCIVersion(candidate.version, toVersion) {
-				toReserved = true
-			}
+	for i, candidate := range candidates {
+		if reservedAt[i] {
 			reserved = append(reserved, candidate)
-		case !toReserved && sameOCIVersion(candidate.version, toVersion):
-			toReserved = true
-			reserved = append(reserved, candidate)
-		default:
+		} else {
 			others = append(others, candidate)
 		}
 	}
@@ -162,7 +159,13 @@ func capOCITags(candidates []ociTag, fromVersion, toVersion *semver.Version) ([]
 	room := ociChangelogMaxTags - len(reserved)
 	omitted := 0
 	if len(others) > room {
-		omitted = len(others) - room
+		for _, dropped := range others[room:] {
+			// The changelog only lists versions newer than "from", so other spellings of
+			// "from" aren't missing from it
+			if dropped.version.GreaterThan(fromVersion) {
+				omitted++
+			}
+		}
 		others = others[:room]
 	}
 
@@ -174,6 +177,22 @@ func capOCITags(candidates []ociTag, fromVersion, toVersion *semver.Version) ([]
 	})
 
 	return capped, omitted
+}
+
+/*
+endpointOCITag returns the index of the tag reserved for an endpoint version: the tag spelled
+like the endpoint, else the first tag of the same version, or -1. A tag can't hold "+", which
+is stored as "_", so the endpoint's own tag is known.
+*/
+func endpointOCITag(candidates []ociTag, endpoint *semver.Version) int {
+	if endpoint == nil {
+		return -1
+	}
+	exact := strings.ReplaceAll(endpoint.Original(), "+", "_")
+	if i := slices.IndexFunc(candidates, func(c ociTag) bool { return c.tag == exact }); i >= 0 {
+		return i
+	}
+	return slices.IndexFunc(candidates, func(c ociTag) bool { return sameOCIVersion(c.version, endpoint) })
 }
 
 // sameOCIVersion tells if two versions are the same, build metadata included
