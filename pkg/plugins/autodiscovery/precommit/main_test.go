@@ -5,7 +5,18 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
+
+func TestDiscoverManifestsWithoutRev(t *testing.T) {
+	p, err := New(Spec{VersionFilter: version.Filter{Kind: "latest"}}, "testdata/simple", "", "")
+	require.NoError(t, err)
+
+	manifests, err := p.DiscoverManifests()
+	require.NoError(t, err)
+	require.Len(t, manifests, 1)
+	assert.Contains(t, string(manifests[0]), "https://github.com/psf/black")
+}
 
 func TestDiscoverManifests(t *testing.T) {
 
