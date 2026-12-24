@@ -76,6 +76,8 @@ func writeManFlags(page *bytes.Buffer, flags *pflag.FlagSet) {
 		if flag.Shorthand != "" {
 			name = "-" + flag.Shorthand + ", " + name
 		}
-		fmt.Fprintf(page, "**%s**\n: %s\n\n", name, flag.Usage)
+		// Markdown treats placeholders such as <url> as HTML tags.
+		usage := strings.ReplaceAll(flag.Usage, "<", `\<`)
+		fmt.Fprintf(page, "**%s**\n: %s\n\n", name, usage)
 	})
 }
