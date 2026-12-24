@@ -1022,6 +1022,51 @@ func TestNew(t *testing.T) {
 	}
 }
 
+func TestNewReportsMissingSCMs(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "updatecli.yaml")
+	err := os.WriteFile(filename, []byte(`
+sources:
+  version:
+    kind: file
+    scmid: upstream
+conditions:
+  check:
+    kind: file
+    scmID: checks
+targets:
+  update:
+    kind: file
+    scmid: repo
+---
+scms:
+  repo:
+    kind: git
+    spec:
+      url: https://example.com/repo.git
+sources:
+  version:
+    kind: file
+    scmid: repo
+`), 0600)
+	require.NoError(t, err)
+
+	var report SchemaReport
+	configs, err := New(Option{
+		ManifestFile:   filename,
+		ValidateSchema: true,
+		OnSchemaProblem: func(p SchemaProblem) {
+			report.Problems = append(report.Problems, p)
+		},
+	}, ManifestOptions{}, nil, nil)
+	require.NoError(t, err)
+	require.Len(t, configs, 2)
+	assertProblems(t, []string{
+		`sources.version.scmid: unknown scm "upstream"`,
+		`conditions.check.scmID: unknown scm "checks"`,
+		`targets.update.scmid: unknown scm "repo"`,
+	}, report.Errors(), "error")
+}
+
 func TestNewManifestIDAndDependsOn(t *testing.T) {
 	t.Parallel()
 
