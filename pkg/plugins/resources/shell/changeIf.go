@@ -98,6 +98,5 @@ func (s *Shell) InitChangedIf() error {
 
 // JSONSchema implements the json schema interface to generate the "condition" jsonschema.
 func (SpecChangedIf) JSONSchema() *jschema.Schema {
-	type SpecSuccessAlias SpecChangedIf
-	return jsonschema.AppendOneOfToJsonSchema(SpecSuccessAlias{}, MappingSpecChangedIf)
+	return jsonschema.AppendOneOfToJsonSchema(SpecChangedIf{}, MappingSpecChangedIf)
 }

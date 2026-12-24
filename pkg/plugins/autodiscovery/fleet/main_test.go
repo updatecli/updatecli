@@ -18,7 +18,7 @@ func TestDiscoverManifests(t *testing.T) {
 			name:    "Scenario 1.1 with auth",
 			rootDir: "testdata",
 			spec: Spec{
-				Auths: map[string]auth{
+				Auths: map[string]Auth{
 					"grafana.github.io": {
 						Token: "token",
 					},

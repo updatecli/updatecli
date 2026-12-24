@@ -168,7 +168,7 @@ type Spec struct {
 	//             token: '{{ requiredEnv "GITHUB_TOKEN" }}'
 	//   ```
 	//
-	Credentials map[string]gitProviderToken `yaml:",omitempty"`
+	Credentials map[string]GitProviderToken `yaml:",omitempty"`
 	// "credentialsdocker" defines the registry credentials used for Docker images, keyed by registry host without scheme.
 	//
 	// remark:
@@ -235,7 +235,7 @@ type Spec struct {
 // GitHubAction holds all information needed to generate GitHubAction manifest.
 type GitHubAction struct {
 	// credentials defines the credentials to use to authenticate to the git provider
-	credentials map[string]gitProviderToken
+	credentials map[string]GitProviderToken
 	// files defines the accepted Action workflow file name
 	files []string
 	// actions defines the accepted Composite Action name
@@ -266,8 +266,8 @@ type GitHubAction struct {
 	lockEnvironments []lockEnvironment
 }
 
-// gitProviderToken defines the credentials used to authenticate with a git provider.
-type gitProviderToken struct {
+// GitProviderToken defines the credentials used to authenticate with a git provider.
+type GitProviderToken struct {
 	// "kind" defines the kind of git provider.
 	//
 	// remark:

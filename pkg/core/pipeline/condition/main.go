@@ -119,11 +119,9 @@ func (c *Condition) Run(ctx context.Context, source string) (err error) {
 
 // JSONSchema implements the json schema interface to generate the "condition" jsonschema.
 func (c Config) JSONSchema() *jschema.Schema {
-
-	type configAlias Config
 	anyOfSpec := resource.GetResourceMapping()
 
-	return jsonschema.AppendOneOfToJsonSchema(configAlias{}, anyOfSpec)
+	return jsonschema.AppendOneOfToJsonSchema(Config{}, anyOfSpec)
 }
 
 // Validate checks if a condition configuration is valid

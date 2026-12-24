@@ -288,7 +288,7 @@ func (ga *GitHubAction) getGitProviderKind(URL string) (kind, authToken string, 
 	}
 
 	if ga.credentials == nil {
-		ga.credentials = make(map[string]gitProviderToken)
+		ga.credentials = make(map[string]GitProviderToken)
 	}
 
 	switch u.Hostname() {
@@ -296,7 +296,7 @@ func (ga *GitHubAction) getGitProviderKind(URL string) (kind, authToken string, 
 		kind = kindGitea
 		authToken = defaultGiteaToken()
 
-		ga.credentials[u.Hostname()] = gitProviderToken{
+		ga.credentials[u.Hostname()] = GitProviderToken{
 			Kind:  kind,
 			Token: authToken,
 		}
@@ -304,7 +304,7 @@ func (ga *GitHubAction) getGitProviderKind(URL string) (kind, authToken string, 
 	case "github.com":
 		kind = kindGitHub
 		authToken = defaultGitHubToken("github.com")
-		ga.credentials[u.Hostname()] = gitProviderToken{
+		ga.credentials[u.Hostname()] = GitProviderToken{
 			Kind:  kind,
 			Token: authToken,
 		}

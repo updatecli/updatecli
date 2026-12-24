@@ -76,11 +76,11 @@ type Spec struct {
 	//       password: "my-secret-password"
 	//   ```
 	//
-	Auths map[string]auth `yaml:",omitempty"`
+	Auths map[string]Auth `yaml:",omitempty"`
 }
 
-// auth defines the credentials used to access a Helm repository.
-type auth struct {
+// Auth defines the credentials used to access a Helm repository.
+type Auth struct {
 	// "username" defines the username used to authenticate with the Helm repository.
 	Username string `yaml:",omitempty"`
 	// "password" defines the password used to authenticate with the Helm repository.
