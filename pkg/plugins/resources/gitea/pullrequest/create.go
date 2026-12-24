@@ -3,6 +3,7 @@ package pullrequest
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	giteasdk "gitea.dev/sdk"
 	"github.com/updatecli/updatecli/pkg/core/log"
@@ -34,6 +35,11 @@ func (g *Gitea) CreateAction(ctx context.Context, report *reports.Action, resetD
 			return fmt.Errorf("generate Gitea pull request body: %w", err)
 		}
 
+		labels, err := g.pullRequestLabels(ctx, pullrequest.Labels)
+		if err != nil {
+			return err
+		}
+
 		pr, _, err := g.client.PullRequests.EditPullRequest(
 			ctx,
 			g.Owner,
@@ -51,10 +57,19 @@ func (g *Gitea) CreateAction(ctx context.Context, report *reports.Action, resetD
 		report.Title = pr.Title
 		report.Link = pr.HTMLURL
 		report.Description = pr.Body
-		if err := g.requestReviewers(ctx, pr); err != nil {
+
+		// Editing the labels would replace those added by other users.
+		// Check the labels returned by the edit in case they changed.
+		if err := checkExclusiveLabels(labels, pr.Labels); err != nil {
 			return err
 		}
-		return g.enableAutoMerge(ctx, pr)
+		if ids := missingLabelIDs(labels, pr.Labels); len(ids) > 0 {
+			pr.Labels, _, err = g.client.Issues.AddIssueLabels(ctx, g.Owner, g.Repository, pr.Index, giteasdk.IssueLabelsOption{Labels: ids})
+			if err != nil {
+				return fmt.Errorf("adding labels to Gitea pull request %q: %w", pr.HTMLURL, err)
+			}
+		}
+		return g.reviewAndMerge(ctx, pr, labels)
 	}
 
 	body, err := g.pullRequestBody("", report, resetDescription)
@@ -89,12 +104,18 @@ func (g *Gitea) CreateAction(ctx context.Context, report *reports.Action, resetD
 		g.SourceBranch,
 		g.TargetBranch)
 
+	labels, err := g.pullRequestLabels(ctx, nil)
+	if err != nil {
+		return err
+	}
+
 	sdkOpts := giteasdk.CreatePullRequestOption{
 		Title:     title,
 		Body:      body,
 		Base:      g.TargetBranch,   // Base = Target branch
 		Head:      g.SourceBranch,   // Head = Source branch
 		Assignees: g.spec.Assignees, // Take list of assignees from spec
+		Labels:    missingLabelIDs(labels, nil),
 	}
 
 	if len(g.spec.Assignees) > 0 {
@@ -116,7 +137,16 @@ func (g *Gitea) CreateAction(ctx context.Context, report *reports.Action, resetD
 	report.Link = pr.HTMLURL
 
 	log.Infof("Gitea pullrequest successfully opened on %q", pr.HTMLURL)
+	return g.reviewAndMerge(ctx, pr, labels)
+}
 
+func (g *Gitea) reviewAndMerge(ctx context.Context, pr *giteasdk.PullRequest, labels []*giteasdk.Label) error {
+	// Gitea may silently ignore a label deleted since we looked it up.
+	for _, label := range labels {
+		if !slices.ContainsFunc(pr.Labels, func(l *giteasdk.Label) bool { return l.ID == label.ID }) {
+			return fmt.Errorf("label %q wasn't added to Gitea pull request %q", label.Name, pr.HTMLURL)
+		}
+	}
 	if err := g.requestReviewers(ctx, pr); err != nil {
 		return err
 	}

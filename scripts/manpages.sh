@@ -2,5 +2,5 @@
 set -e
 rm -rf manpages
 mkdir manpages
-go run . man | gzip -c -9 >manpages/updatecli.1.gz
-
+page=$(go run . man)
+printf '%s\n' "$page" | gzip -n -9 >manpages/updatecli.1.gz

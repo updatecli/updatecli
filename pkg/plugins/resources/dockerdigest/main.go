@@ -4,12 +4,12 @@ import (
 	"strings"
 
 	"github.com/go-viper/mapstructure/v2"
-	"github.com/google/go-containerregistry/pkg/authn"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
-	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	"github.com/updatecli/updatecli/pkg/core/result"
+	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/docker"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/oci"
 )
 
 /*
@@ -117,14 +117,6 @@ func New(spec interface{}) (*DockerDigest, error) {
 		return nil, err
 	}
 
-	keychains := []authn.Keychain{}
-
-	if !newSpec.Empty() {
-		keychains = append(keychains, newSpec.InlineKeyChain)
-	}
-
-	keychains = append(keychains, authn.DefaultKeychain)
-
 	os, architecture, variant := getOSArch(newSpec.Architecture)
 	platform := v1.Platform{Architecture: architecture, OS: os}
 
@@ -132,16 +124,32 @@ func New(spec interface{}) (*DockerDigest, error) {
 		platform.Variant = variant
 	}
 
-	newResource.options = append(newResource.options, remote.WithPlatform(platform))
-	newResource.options = append(newResource.options, remote.WithAuthFromKeychain(authn.NewMultiKeychain(keychains...)))
-	newResource.options = append(newResource.options, remote.WithTransport(httpclient.ProxyOnlyTransport()))
+	newResource.options = append(oci.Options(newSpec.InlineKeyChain), remote.WithPlatform(platform))
 	return newResource, nil
 
 }
 
-// Changelog returns the changelog for this resource, or an empty string if not supported
+// Changelog returns the release notes after "from" up to "to", read from the forge hosting the
+// source repository of the image, as the dockerimage resource does.
 func (d *DockerDigest) Changelog(from, to string) *result.Changelogs {
-	return nil
+	fromVersion, toVersion := d.changelogVersions(from, to)
+	return dockerimage.Changelog(d.spec.Image, d.options, fromVersion, toVersion)
+}
+
+// changelogVersions returns the image versions "from" and "to" hold. With "hidetag", the source
+// returns only the digest of spec.tag, so "to" gets the tag the source resolved.
+func (d *DockerDigest) changelogVersions(from, to string) (fromVersion, toVersion dockerimage.ImageVersion) {
+	toVersion = dockerimage.ParseImageVersion(d.spec.Image, to)
+	if toVersion.Tag == "" {
+		// The tag the source resolves: spec.tag without digest, or "latest" when unset.
+		toVersion.Tag = "latest"
+		if d.spec.Tag != "" {
+			tag, _, _ := strings.Cut(d.spec.Tag, "@")
+			toVersion.Tag = strings.TrimPrefix(tag, ":")
+		}
+	}
+
+	return dockerimage.ParseImageVersion(d.spec.Image, from), toVersion
 }
 
 // getOSArch returns the os, architecture and variant from a string
