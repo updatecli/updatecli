@@ -49,6 +49,7 @@ type GitHandler interface {
 	GetChangedFiles(workingDir string) ([]string, error)
 	GetLatestCommitHash(workingDir string) (string, error)
 	IsSimilarBranch(a, b, workingDir string) (bool, error)
+	IsAncestor(ancestor, descendant, workingDir string) (bool, error)
 	IsLocalBranchSyncedWithRemote(baseBranch, workingBranch, username, password, workingDir string) (bool, error)
 	IsRemoteBranchExist(branch, username, password, workingDir string) (bool, error)
 	NewTag(tag, message, workingDir string) (bool, error)

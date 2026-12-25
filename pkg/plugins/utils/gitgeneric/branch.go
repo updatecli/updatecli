@@ -1,6 +1,7 @@
 package gitgeneric
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
 	transportHttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 )
 
@@ -208,6 +210,30 @@ func isBranchCommonAncestor(newBranch, basedBranch plumbing.ReferenceName, gitRe
 	}
 
 	return basedBranchRefCommit.IsAncestor(newBranchRefCommit)
+}
+
+// IsAncestor reports whether the commit ancestor is an ancestor of the commit
+// descendant, or the same commit. It returns false if either commit isn't in
+// the local repository.
+func (g GoGit) IsAncestor(ancestor, descendant, workingDir string) (bool, error) {
+	r, err := git.PlainOpen(workingDir)
+	if err != nil {
+		return false, fmt.Errorf("opening %q git directory: %w", workingDir, err)
+	}
+
+	commits := make([]*object.Commit, 0, 2)
+	for _, hash := range []string{ancestor, descendant} {
+		commit, err := r.CommitObject(plumbing.NewHash(hash))
+		if errors.Is(err, plumbing.ErrObjectNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("getting commit %q: %w", hash, err)
+		}
+		commits = append(commits, commit)
+	}
+
+	return commits[0].IsAncestor(commits[1])
 }
 
 // resetNewBranchToBaseBranch reset the new branch to the latest commit of the based branch
