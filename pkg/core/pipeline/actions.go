@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
@@ -13,13 +12,9 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/result"
 )
 
-var (
-	// CheckedPipelines is used to avoid checking the same action multiple times across different pipelines
-	CheckedPipelines []string
-)
-
 // RunActions runs all actions defined in the configuration.
-func (p *Pipeline) RunActions(ctx context.Context) error {
+// checked holds the actions already checked for an open pull request during this execution.
+func (p *Pipeline) RunActions(ctx context.Context, checked map[string]bool) error {
 
 	if len(p.Actions) == 0 {
 		log.Debugf("No action found for pipeline %q", p.Name)
@@ -86,9 +81,6 @@ func (p *Pipeline) RunActions(ctx context.Context) error {
 			continue
 		}
 
-		// alreadyCheckedAction is used to avoid checking the same action multiple times
-		alreadyCheckedAction := p.Report.Targets[relatedTargets[0]].Scm.ID + p.ID
-
 		if _, ok := p.SCMs[action.Config.ScmID]; !ok {
 			return fmt.Errorf("scm id %q couldn't be found", action.Config.ScmID)
 		}
@@ -123,27 +115,21 @@ func (p *Pipeline) RunActions(ctx context.Context) error {
 			log.Debugf("%d/%d target(s) (%s) skipped for action %q", len(skippedTargetIDs), len(relatedTargets), strings.Join(skippedTargetIDs, ","), id)
 		}
 
-		// If no target require attention while processing action in a attention state,
-		// then we skip the action
+		// Even when nothing changed, a pull request from a previous run may still be open.
+		// A search can give the same pipeline ID to several pull requests.
 		if len(attentionTargetIDs) == 0 {
-			// If nothing changed within associated target, then we want to be sure that
-			// we don't have an open pull request or an open issue before skipping the action
-			// The goal is to identify pull request opened in previous Updatecli execution.
-			if len(relatedTargets) > 0 {
-				if !slices.Contains(CheckedPipelines, alreadyCheckedAction) {
+			key := p.ID + "#" + action.CleanupKey()
+			if checked[key] {
+				continue
+			}
+			checked[key] = true
 
-					err = action.Handler.CheckActionExist(ctx, &action.Report)
-					if err != nil {
-						log.Warningf("Action %q failed: %s", id, err.Error())
-					}
-
-					CheckedPipelines = append(CheckedPipelines, alreadyCheckedAction)
-					if action.Report.Link == "" {
-						log.Infof("No follow up action needed")
-					}
-
-					p.Report.Actions[id] = &action.Report
-				}
+			if err := action.Handler.CheckActionExist(ctx, &action.Report); err != nil {
+				log.Warningf("Action %q failed: %s", id, err.Error())
+				continue
+			}
+			if action.Report.Link == "" {
+				log.Infof("No follow up action needed")
 			}
 			continue
 		}

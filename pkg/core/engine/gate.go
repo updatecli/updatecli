@@ -104,7 +104,7 @@ func hasOpenAction(ctx context.Context, p *pipeline.Pipeline, pending map[string
 		}
 		checked = true
 
-		key := "action#" + p.ID + "#" + id
+		key := "action#" + p.ID + "#" + id + "#" + a.CleanupKey()
 		isOpen, ok := pending[key]
 		if !ok {
 			report := reports.Action{}

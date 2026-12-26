@@ -3,9 +3,17 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/updatecli/updatecli/pkg/core/engine/manifest"
 	"github.com/updatecli/updatecli/pkg/core/pipeline"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/action"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
@@ -257,6 +265,85 @@ func TestWaitingTrackCachesActionLookups(t *testing.T) {
 	assert.Empty(t, e.waitingTrack(context.Background(), later, cache))
 	assert.Empty(t, e.waitingTrack(context.Background(), latest, cache))
 	assert.Equal(t, 1, a.calls)
+}
+
+func TestWaitingTrackSearch(t *testing.T) {
+	const link = "https://example.com/org/lib/-/merge_requests/1"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v4/groups/org/projects":
+			fmt.Fprint(w, `[{"path_with_namespace":"org/lib"},{"path_with_namespace":"org/app"}]`)
+		case "/api/v4/projects/org/lib/repository/branches":
+			fmt.Fprint(w, `[{"name":"main"},{"name":"stable"}]`)
+		case "/api/v4/projects/org/app/repository/branches":
+			fmt.Fprint(w, `[{"name":"stable"}]`)
+		case "/api/v4/projects/org/lib/merge_requests", "/api/v4/projects/org/app/merge_requests":
+			source := r.URL.Query().Get("source_branch")
+			if strings.Contains(r.URL.Path, "/lib/") && source == "updatecli_stable_hooks_precommit_default_minor" {
+				fmt.Fprintf(w, `[{"state":"opened","source_branch":%q,"target_branch":"stable","web_url":%q}]`, source, link)
+				return
+			}
+			fmt.Fprint(w, `[]`)
+		default:
+			t.Errorf("unexpected request: %s", r.URL)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".pre-commit-config.yaml"), []byte("repos:\n  - repo: https://example.com/hooks\n    rev: v1.2.0\n"), 0600))
+	filename := filepath.Join(dir, "updatecli.yaml")
+	require.NoError(t, os.WriteFile(filename, []byte(fmt.Sprintf(`name: Update hooks
+pipelineid: hooks
+scms:
+  repo:
+    kind: gitlabsearch
+    spec: {url: %s, group: org, branch: ".*"}
+actions:
+  mr:
+    kind: gitlab/mergerequest
+    scmid: repo
+autodiscovery:
+  scmid: repo
+  actionid: mr
+  crawlers:
+    precommit:
+      tracks:
+        - name: minor
+          versionfilter: {kind: semver, pattern: minor}
+        - name: major
+          versionfilter: {kind: semver, pattern: majoronly}
+`, server.URL)), 0600))
+	e := Engine{Options: Options{Manifests: []manifest.Manifest{{Manifests: []string{filename}}}}}
+	e.Options.Pipeline.Target.DryRun = true
+	require.NoError(t, e.LoadConfigurations())
+	for _, p := range e.Pipelines {
+		s := p.SCMs["repo"].Handler
+		base, _, _ := s.GetBranches()
+		p.SCMs["repo"] = scm.Scm{Handler: &mockPushScm{url: s.GetURL(), targetBranch: base, directory: dir}}
+	}
+	require.NoError(t, e.LoadAutoDiscovery(t.Context(), false))
+	require.NoError(t, e.OrderPipelines())
+	require.Len(t, e.Pipelines, 9) // Three search results, each generating two tracks.
+
+	pending := map[string]bool{}
+	var waiting, links []string
+	for _, p := range e.Pipelines {
+		if reason := e.waitingTrack(t.Context(), p, pending); reason != "" {
+			skipWaitingPipeline(p, reason)
+			waiting = append(waiting, p.SCMs["repo"].Handler.Summary())
+		}
+	}
+	assert.Equal(t, []string{strings.TrimPrefix(server.URL, "http://") + "/org/lib@stable"}, waiting)
+	require.NoError(t, e.runActions(t.Context()))
+	for _, p := range e.Pipelines {
+		if mr := p.Report.Actions["mr"]; mr != nil && mr.Link != "" {
+			links = append(links, mr.Link)
+		}
+	}
+	assert.Equal(t, []string{link}, links)
 }
 
 func TestWaitingTrackRetriesFailedLookups(t *testing.T) {
