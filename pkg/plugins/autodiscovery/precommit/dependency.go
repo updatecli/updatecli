@@ -65,6 +65,9 @@ func (p Precommit) discoverDependencyManifests() ([][]byte, error) {
 		}
 
 		for _, repo := range data.Repos {
+			if repo.Rev == "" {
+				continue
+			}
 
 			if len(p.spec.Ignore) > 0 {
 				if p.spec.Ignore.isMatchingRules(p.rootDir, relativeFoundFile, repo.Repo, repo.Rev) {
