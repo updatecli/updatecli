@@ -3,9 +3,9 @@ name: "Test json deprecating warning"
 conditions:
   semverVersion:
     kind: json
-    name: Get latest version
+    name: Get office phone number
     spec:
-      file: https://api.github.com/repos/updatecli/updatecli/releases
-      key: ".[*].tag_name"
-      value: "v0.35.1"
+      file: pkg/plugins/resources/json/testdata/data.json
+      key: ".phoneNumbers.(type=office).number"
+      value: "646 555-4567"
       multiple: true

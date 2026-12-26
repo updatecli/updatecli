@@ -1,4 +1,7 @@
 repos:
+  -   repo: meta
+      hooks:
+        -   id: check-hooks-apply
   -   repo: https://github.com/psf/black
       rev: v20.10.0
       hooks:

@@ -72,11 +72,11 @@ func getTerragruntModule(filename string, allowNoVersion bool) (module *terragru
 				return nil, err
 			}
 			module, err = getModuleFromUrl(source, quotedSource, allowNoVersion)
-			if hclContext != nil {
-				module.hclContext = hclContext
-			}
 			if err != nil {
 				return nil, err
+			}
+			if hclContext != nil {
+				module.hclContext = hclContext
 			}
 			return module, nil
 		}
