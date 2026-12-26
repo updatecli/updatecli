@@ -92,6 +92,10 @@ targets:
           value: '{{ .SourceNpmrcPath }}'
         {{ end }}
       workdir: '{{ .TargetWorkdir }}'
+{{- if .TargetNPMCurrentVersion }}
+      currentinformation: '{{ .TargetNPMCurrentVersion }}'
+{{- end }}
+      newinformation: '{{ .TargetNewVersion }}'
 {{ end }}
 {{- if .TargetYarnCommand }}
   yarn.lock:
@@ -121,6 +125,10 @@ targets:
           value: '{{ .SourceNpmrcPath }}'
         {{ end }}
       workdir: '{{ .TargetWorkdir }}'
+{{- if .TargetYarnCurrentVersion }}
+      currentinformation: '{{ .TargetYarnCurrentVersion }}'
+{{- end }}
+      newinformation: '{{ .TargetNewVersion }}'
 {{ end }}
 {{- if .TargetPnpmCommand }}
   pnpm-lock.yaml:
@@ -150,6 +158,10 @@ targets:
           value: '{{ .SourceNpmrcPath }}'
         {{ end }}
       workdir: '{{ .TargetWorkdir }}'
+{{- if .TargetPnpmCurrentVersion }}
+      currentinformation: '{{ .TargetPnpmCurrentVersion }}'
+{{- end }}
+      newinformation: '{{ .TargetNewVersion }}'
 {{ end }}
 `
 )
@@ -182,6 +194,13 @@ type manifestTemplateParams struct {
 	TargetNPMCommand     string
 	TargetYarnCommand    string
 	TargetPnpmCommand    string
-	File                 string
-	ScmID                string
+	// The current versions are the ones each lock file holds, which its target reports as
+	// the version it replaces. Empty when unknown.
+	TargetNPMCurrentVersion  string
+	TargetYarnCurrentVersion string
+	TargetPnpmCurrentVersion string
+	// TargetNewVersion is the version the lock file targets report once updated.
+	TargetNewVersion string
+	File             string
+	ScmID            string
 }

@@ -142,6 +142,19 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 			continue
 		}
 
+		// Each lock file target reports the version its own lock file holds
+		projectDir := filepath.Dir(foundFile)
+		var npmLocked, yarnLocked, pnpmLocked lockedVersions
+		if lockSupport.npm {
+			npmLocked = loadSiblingLockedVersions("package-lock.json", lockDir, projectDir, locked)
+		}
+		if lockSupport.yarn {
+			yarnLocked = loadSiblingLockedVersions("yarn.lock", lockDir, projectDir, locked)
+		}
+		if lockSupport.pnpm {
+			pnpmLocked = loadSiblingLockedVersions("pnpm-lock.yaml", lockDir, projectDir, locked)
+		}
+
 		data, err := loadPackageJsonData(foundFile)
 
 		if err != nil {
@@ -196,6 +209,7 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 					TargetPackageJsonEnabled: !lockSupport.yarn && !lockSupport.pnpm && !lockSupport.npm,
 					TargetWorkdir:            filepath.Dir(relativeFoundFile),
 					TargetLockFilePrefix:     lockFilePrefix,
+					TargetNewVersion:         fmt.Sprintf("{{ source %q }}", npmIdentifier),
 					File:                     relativeFoundFile,
 					ScmID:                    n.scmID,
 				}
@@ -232,10 +246,19 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 				}
 
 				exact := isExactVersion(dependencyVersion)
+				currentVersion := func(locked lockedVersions) string {
+					// A security update replaces the version it scanned
+					if n.spec.Vulnerability != nil {
+						return params.CurrentVersion
+					}
+					return installedVersion(dependencyName, dependencyVersion, exact, locked)
+				}
 				if lockSupport.npm {
+					params.TargetNPMCurrentVersion = currentVersion(npmLocked)
 					params.TargetNPMCommand = getTargetCommand(npmIdentifier, dependencyName, exact)
 				}
 				if lockSupport.yarn {
+					params.TargetYarnCurrentVersion = currentVersion(yarnLocked)
 					cmd := "yarn"
 					if _, supportsYarnLock := managers.checkNpm(); supportsYarnLock {
 						cmd = npmIdentifier
@@ -243,6 +266,7 @@ func (n Npm) discoverDependencyManifests() ([][]byte, error) {
 					params.TargetYarnCommand = getTargetCommand(cmd, dependencyName, exact)
 				}
 				if lockSupport.pnpm {
+					params.TargetPnpmCurrentVersion = currentVersion(pnpmLocked)
 					params.TargetPnpmCommand = getTargetCommand("pnpm", dependencyName, exact)
 				}
 

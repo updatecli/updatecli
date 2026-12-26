@@ -62,6 +62,8 @@ targets:
       environments:
         - name: PATH
       workdir: '.'
+      currentinformation: '1.2.6'
+      newinformation: '{{ source "npm" }}'
 
 `,
 			},
@@ -106,6 +108,8 @@ targets:
       environments:
         - name: PATH
       workdir: '.'
+      currentinformation: '1.2.6'
+      newinformation: '{{ source "npm" }}'
 
 `,
 			},
@@ -144,6 +148,8 @@ targets:
       environments:
         - name: PATH
       workdir: '.'
+      currentinformation: '1.2.6'
+      newinformation: '{{ source "npm" }}'
 
 `,
 			},
@@ -184,6 +190,8 @@ targets:
       environments:
         - name: PATH
       workdir: '.'
+      currentinformation: '1.2.6'
+      newinformation: '{{ source "npm" }}'
 
 `,
 			},
@@ -223,6 +231,8 @@ targets:
       environments:
         - name: PATH
       workdir: '.'
+      currentinformation: '1.2.6'
+      newinformation: '{{ source "npm" }}'
 
 `,
 			},
@@ -264,6 +274,8 @@ targets:
       environments:
         - name: PATH
       workdir: '.'
+      currentinformation: '1.2.6'
+      newinformation: '{{ source "npm" }}'
 
 `,
 			},
@@ -327,6 +339,8 @@ targets:
       environments:
         - name: PATH
       workdir: '.'
+      currentinformation: '5.9.55'
+      newinformation: '{{ source "npm" }}'
 
 `,
 			},

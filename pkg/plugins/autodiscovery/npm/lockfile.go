@@ -60,6 +60,35 @@ func loadLockedVersions(dir, rootDir string) (lockedVersions, error) {
 		return lockedVersions{}, nil
 	}
 
+	return readLockFile(lockFile, dir, parse)
+}
+
+// loadSiblingLockedVersions returns the versions resolved by the lock file called name, in the
+// directory lockDir, for the project in the directory dir. It returns locked when that is the
+// lock file locked comes from. A project can have several lock files, resolving a dependency
+// to different versions. An unreadable lock file returns no version.
+func loadSiblingLockedVersions(name, lockDir, dir string, locked lockedVersions) lockedVersions {
+	lockFile := filepath.Join(lockDir, name)
+	if lockFile == locked.lockFile {
+		return locked
+	}
+
+	for _, candidate := range lockFiles {
+		if candidate.name != name {
+			continue
+		}
+		versions, err := readLockFile(lockFile, dir, candidate.parse)
+		if err != nil {
+			log.Debugln(err)
+		}
+		return versions
+	}
+
+	return lockedVersions{}
+}
+
+// readLockFile returns the versions a lock file resolved for the project in the directory dir.
+func readLockFile(lockFile, dir string, parse lockFileParser) (lockedVersions, error) {
 	importer, err := filepath.Rel(filepath.Dir(lockFile), dir)
 	if err != nil {
 		return lockedVersions{}, fmt.Errorf("locating %q from lock file %q: %w", dir, lockFile, err)
