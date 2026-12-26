@@ -177,9 +177,13 @@ func (g *Gitlab) IsRemoteBranchUpToDate() (bool, error) {
 // IsRemoteWorkingBranchExist checks if the remote working branch exists.
 func (g *Gitlab) IsRemoteWorkingBranchExist() (bool, error) {
 	_, workingBranch, _ := g.GetBranches()
+	return g.IsRemoteBranchExist(workingBranch)
+}
 
+// IsRemoteBranchExist checks if the branch exists on the remote.
+func (g *Gitlab) IsRemoteBranchExist(branch string) (bool, error) {
 	return g.nativeGitHandler.IsRemoteBranchExist(
-		workingBranch,
+		branch,
 		g.Spec.Username,
 		g.Spec.Token,
 		g.GetDirectory())
@@ -211,19 +215,13 @@ func (g *Gitlab) PushTag(tag string) error {
 	return nil
 }
 
-// PushBranch push branch
+// PushBranch pushes a new branch.
 func (g *Gitlab) PushBranch(branch string) error {
-	err := g.nativeGitHandler.PushTag(
+	return g.nativeGitHandler.PushBranch(
 		branch,
 		g.Spec.Username,
 		g.Spec.Token,
-		g.GetDirectory(),
-		g.force)
-	if err != nil {
-		return err
-	}
-
-	return nil
+		g.GetDirectory())
 }
 
 // GetChangedFiles returns a list of changed files
