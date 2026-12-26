@@ -1,0 +1,72 @@
+name: "deps(otelcol): bump OpenTelemetry Collector version"
+pipelineid: otelcol
+
+actions:
+  default:
+    kind: github/pullrequest
+    scmid: default
+    spec:
+      automerge: true
+      labels:
+        - chore
+        - skip-changelog
+
+scms:
+  default:
+    kind: github
+    spec:
+      owner: "{{ .scm.owner }}"
+      repository: "{{ .scm.repository }}"
+      branch: "{{ .scm.branch }}"
+      user: "{{ .scm.user }}"
+      email: "{{ .scm.email }}"
+      commitusingapi: true
+
+sources:
+  otelcol:
+    name: Get the latest OpenTelemetry Collector release
+    kind: githubrelease
+    spec:
+      owner: open-telemetry
+      repository: opentelemetry-collector-releases
+      versionfilter:
+        kind: semver
+    transformers:
+      - trimprefix: v
+
+  # The checksum must match the version, so it is read from the same release
+  otelcol-sha256:
+    name: Get the checksum of the otelcol-contrib linux amd64 archive
+    kind: file
+    dependson:
+      - otelcol
+    spec:
+      file: 'https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v{{ source "otelcol" }}/otelcol-contrib_{{ source "otelcol" }}_linux_amd64.tar.gz.sha256'
+    transformers:
+      - findsubmatch:
+          pattern: '([a-f0-9]{64})'
+          captureindex: 1
+
+targets:
+  version:
+    name: 'deps(otelcol): update OTELCOL_VERSION to {{ source "otelcol" }}'
+    kind: file
+    scmid: default
+    sourceid: otelcol
+    # Never bump the version without its checksum
+    dependson:
+      - source#otelcol-sha256
+    spec:
+      file: .github/workflows/go.yaml
+      matchpattern: "OTELCOL_VERSION: .*"
+      replacepattern: 'OTELCOL_VERSION: {{ source "otelcol" }}'
+
+  sha256:
+    name: "deps(otelcol): update OTELCOL_SHA256"
+    kind: file
+    scmid: default
+    sourceid: otelcol-sha256
+    spec:
+      file: .github/workflows/go.yaml
+      matchpattern: "OTELCOL_SHA256: .*"
+      replacepattern: 'OTELCOL_SHA256: {{ source "otelcol-sha256" }}'
