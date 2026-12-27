@@ -3,6 +3,7 @@ package yaml
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1005,6 +1006,45 @@ github:
 				defer os.Remove(filePath)
 				assert.Equal(t, tt.wantedContents[filePath], mockedText.Contents[filePath])
 			}
+		})
+	}
+}
+
+func Test_TargetUnquotedNumber(t *testing.T) {
+	tests := []struct {
+		name    string
+		spec    Spec
+		content string
+		value   string
+		changed bool
+	}{
+		{name: "same text", spec: Spec{Key: "$.version"}, content: "version: 1.10\n", value: "1.10"},
+		{name: "same number, other text", spec: Spec{Key: "$.version"}, content: "version: 1.10\n", value: "1.1", changed: true},
+		{name: "quoted", spec: Spec{Key: "$.version"}, content: "version: \"1.10\"\n", value: "1.10"},
+		{name: "array holds the same text", spec: Spec{Key: "$.versions", AppendToArray: true}, content: "versions:\n  - 1.10\n", value: "1.10"},
+		{name: "array holds the same number, other text", spec: Spec{Key: "$.versions", AppendToArray: true}, content: "versions:\n  - 1.10\n", value: "1.1", changed: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "test.yaml")
+			require.NoError(t, os.WriteFile(path, []byte(tt.content), 0o600))
+
+			tt.spec.File = path
+			y, err := New(tt.spec)
+			require.NoError(t, err)
+
+			var got result.Target
+			require.NoError(t, y.Target(context.Background(), tt.value, nil, pathresolver.Resolver{}, false, &got))
+			assert.Equal(t, tt.changed, got.Changed)
+
+			// The value just written must be seen as already set.
+			y, err = New(tt.spec)
+			require.NoError(t, err)
+
+			got = result.Target{}
+			require.NoError(t, y.Target(context.Background(), tt.value, nil, pathresolver.Resolver{}, false, &got))
+			assert.False(t, got.Changed)
 		})
 	}
 }
