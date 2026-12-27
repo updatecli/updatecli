@@ -117,7 +117,7 @@ type Spec struct {
 	//   * "url" overrides "path" and the working directory provided by the scm configuration.
 	//   * set "lsremote" to list the tags without cloning the repository. "url" is then required.
 	//   * only a source with "url" returns a changelog: the commits between the previous and the new tag,
-	//     plus a link to compare them on GitHub or GitLab.
+	//     plus a link to compare them on github.com, gitlab.com, codeberg.org or gitea.com.
 	//   * the changelog of a private repository also appears in public pull requests,
 	//     use "--disable-changelog" to leave it out.
 	//

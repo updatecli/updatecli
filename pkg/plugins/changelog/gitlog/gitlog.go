@@ -30,8 +30,10 @@ func IsCommitHash(version string) bool {
 	return commitHash.MatchString(version)
 }
 
-// Changelog lists commits, newest first, and links to the page comparing from and to
-// on GitHub or GitLab. It returns nil when there is neither.
+// Changelog lists commits, newest first, whatever the forge. It also links to the page
+// comparing from and to when the repository is on github.com, gitlab.com, codeberg.org or
+// gitea.com, as the host of a self-hosted forge doesn't tell which software it runs.
+// It returns nil when there is neither.
 //
 // The caller must check that from and to are revisions of the repository, as a target
 // may report any text as its previous version, such as "unknown".
@@ -65,7 +67,8 @@ func Changelog(commits []gitgeneric.CommitSummary, repoURL, from, to string) *re
 	}}
 }
 
-// compareURL returns the web page comparing two revisions of a GitHub or GitLab repository.
+// compareURL returns the web page comparing two revisions of a repository, or an empty
+// string when its forge is unknown.
 func compareURL(repoURL, from, to string) string {
 	// A name Git forbids could point elsewhere: GitHub reads "owner:branch" as another repository.
 	for _, r := range []string{from, to} {
@@ -91,6 +94,16 @@ func compareURL(repoURL, from, to string) string {
 		return fmt.Sprintf("https://github.com/%s/%s/compare/%s...%s", p.Namespace, p.Name, from, to)
 	case packageurl.TypeGitlab:
 		return fmt.Sprintf("https://gitlab.com/%s/%s/-/compare/%s...%s", p.Namespace, p.Name, from, to)
+	}
+
+	// The other forges have no purl type, only the url of the repository.
+	repo, err := url.Parse(strings.TrimPrefix(p.Qualifiers.Map()[purl.QualifierVCSURL], "git+"))
+	if err != nil {
+		return ""
+	}
+	switch repo.Host {
+	case "codeberg.org", "gitea.com":
+		return fmt.Sprintf("https://%s%s/compare/%s...%s", repo.Host, repo.EscapedPath(), from, to)
 	}
 
 	return ""
