@@ -25,6 +25,7 @@ func TestSearchTerragruntFiles(t *testing.T) {
 				"testdata/git_ssh.hcl",
 				"testdata/git_ssh_username.hcl",
 				"testdata/inlined.hcl",
+				"testdata/localized_without_version.hcl",
 				"testdata/more_complex_localized.hcl",
 				"testdata/non_tfr.hcl",
 				"testdata/simple_localized.hcl",
@@ -203,6 +204,12 @@ func TestGetTerragruntModules(t *testing.T) {
 			assert.Equal(t, module, d.expectedModule)
 		})
 	}
+}
+
+func TestGetTerragruntModuleLocalizedWithoutVersion(t *testing.T) {
+	module, err := getTerragruntModule("testdata/localized_without_version.hcl", false)
+	require.ErrorContains(t, err, "could not get version from source url")
+	assert.Nil(t, module)
 }
 
 func TestToSourceUrl(t *testing.T) {
