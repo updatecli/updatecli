@@ -470,14 +470,18 @@ func (g *Github) IsRemoteBranchUpToDate() (bool, error) {
 // IsRemoteWorkingBranchExist checks if the remote working branch exists.
 func (g *Github) IsRemoteWorkingBranchExist() (bool, error) {
 	_, workingBranch, _ := g.GetBranches()
+	return g.IsRemoteBranchExist(workingBranch)
+}
 
+// IsRemoteBranchExist checks if the branch exists on the remote.
+func (g *Github) IsRemoteBranchExist(branch string) (bool, error) {
 	accessToken, err := token.GetAccessToken(g.token)
 	if err != nil {
 		return false, fmt.Errorf("failed to get access token: %w", err)
 	}
 
 	return g.nativeGitHandler.IsRemoteBranchExist(
-		workingBranch,
+		branch,
 		g.username,
 		accessToken,
 		g.GetDirectory())
@@ -525,24 +529,18 @@ func (g *Github) PushTag(tag string) error {
 	return nil
 }
 
-// PushBranch push tags
+// PushBranch pushes a new branch.
 func (g *Github) PushBranch(branch string) error {
 	accessToken, err := token.GetAccessToken(g.token)
 	if err != nil {
 		return fmt.Errorf("failed to get access token: %w", err)
 	}
 
-	err = g.nativeGitHandler.PushBranch(
+	return g.nativeGitHandler.PushBranch(
 		branch,
 		g.username,
 		accessToken,
-		g.GetDirectory(),
-		g.force)
-	if err != nil {
-		return err
-	}
-
-	return nil
+		g.GetDirectory())
 }
 
 // GetChangedFiles returns a list of changed files in the working directory

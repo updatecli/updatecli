@@ -126,9 +126,13 @@ func (t *Target) Run(ctx context.Context, source string, o *Options) (err error)
 		return err
 	}
 
+	// A gitbranch target pushes the branch itself. There are no files to commit.
+	isGitBranch := strings.EqualFold(t.Config.Kind, "gitbranch")
+	dryRun := o.DryRun || (isGitBranch && !o.Push)
+
 	// If no scm configuration provided then stop early
 	if t.Scm == nil {
-		err = target.Target(ctx, source, nil, pathresolver.New(nil, t.BaseDir, t.Assets).ForTarget(), o.DryRun, t.Result)
+		err = target.Target(ctx, source, nil, pathresolver.New(nil, t.BaseDir, t.Assets).ForTarget(), dryRun, t.Result)
 		if err != nil {
 			failTargetRun()
 			return err
@@ -153,7 +157,7 @@ func (t *Target) Run(ctx context.Context, source string, o *Options) (err error)
 		return err
 	}
 
-	err = target.Target(ctx, source, s, pathresolver.New(s, t.BaseDir, t.Assets).ForTarget(), o.DryRun, t.Result)
+	err = target.Target(ctx, source, s, pathresolver.New(s, t.BaseDir, t.Assets).ForTarget(), dryRun, t.Result)
 	if err != nil {
 		failTargetRun()
 		return err
@@ -162,18 +166,18 @@ func (t *Target) Run(ctx context.Context, source string, o *Options) (err error)
 	// Could be improve to show attention description in yellow, success in green, failure in red
 	log.Infof("%s - %s", t.Result.Result, t.Result.Description)
 
-	if !t.Result.Changed {
+	if !t.Result.Changed || isGitBranch {
 		return nil
 	}
 
 	if !o.DryRun {
 		if o.ExistingOnly {
-			upToDate, err := s.IsRemoteWorkingBranchExist()
+			exists, err := s.IsRemoteWorkingBranchExist()
 			if err != nil {
-				return fmt.Errorf("checking if remote branch exists: %s", err.Error())
+				return fmt.Errorf("checking if remote branch exists: %w", err)
 			}
 
-			if !upToDate {
+			if !exists {
 				log.Infof("No new pipeline run will be created as the pipeline is running in existing-only mode")
 				t.Result.Result = result.SKIPPED
 				t.Result.Description = "pipeline is running in existing-only mode, skipping publish step"

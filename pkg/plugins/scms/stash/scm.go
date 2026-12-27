@@ -166,9 +166,13 @@ func (s *Stash) IsRemoteBranchUpToDate() (bool, error) {
 // IsRemoteWorkingBranchExist checks if the remote working branch exists.
 func (s *Stash) IsRemoteWorkingBranchExist() (bool, error) {
 	_, workingBranch, _ := s.GetBranches()
+	return s.IsRemoteBranchExist(workingBranch)
+}
 
+// IsRemoteBranchExist checks if the branch exists on the remote.
+func (s *Stash) IsRemoteBranchExist(branch string) (bool, error) {
 	return s.nativeGitHandler.IsRemoteBranchExist(
-		workingBranch,
+		branch,
 		s.Spec.Username,
 		s.Spec.Token,
 		s.GetDirectory())
@@ -199,19 +203,13 @@ func (s *Stash) PushTag(tag string) error {
 	return nil
 }
 
-// PushBranch push branch
+// PushBranch pushes a new branch.
 func (s *Stash) PushBranch(branch string) error {
-	err := s.nativeGitHandler.PushTag(
+	return s.nativeGitHandler.PushBranch(
 		branch,
 		s.Spec.Username,
 		s.Spec.Token,
-		s.GetDirectory(),
-		s.force)
-	if err != nil {
-		return err
-	}
-
-	return nil
+		s.GetDirectory())
 }
 
 func (s *Stash) GetChangedFiles(workingDir string) ([]string, error) {

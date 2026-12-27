@@ -159,19 +159,13 @@ func (g *Git) Push() (bool, error) {
 		g.spec.Force)
 }
 
-// PushBranch push tags
+// PushBranch pushes a new branch.
 func (g *Git) PushBranch(branch string) error {
-	err := g.nativeGitHandler.PushBranch(
+	return g.nativeGitHandler.PushBranch(
 		branch,
 		g.spec.Username,
 		g.spec.Password,
-		g.GetDirectory(),
-		g.spec.Force)
-	if err != nil {
-		return err
-	}
-
-	return nil
+		g.GetDirectory())
 }
 
 // IsRemoteBranchUpToDate checks if the local working branch is up to date with the remote branch.
@@ -189,9 +183,13 @@ func (g *Git) IsRemoteBranchUpToDate() (bool, error) {
 // IsRemoteWorkingBranchExist checks if the remote working branch exists.
 func (g *Git) IsRemoteWorkingBranchExist() (bool, error) {
 	_, workingBranch, _ := g.GetBranches()
+	return g.IsRemoteBranchExist(workingBranch)
+}
 
+// IsRemoteBranchExist checks if the branch exists on the remote.
+func (g *Git) IsRemoteBranchExist(branch string) (bool, error) {
 	return g.nativeGitHandler.IsRemoteBranchExist(
-		workingBranch,
+		branch,
 		g.spec.Username,
 		g.spec.Password,
 		g.GetDirectory())

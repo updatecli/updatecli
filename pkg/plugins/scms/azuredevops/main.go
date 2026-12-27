@@ -489,9 +489,13 @@ func (a *AzureDevOps) Clean() error {
 // IsRemoteWorkingBranchExist checks if the remote working branch exists.
 func (a *AzureDevOps) IsRemoteWorkingBranchExist() (bool, error) {
 	_, workingBranch, _ := a.GetBranches()
+	return a.IsRemoteBranchExist(workingBranch)
+}
 
+// IsRemoteBranchExist checks if the branch exists on the remote.
+func (a *AzureDevOps) IsRemoteBranchExist(branch string) (bool, error) {
 	return a.nativeGitHandler.IsRemoteBranchExist(
-		workingBranch,
+		branch,
 		a.Spec.Username,
 		a.Spec.Token,
 		a.GetDirectory(),
@@ -526,7 +530,6 @@ func (a *AzureDevOps) PushBranch(branch string) error {
 		a.Spec.Username,
 		a.Spec.Token,
 		a.GetDirectory(),
-		a.force,
 	)
 }
 

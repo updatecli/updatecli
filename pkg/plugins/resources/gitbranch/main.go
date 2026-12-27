@@ -27,7 +27,8 @@ type Spec struct {
 	//
 	// remark:
 	//   * a relative path is resolved from the Updatecli manifest directory.
-	//   * "path" overrides the working directory provided by the scm configuration.
+	//   * for sources and conditions, "path" overrides the working directory provided by the scm configuration.
+	//   * for targets, "path" and "scmid" are mutually exclusive.
 	//   * "url" takes precedence over "path".
 	//
 	Path string `yaml:",omitempty"`
@@ -97,7 +98,8 @@ type Spec struct {
 	// remark:
 	//   * with the ssh protocol, the user must be allowed to clone the repository
 	//     with their local ssh configuration.
-	//   * "url" overrides "path" and the working directory provided by the scm configuration.
+	//   * "url" overrides "path" and, for sources and conditions, the working directory provided by the scm configuration.
+	//   * for targets, "url" and "scmid" are mutually exclusive.
 	//
 	// example:
 	//   * url: git@github.com:updatecli/updatecli.git
