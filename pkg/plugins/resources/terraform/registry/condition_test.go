@@ -120,3 +120,35 @@ func TestCondition(t *testing.T) {
 		})
 	}
 }
+
+func TestConditionHTTPError(t *testing.T) {
+	tests := []struct {
+		status        int
+		expectedError string
+	}{
+		{status: http.StatusUnauthorized, expectedError: "terraform registry returned HTTP 401"},
+		{status: http.StatusInternalServerError, expectedError: "terraform registry returned HTTP 500"},
+		// A missing provider only leaves the condition unmet.
+		{status: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			got, err := New(Spec{Type: "provider", Namespace: "hashicorp", Name: "kubernetes", Version: "2.23.0"})
+			require.NoError(t, err)
+
+			got.webClient = &httpclient.MockClient{
+				DoFunc: func(req *http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: tt.status, Body: http.NoBody}, nil
+				},
+			}
+
+			pass, _, err := got.Condition(context.Background(), "", nil, pathresolver.Resolver{})
+			assert.False(t, pass)
+			if tt.expectedError == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.ErrorContains(t, err, tt.expectedError)
+		})
+	}
+}

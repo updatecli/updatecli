@@ -2,6 +2,10 @@ package helm
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -31,7 +35,8 @@ func TestCondition(t *testing.T) {
 				Name:    "jenkins",
 				Version: "999",
 			},
-			expected: false,
+			expectedError:        true,
+			expectedErrorMessage: errors.New(`helm repository returned HTTP 403 for "https://kubernetes-charts.storage.googleapis.com/index.yaml"`),
 		},
 		{
 			chart: Spec{
@@ -81,4 +86,20 @@ func TestCondition(t *testing.T) {
 			assert.Equal(t, tt.expected, gotResult)
 		})
 	}
+}
+
+func TestConditionHTTPError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	url := strings.Replace(server.URL, "://", "://user:secret@", 1)
+	got, err := New(Spec{URL: url, Name: "mychart", Version: "1.0.0"})
+	require.NoError(t, err)
+
+	_, _, err = got.Condition(context.Background(), "", nil, pathresolver.Resolver{})
+	// The credentials of the repository URL must not be in the error.
+	redacted := strings.Replace(server.URL, "://", "://****:****@", 1)
+	assert.EqualError(t, err, `helm repository returned HTTP 401 for "`+redacted+`/index.yaml"`)
 }

@@ -475,11 +475,14 @@ func (n *Npm) getPackageData(ctx context.Context, packageName string) (Data, err
 
 	defer res.Body.Close()
 	if res.StatusCode >= 400 {
-		body, err := httputil.DumpResponse(res, false)
+		body, _ := httputil.DumpResponse(res, false)
 		log.Errorf("something went wrong while getting npm api data %q\n", URL)
-		log.Errorf("Error %q\n", err)
 		log.Debugf("\n%v\n", string(body))
-		return Data{}, err
+		// A missing package is not an error, a condition reports it as not met.
+		if res.StatusCode == http.StatusNotFound {
+			return Data{}, nil
+		}
+		return Data{}, fmt.Errorf("npm registry returned HTTP %d for package %q", res.StatusCode, packageName)
 	}
 
 	data, err := io.ReadAll(res.Body)

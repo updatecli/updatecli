@@ -2,12 +2,14 @@ package npm
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 )
@@ -192,4 +194,36 @@ func TestCondition(t *testing.T) {
 		})
 	}
 
+}
+
+func TestConditionHTTPError(t *testing.T) {
+	tests := []struct {
+		status        int
+		expectedError string
+	}{
+		{status: http.StatusUnauthorized, expectedError: `npm registry returned HTTP 401 for package "axios"`},
+		{status: http.StatusInternalServerError, expectedError: `npm registry returned HTTP 500 for package "axios"`},
+		// A missing package only leaves the condition unmet.
+		{status: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			got, err := New(Spec{Name: "axios", Version: "1.0.0"})
+			require.NoError(t, err)
+
+			got.webClient = &httpclient.MockClient{
+				DoFunc: func(req *http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: tt.status, Body: http.NoBody}, nil
+				},
+			}
+
+			pass, _, err := got.Condition(context.Background(), "", nil, pathresolver.Resolver{})
+			assert.False(t, pass)
+			if tt.expectedError == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.EqualError(t, err, tt.expectedError)
+		})
+	}
 }
