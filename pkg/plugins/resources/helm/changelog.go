@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/updatecli/updatecli/pkg/core/log"
@@ -51,40 +52,52 @@ URL:
 
 // Changelog returns a rendered template with this chart version information
 func (c Chart) Changelog(from, to string) *result.Changelogs {
-	// An OCI registry hosts no repository index, so the chart information the changelog
-	// is built from can't be retrieved for a chart it hosts
-	if strings.HasPrefix(c.spec.URL, "oci://") {
-		log.Debugf("no changelog for the OCI Helm chart %q", c.spec.Name)
-		return nil
-	}
+	var index repo.IndexFile
+	var err error
+	// omitted counts the OCI chart versions in range that were left out to keep the requests bounded
+	omitted := 0
 
-	// TODO: propagate ctx when Changelog interface gains context.Context
-	index, err := c.GetRepoIndexFromURL(context.TODO())
+	if strings.HasPrefix(c.spec.URL, "oci://") {
+		// The versions can be registry tags, which encode build metadata, as the source's output
+		from, to = ociTagToVersion(from), ociTagToVersion(to)
+
+		ctx, cancel := context.WithTimeout(context.Background(), ociChangelogTimeout)
+		defer cancel()
+
+		// An OCI registry hosts no repository index, so one is built from the chart artifacts
+		index, omitted, err = c.getOCIRepoIndex(ctx, from, to)
+	} else {
+		// TODO: propagate ctx when Changelog interface gains context.Context
+		index, err = c.GetRepoIndexFromURL(context.TODO())
+	}
 
 	if err != nil {
 		log.Debugf("failed to get helm repository index: %s", err)
 		return nil
 	}
 
-	e, err := index.Get(c.spec.Name, c.foundVersion.OriginalVersion)
-	if err != nil {
-		log.Debugf("failed to get helm chart information: %s", err)
-		return nil
-	}
-
+	// Get picks the first match, so sort first: an OCI index keeps the registry's tag order.
 	index.SortEntries()
 
 	changelogs := c.getChangelogsFromArtifactHubAnnotations(index, from, to)
 
 	if len(changelogs) > 0 {
-		return &changelogs
+		return withOmittedNote(changelogs, omitted, from)
 	}
 
 	log.Debugf("no changelog found in %s annotation for versions between %s and %s", artifactHubChangesAnnotation, from, to)
 
+	// The forge releases are searched over the whole range, not the capped index, so none
+	// of them were left out
 	changelogs = c.getChangelogsFromForgeReleases(index, from, to)
 	if len(changelogs) > 0 {
 		return &changelogs
+	}
+
+	e, err := c.getTargetChartVersion(index, to)
+	if err != nil {
+		log.Debugf("failed to get helm chart information: %s", err)
+		return nil
 	}
 
 	t := template.Must(template.New("changelog").Parse(CHANGELOGTEMPLATE))
@@ -105,7 +118,7 @@ func (c Chart) Changelog(from, to string) *result.Changelogs {
 		Description: e.Description,
 		Home:        e.Home,
 		KubeVersion: e.KubeVersion,
-		Created:     e.Created.String(),
+		Created:     formatCreated(e.Created),
 		URLs:        e.URLs,
 		Sources:     e.Sources})
 
@@ -115,13 +128,52 @@ func (c Chart) Changelog(from, to string) *result.Changelogs {
 	}
 
 	changelog := buffer.String()
-	return &result.Changelogs{
+	return withOmittedNote(result.Changelogs{
 		{
 			Title:       from,
 			Body:        changelog,
-			PublishedAt: e.Created.String(),
+			PublishedAt: formatCreated(e.Created),
 		},
+	}, omitted, from)
+}
+
+// withOmittedNote adds an entry saying how many older chart versions the changelog leaves out,
+// so a partial list doesn't read as the full history since "from".
+func withOmittedNote(changelogs result.Changelogs, omitted int, from string) *result.Changelogs {
+	if omitted > 0 {
+		changelogs = append(changelogs, result.Changelog{
+			Title: "Older versions",
+			Body: fmt.Sprintf("%d chart versions released after %s aren't listed here, only the newest ones are read.",
+				omitted, from),
+		})
 	}
+	return &changelogs
+}
+
+/*
+getTargetChartVersion returns the chart version the changelog leads to, "to" or else the found
+version, which a fresh resource doesn't know. An empty version is never looked up, as the
+index would answer its first entry, which may not be the target version.
+*/
+func (c Chart) getTargetChartVersion(index repo.IndexFile, to string) (*repo.ChartVersion, error) {
+	for _, version := range []string{to, c.foundVersion.OriginalVersion} {
+		if version == "" {
+			continue
+		}
+		if e, err := index.Get(c.spec.Name, version); err == nil {
+			return e, nil
+		}
+	}
+	return nil, fmt.Errorf("no version %q of the chart %q found", to, c.spec.Name)
+}
+
+// formatCreated returns the creation time of a chart version, or nothing when it isn't known,
+// as for an OCI chart pushed without a creation annotation.
+func formatCreated(created time.Time) string {
+	if created.IsZero() {
+		return ""
+	}
+	return created.String()
 }
 
 func (c Chart) getChangelogsFromForgeReleases(index repo.IndexFile, from string, to string) result.Changelogs {
@@ -214,7 +266,7 @@ func (c Chart) getChangelogsFromArtifactHubAnnotations(index repo.IndexFile, fro
 				changelogs = append(changelogs, result.Changelog{
 					Title:       version.Version,
 					Body:        parseChangeAnnotation(changesAnnotation),
-					PublishedAt: version.Created.String(),
+					PublishedAt: formatCreated(version.Created),
 				})
 				versionAdded[version.Version] = true
 			}
