@@ -4,6 +4,7 @@ package gitlog
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing"
@@ -13,11 +14,27 @@ import (
 	"github.com/updatecli/updatecli/pkg/plugins/utils/gitgeneric"
 )
 
-// maxCommits is the number of commits listed before the rest is summarized.
-const maxCommits = 50
+const (
+	// maxCommits is the number of commits listed before the rest is summarized.
+	maxCommits = 50
+)
+
+var (
+	// commitHash matches a commit hash, abbreviated to seven characters at least as Git does.
+	commitHash = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
+)
+
+// IsCommitHash reports whether version looks like a commit hash. Shorter hexadecimal
+// values, such as the version "398", would match an unrelated commit by accident.
+func IsCommitHash(version string) bool {
+	return commitHash.MatchString(version)
+}
 
 // Changelog lists commits, newest first, and links to the page comparing from and to
 // on GitHub or GitLab. It returns nil when there is neither.
+//
+// The caller must check that from and to are revisions of the repository, as a target
+// may report any text as its previous version, such as "unknown".
 func Changelog(commits []gitgeneric.CommitSummary, repoURL, from, to string) *result.Changelogs {
 	var lines []string
 	for i, commit := range commits {

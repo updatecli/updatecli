@@ -55,6 +55,8 @@ func TestChangelog(t *testing.T) {
 		{name: "same hash", spec: Spec{URL: githubURL}, from: hashes[3], to: hashes[3]},
 		{name: "same hash, abbreviated", spec: Spec{URL: githubURL}, from: hashes[3][:7], to: hashes[3]},
 		{name: "unknown old hash", spec: Spec{URL: repoURL}, from: "0123456789abcdef0123456789abcdef01234567", to: hashes[3]},
+		{name: "unknown previous version", spec: Spec{URL: githubURL}, from: "unknown", to: hashes[3]},
+		{name: "too short to be a hash", spec: Spec{URL: repoURL}, from: hashes[0][:4], to: hashes[3]},
 		{name: "local path is not supported", spec: Spec{Path: directory}, from: hashes[0], to: hashes[3]},
 	}
 

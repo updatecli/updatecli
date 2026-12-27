@@ -111,3 +111,21 @@ func TestCompareURL(t *testing.T) {
 		})
 	}
 }
+
+func TestIsCommitHash(t *testing.T) {
+	tests := map[string]bool{
+		"79bc13cf28948198cce3cb4cf594770e187282b6": true,
+		"79bc13c": true,
+		"79bc13":  false,
+		"398":     false,
+		"unknown": false,
+		"v1.0.0":  false,
+		"":        false,
+		"79bc13cf28948198cce3cb4cf594770e187282b6a": false,
+	}
+	for version, want := range tests {
+		t.Run(version, func(t *testing.T) {
+			assert.Equal(t, want, IsCommitHash(version))
+		})
+	}
+}

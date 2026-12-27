@@ -1,6 +1,7 @@
 package gitgeneric
 
 import (
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -439,6 +440,126 @@ func TestCommitsBetweenTruncatedFrom(t *testing.T) {
 
 	_, err = GoGit{}.CommitsBetween(directory, from.String(), to.String())
 	assert.ErrorIs(t, err, ErrTruncatedHistory)
+}
+
+func TestCommitsBetweenTags(t *testing.T) {
+	directory := t.TempDir()
+	repository, err := git.PlainInit(directory, false)
+	require.NoError(t, err)
+
+	signature := object.Signature{Name: "Updatecli Test", Email: "test@updatecli.io", When: commitDaysAgo(2)}
+	from := storeCommit(t, repository, &object.Commit{Author: signature, Committer: signature, Message: "from commit"})
+	to := storeCommit(t, repository, &object.Commit{
+		Author: signature, Committer: signature, Message: "to commit", ParentHashes: []plumbing.Hash{from},
+	})
+	annotated := &git.CreateTagOptions{Message: "annotated", Tagger: &signature}
+
+	for _, name := range []string{"v%s", "pkg@%s", "@scope/pkg@%s"} {
+		t.Run(name, func(t *testing.T) {
+			tag := func(version string, hash plumbing.Hash, options *git.CreateTagOptions) *plumbing.Reference {
+				reference, err := repository.CreateTag(fmt.Sprintf(name, version), hash, options)
+				require.NoError(t, err)
+				return reference
+			}
+			lightweight := tag("1.0.0", from, nil)
+			direct := tag("1.1.0", to, annotated)
+			nested := tag("1.1.0-nested", direct.Hash(), annotated)
+
+			for _, target := range []*plumbing.Reference{direct, nested} {
+				got, err := GoGit{}.CommitsBetween(directory, lightweight.Name().String(), target.Name().String())
+				require.NoError(t, err)
+				assert.Equal(t, []CommitSummary{{Hash: to.String(), Subject: "to commit"}}, got)
+			}
+		})
+	}
+
+	t.Run("unknown tag", func(t *testing.T) {
+		_, err := GoGit{}.CommitsBetween(directory, "refs/tags/v0.0.0", to.String())
+		assert.ErrorContains(t, err, "resolving")
+	})
+}
+
+func TestCommitsBetweenTruncatedTo(t *testing.T) {
+	directory := t.TempDir()
+	repository, err := git.PlainInit(directory, false)
+	require.NoError(t, err)
+
+	signature := object.Signature{Name: "Updatecli Test", Email: "test@updatecli.io", When: commitDaysAgo(2)}
+	store := func(message string, parents ...plumbing.Hash) string {
+		return storeCommit(t, repository, &object.Commit{Author: signature, Committer: signature, Message: message, ParentHashes: parents}).String()
+	}
+	missing := plumbing.NewHash("0123456789abcdef0123456789abcdef01234567")
+
+	root := store("root commit")
+	boundary := store("boundary commit", missing)
+	tip := store("tip commit", plumbing.NewHash(boundary))
+	merge := store("merge commit", plumbing.NewHash(root), missing)
+	sibling := store("sibling commit", missing)
+
+	t.Run("from is a root commit", func(t *testing.T) {
+		_, err := GoGit{}.CommitsBetween(directory, root, tip)
+		assert.ErrorIs(t, err, ErrTruncatedHistory)
+	})
+	t.Run("other parent of a merge", func(t *testing.T) {
+		_, err := GoGit{}.CommitsBetween(directory, root, merge)
+		assert.ErrorIs(t, err, ErrTruncatedHistory)
+	})
+	t.Run("from contains the missing commit", func(t *testing.T) {
+		child := store("child commit", plumbing.NewHash(sibling), missing)
+		got, err := GoGit{}.CommitsBetween(directory, sibling, child)
+		require.NoError(t, err)
+		assert.Equal(t, []CommitSummary{{Hash: child, Subject: "child commit"}}, got)
+	})
+}
+
+func TestCommitsBetweenListsChildrenFirst(t *testing.T) {
+	tests := []struct {
+		name string
+		// step is the time between a commit and the next one.
+		step time.Duration
+	}{
+		{name: "same date"},
+		{name: "clock going backwards", step: -time.Hour},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			directory := t.TempDir()
+			repository, err := git.PlainInit(directory, false)
+			require.NoError(t, err)
+
+			when := commitDaysAgo(2)
+			store := func(message string, parents ...plumbing.Hash) plumbing.Hash {
+				when = when.Add(tt.step)
+				signature := object.Signature{Name: "Updatecli Test", Email: "test@updatecli.io", When: when}
+				return storeCommit(t, repository, &object.Commit{Author: signature, Committer: signature, Message: message, ParentHashes: parents})
+			}
+
+			from := store("from")
+			tip := from
+			var want []string
+			for i := range 10 {
+				message := fmt.Sprintf("commit %d", i)
+				tip = store(message, tip)
+				want = append([]string{message}, want...)
+			}
+			side := store("side", from)
+			merge := store("merge", tip, side)
+
+			commits, err := GoGit{}.CommitsBetween(directory, from.String(), tip.String())
+			require.NoError(t, err)
+			var got []string
+			for _, commit := range commits {
+				got = append(got, commit.Subject)
+			}
+			assert.Equal(t, want, got)
+
+			commits, err = GoGit{}.CommitsBetween(directory, from.String(), merge.String())
+			require.NoError(t, err)
+			require.Len(t, commits, 12)
+			assert.Equal(t, "merge", commits[0].Subject)
+		})
+	}
 }
 
 // storeCommit writes c to the object store as is, without a worktree.

@@ -35,7 +35,13 @@ func (gt *GitTag) Changelog(from, to string) *result.Changelogs {
 			log.Debugf("no changelog, failed to list the tags of %q", redact.URL(gt.spec.URL))
 			return nil
 		}
-		return gitlog.Changelog(nil, gt.spec.URL, tagName(tags, from), tagName(tags, to))
+		from, _, fromFound := gt.findRevision(tags, from)
+		to, _, toFound := gt.findRevision(tags, to)
+		if !fromFound || !toFound {
+			log.Debugf("no changelog, %q or %q is not a tag of %q", from, to, redact.URL(gt.spec.URL))
+			return nil
+		}
+		return gitlog.Changelog(nil, gt.spec.URL, from, to)
 	}
 
 	g, err := gt.scm()
@@ -52,9 +58,14 @@ func (gt *GitTag) Changelog(from, to string) *result.Changelogs {
 	if err != nil {
 		log.Debugf("failed to list the tags of %q for the changelog: %s", redact.URL(gt.spec.URL), err)
 	}
-	from, to = tagName(tags, from), tagName(tags, to)
+	from, fromRevision, fromFound := gt.findRevision(tags, from)
+	to, toRevision, toFound := gt.findRevision(tags, to)
+	if !fromFound || !toFound {
+		log.Debugf("no changelog, %q or %q is not a tag of %q", from, to, redact.URL(gt.spec.URL))
+		return nil
+	}
 
-	commits, err := gitgeneric.GoGit{}.CommitsBetween(directory, tagRevision(tags, from), tagRevision(tags, to))
+	commits, err := gitgeneric.GoGit{}.CommitsBetween(directory, fromRevision, toRevision)
 	if err != nil {
 		log.Debugf("failed to list the commits from %q to %q: %s", from, to, err)
 	}
@@ -62,24 +73,20 @@ func (gt *GitTag) Changelog(from, to string) *result.Changelogs {
 	return gitlog.Changelog(commits, gt.spec.URL, from, to)
 }
 
-// tagRevision returns the full reference of a tag, as go-git resolves a short name that
-// looks like a commit hash to that commit. Any other version is returned as is.
-func tagRevision(tags []string, version string) string {
-	if slices.Contains(tags, version) {
-		return plumbing.NewTagReferenceName(version).String()
+// findRevision returns the name to show for version, and the revision to resolve it with.
+// A version is a tag, which the target may store without its "v" prefix, or a commit hash
+// when "key" is "hash". Anything else is not found, such as the "unknown" reported by a
+// target which can't read its previous version: go-git would resolve "398" to any commit
+// whose hash starts with it.
+func (gt *GitTag) findRevision(tags []string, version string) (name, revision string, found bool) {
+	index := slices.Index(tags, version)
+	if index == -1 {
+		index = slices.IndexFunc(tags, func(tag string) bool { return vprefix.Equal(tag, version) })
 	}
-	return version
-}
+	if index != -1 {
+		// go-git resolves a short name that looks like a commit hash to that commit.
+		return tags[index], plumbing.NewTagReferenceName(tags[index]).String(), true
+	}
 
-// tagName returns the tag matching version, which the target may store without its "v" prefix.
-func tagName(tags []string, version string) string {
-	if slices.Contains(tags, version) {
-		return version
-	}
-	for _, tag := range tags {
-		if vprefix.Equal(tag, version) {
-			return tag
-		}
-	}
-	return version
+	return version, version, gt.spec.Key == keyHash && gitlog.IsCommitHash(version)
 }

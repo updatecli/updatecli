@@ -184,7 +184,7 @@ type Spec struct {
 	//
 	// remark:
 	//   * Updatecli cannot find tags that are not included in the fetched commits.
-	//   * the changelog lists the commits since the previous tag only if that tag was fetched.
+	//   * the changelog lists the commits since the previous tag only if all of them were fetched.
 	//
 	Depth *int `yaml:",omitempty"`
 }

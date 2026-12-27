@@ -77,7 +77,7 @@ type Spec struct {
 	//   0, which means no limit
 	//
 	// remark:
-	//   * the changelog lists the commits since the previous hash only if that commit was fetched.
+	//   * the changelog lists the commits since the previous hash only if all of them were fetched.
 	//
 	Depth *int `yaml:",omitempty"`
 	// "url" defines the Git repository URL to clone.

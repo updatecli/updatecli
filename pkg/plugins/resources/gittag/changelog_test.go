@@ -92,6 +92,11 @@ func TestChangelog(t *testing.T) {
 		{name: "same tag", spec: Spec{URL: githubURL}, from: "v1.1.0", to: "v1.1.0"},
 		{name: "same tag without its v prefix", spec: Spec{URL: githubURL}, from: "1.1.0", to: "v1.1.0"},
 		{name: "same hash, abbreviated", spec: Spec{URL: githubURL, Key: "hash"}, from: hashes[3][:7], to: hashes[3]},
+		{name: "unknown previous version", spec: Spec{URL: githubURL}, from: "unknown", to: "v1.1.0"},
+		{name: "unknown previous hash", spec: Spec{URL: githubURL, Key: "hash"}, from: "unknown", to: hashes[3]},
+		{name: "version matching a commit hash by accident", spec: Spec{URL: repoURL}, from: hashes[1][:4], to: "v1.1.0"},
+		{name: "commit hash instead of a tag", spec: Spec{URL: repoURL}, from: hashes[1], to: "v1.1.0"},
+		{name: "too short to be a hash", spec: Spec{URL: repoURL, Key: "hash"}, from: hashes[1][:4], to: hashes[3]},
 		{name: "local path is not supported", spec: Spec{Path: directory}, from: "v1.0.0", to: "v1.1.0"},
 	}
 
@@ -100,6 +105,22 @@ func TestChangelog(t *testing.T) {
 			assert.Equal(t, tt.want, runSource(t, tt.spec).Changelog(tt.from, tt.to))
 		})
 	}
+}
+
+func TestChangelogMonorepoTags(t *testing.T) {
+	directory, hashes := gitlogtest.NewRepository(t, 2)
+	repository, err := git.PlainOpen(directory)
+	require.NoError(t, err)
+	for i, tag := range []string{"@scope/pkg@1.0.0", "@scope/pkg@1.1.0"} {
+		_, err = repository.CreateTag(tag, plumbing.NewHash(hashes[i]), nil)
+		require.NoError(t, err)
+	}
+	gitlogtest.Install(t, directory)
+
+	gt := runSource(t, Spec{URL: "https://git.example.com/updatecli-test/monorepo.git"})
+	assert.Equal(t,
+		&result.Changelogs{{Title: "@scope/pkg@1.1.0", Body: hashes[1][:7] + " commit 1"}},
+		gt.Changelog("@scope/pkg@1.0.0", "@scope/pkg@1.1.0"))
 }
 
 func TestChangelogReadsLocalClone(t *testing.T) {
@@ -124,6 +145,7 @@ func TestChangelogLsRemote(t *testing.T) {
 	tests := []struct {
 		name         string
 		spec         Spec
+		from         string
 		want         *result.Changelogs
 		wantRequests int
 	}{
@@ -133,6 +155,12 @@ func TestChangelogLsRemote(t *testing.T) {
 			want:         &result.Changelogs{{Title: "v1.1.0", Body: "Compare: " + link, URL: link}},
 			wantRequests: 1,
 		},
+		{
+			name:         "unknown previous version",
+			spec:         Spec{URL: "https://github.com/updatecli-test/tag.git", Username: "user", Password: "token"},
+			from:         "unknown",
+			wantRequests: 1,
+		},
 		{name: "tags can't be listed", spec: Spec{URL: "https://github.com/updatecli-test/tag.git"}, wantRequests: 1},
 		{name: "no comparison page", spec: Spec{URL: "https://git.example.com/updatecli-test/tag.git", Username: "user", Password: "token"}},
 	}
@@ -140,11 +168,14 @@ func TestChangelogLsRemote(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.spec.LsRemote = &lsRemote
+			if tt.from == "" {
+				tt.from = "1.0.0"
+			}
 			gt, err := New(tt.spec)
 			require.NoError(t, err)
 
 			forge.Requests = 0
-			assert.Equal(t, tt.want, gt.Changelog("1.0.0", "v1.1.0"))
+			assert.Equal(t, tt.want, gt.Changelog(tt.from, "v1.1.0"))
 			assert.Equal(t, tt.wantRequests, forge.Requests)
 		})
 	}

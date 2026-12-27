@@ -16,6 +16,11 @@ func (gc *GitCommit) Changelog(from, to string) *result.Changelogs {
 	if gc.spec.URL == "" || from == "" || to == "" || strings.HasPrefix(to, from) {
 		return nil
 	}
+	// Some targets don't know their previous version, and report "unknown" for example.
+	if !gitlog.IsCommitHash(from) || !gitlog.IsCommitHash(to) {
+		log.Debugf("no changelog, %q or %q is not a commit hash", from, to)
+		return nil
+	}
 
 	g, err := gc.scm()
 	if err != nil {
