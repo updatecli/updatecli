@@ -1,6 +1,7 @@
 package gitgeneric
 
 import (
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -298,19 +299,13 @@ func TestSearchCommitTruncatedHistory(t *testing.T) {
 	require.NoError(t, err)
 	boundary.ParentHashes = []plumbing.Hash{plumbing.NewHash("0123456789abcdef0123456789abcdef01234567")}
 
-	encoded := repository.Storer.NewEncodedObject()
-	require.NoError(t, boundary.Encode(encoded))
-	truncatedBoundary, err := repository.Storer.SetEncodedObject(encoded)
-	require.NoError(t, err)
+	truncatedBoundary := storeCommit(t, repository, boundary)
 
 	// Re-parent the tip onto the rewritten boundary commit.
 	tipCommit, err := repository.CommitObject(tip)
 	require.NoError(t, err)
 	tipCommit.ParentHashes = []plumbing.Hash{truncatedBoundary}
-	encodedTip := repository.Storer.NewEncodedObject()
-	require.NoError(t, tipCommit.Encode(encodedTip))
-	truncatedTip, err := repository.Storer.SetEncodedObject(encodedTip)
-	require.NoError(t, err)
+	truncatedTip := storeCommit(t, repository, tipCommit)
 	require.NoError(t, repository.Storer.SetReference(
 		plumbing.NewHashReference(plumbing.NewBranchReferenceName("master"), truncatedTip)))
 
@@ -340,4 +335,239 @@ func TestSearchCommitTruncatedHistory(t *testing.T) {
 		assert.ErrorIs(t, err, ErrNoCommitFound)
 		assert.ErrorIs(t, err, ErrTruncatedHistory)
 	})
+}
+
+func TestCommitsBetween(t *testing.T) {
+	directory := t.TempDir()
+	repository, err := git.PlainInit(directory, false)
+	require.NoError(t, err)
+
+	commit := func(message string, when time.Time, parents ...plumbing.Hash) plumbing.Hash {
+		signature := object.Signature{Name: "Updatecli Test", Email: "test@updatecli.io", When: when}
+		return storeCommit(t, repository, &object.Commit{Author: signature, Committer: signature, Message: message, ParentHashes: parents})
+	}
+
+	/*
+	  master  first --- from --- mainline ------ merge
+	                       \                    /
+	  feature               `--- feature -----'
+	*/
+	first := commit("first commit", commitDaysAgo(30))
+	from := commit("from commit\n\nwith a body", commitDaysAgo(20), first)
+	feature := commit("feature commit\n\nwith a body", commitDaysAgo(5), from)
+	mainline := commit("mainline commit", commitDaysAgo(10), from)
+	merge := commit("merge commit", commitDaysAgo(0), mainline, feature)
+
+	handler := GoGit{}
+	tests := []struct {
+		name     string
+		from, to string
+		want     []CommitSummary
+		wantErr  string
+	}{
+		{
+			name: "range with a merge, newest first",
+			from: from.String(),
+			to:   merge.String(),
+			want: []CommitSummary{
+				{Hash: merge.String(), Subject: "merge commit"},
+				{Hash: feature.String(), Subject: "feature commit"},
+				{Hash: mainline.String(), Subject: "mainline commit"},
+			},
+		},
+		{
+			name: "short hashes",
+			from: first.String()[:7],
+			to:   from.String()[:7],
+			want: []CommitSummary{{Hash: from.String(), Subject: "from commit"}},
+		},
+		{name: "same commit", from: merge.String(), to: merge.String(), want: []CommitSummary{}},
+		{name: "unknown from", from: "0123456789abcdef0123456789abcdef01234567", to: merge.String(), wantErr: "resolving"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := handler.CommitsBetween(directory, tt.from, tt.to)
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestCommitsBetweenTruncatedHistory(t *testing.T) {
+	directory := t.TempDir()
+	repository, err := git.PlainInit(directory, false)
+	require.NoError(t, err)
+
+	signature := object.Signature{Name: "Updatecli Test", Email: "test@updatecli.io", When: commitDaysAgo(2)}
+
+	// The oldest commit points at a parent absent from the object store, as the
+	// oldest commit of a shallow clone does.
+	boundary := storeCommit(t, repository, &object.Commit{
+		Author: signature, Committer: signature, Message: "boundary commit",
+		ParentHashes: []plumbing.Hash{plumbing.NewHash("0123456789abcdef0123456789abcdef01234567")},
+	})
+	signature.When = commitDaysAgo(1)
+	tip := storeCommit(t, repository, &object.Commit{
+		Author: signature, Committer: signature, Message: "tip commit",
+		ParentHashes: []plumbing.Hash{boundary},
+	})
+
+	got, err := GoGit{}.CommitsBetween(directory, boundary.String(), tip.String())
+	require.NoError(t, err)
+	assert.Equal(t, []CommitSummary{{Hash: tip.String(), Subject: "tip commit"}}, got)
+}
+
+func TestCommitsBetweenTruncatedFrom(t *testing.T) {
+	directory := t.TempDir()
+	repository, err := git.PlainInit(directory, false)
+	require.NoError(t, err)
+
+	signature := object.Signature{Name: "Updatecli Test", Email: "test@updatecli.io", When: commitDaysAgo(2)}
+	store := func(message string, parents ...plumbing.Hash) plumbing.Hash {
+		return storeCommit(t, repository, &object.Commit{Author: signature, Committer: signature, Message: message, ParentHashes: parents})
+	}
+
+	// "from" may already contain "old" through its missing parent.
+	old := store("old commit")
+	from := store("from commit", plumbing.NewHash("0123456789abcdef0123456789abcdef01234567"))
+	to := store("to commit", from, old)
+
+	_, err = GoGit{}.CommitsBetween(directory, from.String(), to.String())
+	assert.ErrorIs(t, err, ErrTruncatedHistory)
+}
+
+func TestCommitsBetweenTags(t *testing.T) {
+	directory := t.TempDir()
+	repository, err := git.PlainInit(directory, false)
+	require.NoError(t, err)
+
+	signature := object.Signature{Name: "Updatecli Test", Email: "test@updatecli.io", When: commitDaysAgo(2)}
+	from := storeCommit(t, repository, &object.Commit{Author: signature, Committer: signature, Message: "from commit"})
+	to := storeCommit(t, repository, &object.Commit{
+		Author: signature, Committer: signature, Message: "to commit", ParentHashes: []plumbing.Hash{from},
+	})
+	annotated := &git.CreateTagOptions{Message: "annotated", Tagger: &signature}
+
+	for _, name := range []string{"v%s", "pkg@%s", "@scope/pkg@%s"} {
+		t.Run(name, func(t *testing.T) {
+			tag := func(version string, hash plumbing.Hash, options *git.CreateTagOptions) *plumbing.Reference {
+				reference, err := repository.CreateTag(fmt.Sprintf(name, version), hash, options)
+				require.NoError(t, err)
+				return reference
+			}
+			lightweight := tag("1.0.0", from, nil)
+			direct := tag("1.1.0", to, annotated)
+			nested := tag("1.1.0-nested", direct.Hash(), annotated)
+
+			for _, target := range []*plumbing.Reference{direct, nested} {
+				got, err := GoGit{}.CommitsBetween(directory, lightweight.Name().String(), target.Name().String())
+				require.NoError(t, err)
+				assert.Equal(t, []CommitSummary{{Hash: to.String(), Subject: "to commit"}}, got)
+			}
+		})
+	}
+
+	t.Run("unknown tag", func(t *testing.T) {
+		_, err := GoGit{}.CommitsBetween(directory, "refs/tags/v0.0.0", to.String())
+		assert.ErrorContains(t, err, "resolving")
+	})
+}
+
+func TestCommitsBetweenTruncatedTo(t *testing.T) {
+	directory := t.TempDir()
+	repository, err := git.PlainInit(directory, false)
+	require.NoError(t, err)
+
+	signature := object.Signature{Name: "Updatecli Test", Email: "test@updatecli.io", When: commitDaysAgo(2)}
+	store := func(message string, parents ...plumbing.Hash) string {
+		return storeCommit(t, repository, &object.Commit{Author: signature, Committer: signature, Message: message, ParentHashes: parents}).String()
+	}
+	missing := plumbing.NewHash("0123456789abcdef0123456789abcdef01234567")
+
+	root := store("root commit")
+	boundary := store("boundary commit", missing)
+	tip := store("tip commit", plumbing.NewHash(boundary))
+	merge := store("merge commit", plumbing.NewHash(root), missing)
+	sibling := store("sibling commit", missing)
+
+	t.Run("from is a root commit", func(t *testing.T) {
+		_, err := GoGit{}.CommitsBetween(directory, root, tip)
+		assert.ErrorIs(t, err, ErrTruncatedHistory)
+	})
+	t.Run("other parent of a merge", func(t *testing.T) {
+		_, err := GoGit{}.CommitsBetween(directory, root, merge)
+		assert.ErrorIs(t, err, ErrTruncatedHistory)
+	})
+	t.Run("from contains the missing commit", func(t *testing.T) {
+		child := store("child commit", plumbing.NewHash(sibling), missing)
+		got, err := GoGit{}.CommitsBetween(directory, sibling, child)
+		require.NoError(t, err)
+		assert.Equal(t, []CommitSummary{{Hash: child, Subject: "child commit"}}, got)
+	})
+}
+
+func TestCommitsBetweenListsChildrenFirst(t *testing.T) {
+	tests := []struct {
+		name string
+		// step is the time between a commit and the next one.
+		step time.Duration
+	}{
+		{name: "same date"},
+		{name: "clock going backwards", step: -time.Hour},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			directory := t.TempDir()
+			repository, err := git.PlainInit(directory, false)
+			require.NoError(t, err)
+
+			when := commitDaysAgo(2)
+			store := func(message string, parents ...plumbing.Hash) plumbing.Hash {
+				when = when.Add(tt.step)
+				signature := object.Signature{Name: "Updatecli Test", Email: "test@updatecli.io", When: when}
+				return storeCommit(t, repository, &object.Commit{Author: signature, Committer: signature, Message: message, ParentHashes: parents})
+			}
+
+			from := store("from")
+			tip := from
+			var want []string
+			for i := range 10 {
+				message := fmt.Sprintf("commit %d", i)
+				tip = store(message, tip)
+				want = append([]string{message}, want...)
+			}
+			side := store("side", from)
+			merge := store("merge", tip, side)
+
+			commits, err := GoGit{}.CommitsBetween(directory, from.String(), tip.String())
+			require.NoError(t, err)
+			var got []string
+			for _, commit := range commits {
+				got = append(got, commit.Subject)
+			}
+			assert.Equal(t, want, got)
+
+			commits, err = GoGit{}.CommitsBetween(directory, from.String(), merge.String())
+			require.NoError(t, err)
+			require.Len(t, commits, 12)
+			assert.Equal(t, "merge", commits[0].Subject)
+		})
+	}
+}
+
+// storeCommit writes c to the object store as is, without a worktree.
+func storeCommit(t *testing.T, repository *git.Repository, c *object.Commit) plumbing.Hash {
+	t.Helper()
+	encoded := repository.Storer.NewEncodedObject()
+	require.NoError(t, c.Encode(encoded))
+	hash, err := repository.Storer.SetEncodedObject(encoded)
+	require.NoError(t, err)
+	return hash
 }
