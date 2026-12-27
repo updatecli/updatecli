@@ -192,3 +192,32 @@ func TestTargetPreservesSpecialCharacters(t *testing.T) {
 		})
 	}
 }
+
+func TestTargetReportsPreviousValue(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		spec    Spec
+		want    string
+	}{
+		{name: "dasel v1", content: `{"v": "v1.0.9"}`, spec: Spec{Key: ".v"}, want: "v1.0.9"},
+		{name: "dasel v2", content: `{"v": "v1.0.9"}`, spec: Spec{Key: ".v", Engine: strPtr(ENGINEDASEL_V2)}, want: "v1.0.9"},
+		{name: "dasel v3", content: `{"v": "v1.0.9"}`, spec: Spec{Key: "v", Engine: strPtr(ENGINEDASEL_V3)}, want: "v1.0.9"},
+		{name: "several values", content: `{"v": ["v1.0.8", "v1.0.9"]}`, spec: Spec{Query: ".v.[*]"}, want: "v1.0.8, v1.0.9"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.spec.File = t.TempDir() + "/test.json"
+			require.NoError(t, os.WriteFile(tt.spec.File, []byte(tt.content), 0o600))
+
+			j, err := New(tt.spec)
+			require.NoError(t, err)
+
+			got := result.Target{}
+			require.NoError(t, j.Target(t.Context(), "v1.0.10", nil, pathresolver.Resolver{}, true, &got))
+
+			assert.True(t, got.Changed)
+			assert.Equal(t, tt.want, got.Information)
+		})
+	}
+}

@@ -2,7 +2,9 @@ package yaml
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1005,6 +1007,93 @@ github:
 				defer os.Remove(filePath)
 				assert.Equal(t, tt.wantedContents[filePath], mockedText.Contents[filePath])
 			}
+		})
+	}
+}
+
+func Test_TargetReportsEveryPreviousValue(t *testing.T) {
+	tests := []struct {
+		name  string
+		files []string
+		keys  []string
+		want  string
+	}{
+		{name: "several keys", files: []string{"v: v1.0.8\nw: v1.0.9\n"}, keys: []string{"$.v", "$.w"}, want: "v1.0.8, v1.0.9"},
+		{name: "several keys with the same value", files: []string{"v: v1.0.9\nw: v1.0.9\n"}, keys: []string{"$.v", "$.w"}, want: "v1.0.9"},
+		{name: "key already up to date", files: []string{"v: v1.0.9\nw: v1.0.10\n"}, keys: []string{"$.v", "$.w"}, want: "v1.0.9"},
+		{name: "several files, in path order", files: []string{"v: v1.0.9\n", "v: v1.0.7\n", "v: v1.0.8\n"}, keys: []string{"$.v"}, want: "v1.0.9, v1.0.7, v1.0.8"},
+		{name: "file already up to date", files: []string{"v: v1.0.10\n", "v: v1.0.9\n"}, keys: []string{"$.v"}, want: "v1.0.9"},
+		{name: "nothing to update", files: []string{"v: v1.0.10\n", "v: v1.0.10\n"}, keys: []string{"$.v"}, want: "v1.0.10"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			directory := t.TempDir()
+			var files []string
+			for i, content := range tt.files {
+				filePath := filepath.Join(directory, fmt.Sprintf("%d.yaml", i))
+				require.NoError(t, os.WriteFile(filePath, []byte(content), 0o600))
+				files = append(files, filePath)
+			}
+
+			y, err := New(Spec{Files: files, Keys: tt.keys})
+			require.NoError(t, err)
+
+			got := result.Target{}
+			require.NoError(t, y.Target(t.Context(), "v1.0.10", nil, pathresolver.Resolver{}, true, &got))
+
+			assert.Equal(t, tt.want, got.Information)
+		})
+	}
+}
+
+func Test_TargetReportsPreviousValue(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		key     string
+		want    string
+	}{
+		{name: "plain", content: "v: v1.0.9\n", want: "v1.0.9"},
+		{name: "double quoted", content: "v: \"v1.0.9\"\n", want: "v1.0.9"},
+		{name: "single quoted", content: "v: 'v1.0.9'\n", want: "v1.0.9"},
+		{name: "quoted with a comment", content: "v: \"v1.0.9\" # pinned\n", want: "v1.0.9"},
+		{name: "float keeps its trailing zero", content: "v: 1.10\n", want: "1.10"},
+		{name: "integer keeps its leading zero", content: "v: 010\n", want: "010"},
+		{name: "number with a comment", content: "v: 1.10 # pinned\n", want: "1.10"},
+		{name: "boolean with a comment", content: "v: true # pinned\n", want: "true"},
+		{name: "tag", content: "v: !!str 1.10\n", want: "1.10"},
+		{name: "folded", content: "v: >-\n  v1.0.9\n", want: "v1.0.9"},
+		{name: "anchor", content: "v: &version \"v1.0.9\"\n", want: "v1.0.9"},
+		{name: "alias", content: "base: &version \"v1.0.9\"\nv: *version\n", want: "v1.0.9"},
+		{name: "literal block", content: "v: |\n  v1.0.9\n", want: "v1.0.9"},
+		{name: "folded block", content: "v: >\n  v1.0.9\n", want: "v1.0.9"},
+		{name: "alias to an anchor redefined later", content: "base: &version v1.0.9\nv: *version\nlater: &version v2.0.0\n", want: "v1.0.9"},
+		{name: "alias to an anchor redefined before", content: "base: &version v1.0.8\nother: &version v1.0.9\nv: *version\n", want: "v1.0.9"},
+		{name: "aliases selected by a wildcard", content: "base: &version v1.0.9\nv:\n  - tag: *version\n", key: "$.v[*].tag", want: "v1.0.9"},
+		{name: "later document already up to date", content: "v: v1.0.9\n---\nv: v1.0.10\n", want: "v1.0.9"},
+		{name: "earlier document already up to date", content: "v: v1.0.10\n---\nv: v1.0.9\n", want: "v1.0.9"},
+		{name: "several documents", content: "v: v1.0.8\n---\nv: v1.0.9\n", want: "v1.0.8, v1.0.9"},
+		{name: "self-referencing alias", content: "v: &version !!str *version\n", want: "*version"},
+		{name: "several nodes", content: "v:\n  - tag: \"v1.0.8\"\n  - tag: v1.0.9\n", key: "$.v[*].tag", want: "v1.0.8, v1.0.9"},
+		{name: "duplicate nodes deduplicated", content: "v:\n  - tag: v1.0.9\n  - tag: v1.0.9\n", key: "$.v[*].tag", want: "v1.0.9"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			key := tt.key
+			if key == "" {
+				key = "$.v"
+			}
+			filePath := filepath.Join(t.TempDir(), "test.yaml")
+			require.NoError(t, os.WriteFile(filePath, []byte(tt.content), 0o600))
+
+			y, err := New(Spec{File: filePath, Key: key})
+			require.NoError(t, err)
+
+			got := result.Target{}
+			require.NoError(t, y.Target(t.Context(), "v1.0.10", nil, pathresolver.Resolver{}, true, &got))
+
+			assert.True(t, got.Changed)
+			assert.Equal(t, tt.want, got.Information)
 		})
 	}
 }
