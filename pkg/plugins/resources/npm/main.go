@@ -476,7 +476,7 @@ func (n *Npm) getPackageData(ctx context.Context, packageName string) (Data, err
 	defer res.Body.Close()
 	if res.StatusCode >= 400 {
 		body, _ := httputil.DumpResponse(res, false)
-		log.Errorf("something went wrong while getting npm api data %q\n", URL)
+		log.Errorf("something went wrong while getting npm api data %q\n", redact.URL(URL))
 		log.Debugf("\n%v\n", string(body))
 		// A missing package is not an error, a condition reports it as not met.
 		if res.StatusCode == http.StatusNotFound {

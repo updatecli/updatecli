@@ -133,14 +133,19 @@ func TestConditionHTTPError(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(http.StatusText(tt.status), func(t *testing.T) {
-			got, err := New(Spec{Type: "provider", Namespace: "hashicorp", Name: "kubernetes", Version: "2.23.0"})
-			require.NoError(t, err)
-
-			got.webClient = &httpclient.MockClient{
+			// The resource is built without New, which runs the service discovery against the live registry.
+			webClient := &httpclient.MockClient{
 				DoFunc: func(req *http.Request) (*http.Response, error) {
+					if req.URL.Path == "/.well-known/terraform.json" {
+						return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"providers.v1":"/v1/providers/"}`))}, nil
+					}
 					return &http.Response{StatusCode: tt.status, Body: http.NoBody}, nil
 				},
 			}
+			spec := Spec{Type: "provider", Namespace: "hashicorp", Name: "kubernetes", Version: "2.23.0"}
+			address, err := newRegistryAddress(context.Background(), webClient, spec)
+			require.NoError(t, err)
+			got := &TerraformRegistry{Spec: spec, webClient: webClient, registryAddress: address}
 
 			pass, _, err := got.Condition(context.Background(), "", nil, pathresolver.Resolver{})
 			assert.False(t, pass)

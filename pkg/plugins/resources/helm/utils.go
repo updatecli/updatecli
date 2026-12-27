@@ -139,7 +139,7 @@ func (c *Chart) GetRepoIndexFromURL(ctx context.Context) (repo.IndexFile, error)
 	if res.StatusCode >= 400 {
 		body, _ := httputil.DumpResponse(res, false)
 
-		log.Errorf("something went wrong while contacting %q\n", URL)
+		log.Errorf("something went wrong while contacting %q\n", redact.URL(URL))
 		log.Debugf("\n%v\n", string(body))
 
 		return repo.IndexFile{}, fmt.Errorf("helm repository returned HTTP %d for %q", res.StatusCode, redact.URL(URL))
