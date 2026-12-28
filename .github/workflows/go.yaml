@@ -132,6 +132,17 @@ jobs:
           mkdir -p "$RUNNER_TEMP/traces"
           nohup "$RUNNER_TEMP/otelcol-contrib" --config=env:COLLECTOR_CONFIG >"$RUNNER_TEMP/traces/otelcol.log" 2>&1 &
           echo $! >"$RUNNER_TEMP/otelcol.pid"
+          # Without this check, a collector that can't start would only show up as missing traces
+          for _ in $(seq 30); do
+            kill -0 "$(cat "$RUNNER_TEMP/otelcol.pid")" 2>/dev/null || break
+            if curl -s -o /dev/null http://127.0.0.1:4318; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::the trace collector isn't listening on 127.0.0.1:4318"
+          cat "$RUNNER_TEMP/traces/otelcol.log"
+          exit 1
         env:
           OTELCOL_VERSION: 0.162.0
           OTELCOL_SHA256: fcc063749f730f8c21fe29f2d340ff174f5f1c5885bd3156fb6c985a3036fcc3

@@ -293,3 +293,16 @@ func convertSemverVersionConstraintToVersion(versionConstraint string) (string, 
 
 	return version.String(), nil
 }
+
+// installedVersion returns the version installed for a package.json dependency: the one
+// the lock file resolved, or the dependency version itself when exact and the lock file
+// does not tell. It returns an empty string when neither is a version.
+func installedVersion(name, constraint string, exact bool, locked lockedVersions) string {
+	if installed := locked.version(name, constraint); isExactVersion(installed) {
+		return installed
+	}
+	if exact {
+		return constraint
+	}
+	return ""
+}

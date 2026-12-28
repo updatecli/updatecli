@@ -328,15 +328,11 @@ func shouldMessage(dryRun bool) string {
 }
 
 // matchedValues renders the value(s) held by the matched nodes, for the target
-// description and information.
+// description and information, without the quotes or comment of their YAML spelling.
 func matchedValues(matched []ast.Node) string {
-	if len(matched) == 1 {
-		return matched[0].String()
-	}
-
 	values := make([]string, 0, len(matched))
 	for _, node := range matched {
-		values = append(values, strings.TrimSpace(node.String()))
+		values = append(values, nodeValue(node))
 	}
 
 	return strings.Join(values, ", ")
