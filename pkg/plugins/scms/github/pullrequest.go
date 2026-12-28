@@ -235,6 +235,8 @@ type PullRequest struct {
 	spec              ActionSpec
 	remotePullRequest PullRequestApi
 	repository        *Repository
+	// reportTruncated is set when Report was merged from a body whose report had been truncated.
+	reportTruncated bool
 }
 
 // isMergeMethodValid ensure that we specified a valid merge method.
@@ -422,18 +424,19 @@ func (p *PullRequest) isPullRequestEmpty(ctx context.Context, maxAttempts int) (
 	return false, nil
 }
 
-// CheckActionExist checks if a pullrequest already exists and update the report object accordingly
+// CheckActionExist updates the report if the working branch already has an open pull request.
 func (p *PullRequest) CheckActionExist(ctx context.Context, report *reports.Action) error {
-
-	repository, err := p.gh.queryRepository(ctx, "", "", 0)
-	if err != nil {
-		return fmt.Errorf("querying repository: %w", err)
+	if p.spec.Parent {
+		repository, err := p.gh.queryRepository(ctx, "", "", 0)
+		if err != nil {
+			return fmt.Errorf("querying repository: %w", err)
+		}
+		p.repository = repository
+	} else {
+		p.repository = &Repository{Owner: p.gh.Spec.Owner, Name: p.gh.Spec.Repository}
 	}
 
-	p.repository = repository
-
-	err = p.getRemotePullRequest(ctx, false, 0)
-	if err != nil {
+	if err := p.getRemotePullRequest(ctx, false, 0); err != nil {
 		return fmt.Errorf("error getting remote pull request: %w", err)
 	}
 
@@ -635,7 +638,7 @@ func (p *PullRequest) updatePullRequest(ctx context.Context, retry int) error {
 
 	title := p.Title
 
-	bodyPR, err := utils.GeneratePullRequestBody(p.spec.Description, p.Report)
+	bodyPR, err := utils.GeneratePullRequestBody(p.spec.Description, p.Report, p.reportTruncated)
 	if err != nil {
 		return err
 	}
@@ -897,7 +900,7 @@ func (p *PullRequest) OpenPullRequest(ctx context.Context, retry int) error {
 
 
 	*/
-	bodyPR, err := utils.GeneratePullRequestBody(p.spec.Description, p.Report)
+	bodyPR, err := utils.GeneratePullRequestBody(p.spec.Description, p.Report, p.reportTruncated)
 	if err != nil {
 		return err
 	}
@@ -1057,17 +1060,9 @@ func (p *PullRequest) queryRemotePullRequest(ctx context.Context, retry int) (Pu
 	err := p.gh.client.Query(ctx, &query, variables)
 	if err != nil {
 		if client.IsRateLimitError(err) {
-			// If the query failed because we reached the rate limit,
-			// then we need to re-requery the rate limit to get the latest information
-			rateLimit, err := queryRateLimit(p.gh.client, ctx)
-			if err != nil {
-				log.Errorf("Error querying GitHub API rate limit: %s", err)
-			}
-
-			log.Debugln(rateLimit)
 			if retry < client.MaxRetry {
 				log.Warningf("GitHub API rate limit exceeded. Retrying... (%d/%d)", retry+1, client.MaxRetry)
-				rateLimit.Pause(ctx)
+				query.RateLimit.Pause(ctx)
 				return p.queryRemotePullRequest(ctx, retry+1)
 			}
 			return PullRequestApi{}, errors.New(ErrAPIRateLimitExceededFinalAttempt)
@@ -1108,8 +1103,10 @@ func (p *PullRequest) getRemotePullRequest(ctx context.Context, resetBody bool, 
 	case false:
 		log.Debugf("Merging existing pull-request body with new report")
 		p.Report = reports.MergeFromString(p.remotePullRequest.Body, p.Report)
+		p.reportTruncated = utils.IsReportTruncated(p.remotePullRequest.Body)
 	case true:
 		log.Debugf("Resetting pull-request body with new report")
+		p.reportTruncated = false
 	}
 
 	if AnnouncedExistingPullRequest == nil {

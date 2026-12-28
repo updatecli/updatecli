@@ -1,4 +1,4 @@
-package dockerimage
+package policy
 
 import (
 	"net/url"

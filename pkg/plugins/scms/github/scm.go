@@ -65,7 +65,7 @@ func (g *Github) CleanWorkingBranch() (bool, error) {
 
 // GetURL returns a "GitHub " git URL
 func (g *Github) GetURL() string {
-	URL, err := url.JoinPath(g.URL, g.Spec.Owner, g.Spec.Repository+".git")
+	URL, err := url.JoinPath(g.URL, url.PathEscape(g.Spec.Owner), url.PathEscape(g.Spec.Repository+".git"))
 	if err != nil {
 		log.Errorln(err)
 		return ""

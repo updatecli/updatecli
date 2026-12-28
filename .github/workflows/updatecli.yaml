@@ -20,9 +20,9 @@ jobs:
         with:
           persist-credentials: false
       - name: "Setup updatecli"
-        uses: "updatecli/updatecli-action@61b386bb42dc7da99f679617a8139e0f167172df" # v3.13.0
+        uses: "updatecli/updatecli-action@46914499113c0dc093e64a1b77dd6b6b6141dedc" # v3.14.0
         with:
-          version: "v0.126.0"
+          version: "v0.127.0"
       - name: "Set up Go"
         uses: "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5" # v7.1.0
         with:

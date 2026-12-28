@@ -22,7 +22,7 @@ func (s *Stash) CreateAction(ctx context.Context, report *reports.Action, resetD
 	// One Bitbucket pullrequest body can contain multiple action report
 	// It would be better to refactor CreateAction to be able to reuse existing pullrequest description.
 	// similar to what we did for github pullrequest.
-	body, err := utils.GeneratePullRequestBodyMarkdown("", report.ToActionsMarkdownString())
+	body, err := utils.GeneratePullRequestBodyMarkdown("", report.ToActionsMarkdownString(), false)
 	if err != nil {
 		log.Warningf("something wrong happened while generating stash pullrequest body: %s", err)
 	}

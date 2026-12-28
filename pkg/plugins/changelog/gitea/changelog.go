@@ -12,6 +12,7 @@ import (
 
 	"github.com/drone/go-scm/scm"
 	"github.com/updatecli/updatecli/pkg/core/result"
+	"github.com/updatecli/updatecli/pkg/plugins/internal/changelog"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/gitea/client"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
@@ -32,9 +33,8 @@ type Changelog struct {
 	VersionFilter version.Filter
 }
 
-// Search returns release notes between two versions, including both endpoints,
-// newest first. For version kinds without range support, it returns only the
-// release "to".
+// Search returns the release notes after "from" up to and including "to",
+// newest first, ordered the way the version filter compares versions.
 func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 	releases, err := publishedReleases(c.catalogID(), to, func() ([]*scm.Release, error) {
 		scmClient, err := client.New(client.Spec{URL: c.URL, Token: c.Token})
@@ -57,6 +57,11 @@ func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 		return nil, fmt.Errorf("parsing Gitea URL: %w", err)
 	}
 	baseURL.User = nil
+	// The release path goes after the installation prefix, not into a query or fragment.
+	baseURL.RawQuery = ""
+	baseURL.ForceQuery = false
+	baseURL.Fragment = ""
+	baseURL.RawFragment = ""
 	releaseURLPrefix := fmt.Sprintf("%s/%s/%s/releases/tag/",
 		strings.TrimRight(baseURL.String(), "/"),
 		url.PathEscape(c.Owner),
@@ -68,7 +73,7 @@ func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 		link := release.Link
 		if link == "" {
 			// go-scm may return an empty link even when html_url is present.
-			link = releaseURLPrefix + url.PathEscape(release.Tag)
+			link = releaseURLPrefix + EscapePathSegments(release.Tag)
 		}
 		changelogs = append(changelogs, result.Changelog{
 			Title:       release.Tag,
@@ -79,6 +84,10 @@ func (c *Changelog) Search(from, to string) (result.Changelogs, error) {
 	}
 
 	return changelogs, nil
+}
+
+func selectReleases(releases []*scm.Release, filter version.Filter, from, to string) []*scm.Release {
+	return changelog.SelectReleases(releases, func(r *scm.Release) string { return r.Tag }, filter, from, to)
 }
 
 // catalogID identifies a repository in the release cache. The token is part

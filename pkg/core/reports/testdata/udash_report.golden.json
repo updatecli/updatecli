@@ -33,6 +33,8 @@
       "Name": "Get latest version",
       "Result": "✔",
       "Information": "1.2.3",
+      "TransformedInformation": "1.2.3",
+      "Purl": "pkg:golang/github.com/example/module",
       "Description": "",
       "Scm": {
         "URL": "",

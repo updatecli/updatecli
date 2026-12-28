@@ -79,7 +79,7 @@ func TestChangelogRanges(t *testing.T) {
 		{name: "no old version", to: "v2.0.0", want: []string{"v2.0.0"}},
 		{name: "no new version", from: "v2.0.0", want: []string{"v2.0.0"}},
 		{name: "no new version and missing old release", from: "v9.9.9"},
-		{name: "lex without new version", from: "v1.0.0", filter: version.Filter{Kind: "lex"}},
+		{name: "lex without new version", from: "v1.0.0", filter: version.Filter{Kind: "lex"}, want: []string{"v1.0.0"}},
 		{name: "no versions"},
 		{name: "no releases", from: "v1.0.0", to: "v2.0.0", releases: []*scm.Release{}},
 		{
@@ -111,7 +111,7 @@ func TestChangelogRanges(t *testing.T) {
 			want:     []string{"2.0.0"},
 		},
 		{
-			name:   "lex returns the selected release",
+			name:   "lex orders releases lexically, not by publication",
 			from:   "release-a",
 			to:     "release-c",
 			filter: version.Filter{Kind: "lex"},
@@ -120,7 +120,7 @@ func TestChangelogRanges(t *testing.T) {
 				{Tag: "release-b", Published: date.Add(24 * time.Hour)},
 				{Tag: "release-c", Published: date},
 			},
-			want: []string{"release-c"},
+			want: []string{"release-c", "release-b"},
 		},
 		{
 			name:   "date tags keep API order",
@@ -233,6 +233,34 @@ func TestChangelogCache(t *testing.T) {
 	// Another repository on the same server is fetched separately.
 	require.Len(t, search(t, newChangelog(server.URL, "other"), "v1.0.0", "v2.0.0"), 1)
 	assert.Equal(t, int32(2), requests.Load())
+}
+
+func TestChangelogFallbackLinkKeepsTagSlashes(t *testing.T) {
+	resetCatalog(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		// No html_url, so Search builds the release link itself.
+		fmt.Fprint(w, `[{"tag_name":"release/v2.0.0"},{"tag_name":"release/v1.0.0"}]`)
+	}))
+	defer server.Close()
+
+	got := search(t, newChangelog(server.URL, "project"), "release/v1.0.0", "release/v2.0.0")
+	require.NotEmpty(t, got)
+	assert.Equal(t, server.URL+"/updatecli/project/releases/tag/release/v2.0.0", got[0].URL)
+}
+
+func TestChangelogFallbackLinkDropsQueryAndFragment(t *testing.T) {
+	resetCatalog(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `[{"tag_name":"v2.0.0"},{"tag_name":"v1.0.0"}]`)
+	}))
+	defer server.Close()
+
+	c := newChangelog(server.URL+"/forge/?access_token=secret#top", "project")
+	got := search(t, c, "v1.0.0", "v2.0.0")
+	require.NotEmpty(t, got)
+	assert.Equal(t, server.URL+"/forge/updatecli/project/releases/tag/v2.0.0", got[0].URL)
 }
 
 func TestListReleasesStuckPagination(t *testing.T) {

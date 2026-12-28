@@ -10,41 +10,6 @@ import (
 	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 )
 
-func TestChangelogFromGitHub(t *testing.T) {
-	tests := []struct {
-		name      string
-		rawURL    string
-		from      string
-		to        string
-		expectNil bool
-	}{
-		{
-			name:      "Non-GitHub URL returns nil",
-			rawURL:    "https://gitlab.com/owner/repo",
-			from:      "1.0.0",
-			to:        "1.0.0",
-			expectNil: true,
-		},
-		{
-			name:      "Malformed URL with too few path parts returns nil",
-			rawURL:    "https://github.com/onlyowner",
-			from:      "1.0.0",
-			to:        "1.0.0",
-			expectNil: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := changelogFromGitHub(tt.rawURL, tt.from, tt.to)
-			if tt.expectNil {
-				assert.Nil(t, result)
-			} else {
-				assert.NotNil(t, result)
-			}
-		})
-	}
-}
-
 func TestChangelogFromPyPI(t *testing.T) {
 	tests := []struct {
 		name        string

@@ -3,27 +3,36 @@ package changelog
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/go-github/v69/github"
+	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	"github.com/updatecli/updatecli/pkg/core/log"
 )
+
+// releasesRequestTimeout bounds each page request of the release listing,
+// retries and their waits included. It leaves room for the longest wait the
+// retry client allows, such as a secondary rate limit's Retry-After, so those
+// waits end in a retry rather than a timeout. It bounds one page, not the
+// whole lookup, which takes one request per page of releases.
+const releasesRequestTimeout = httpclient.MaxRetryWait + 30*time.Second
 
 // getReleasesFromAPI returns a list of releases,
 // which does not include regular Git tags that have not been associated with a release.
 func getReleasesFromAPI(client *github.Client, owner, repository string) (allReleases []*github.RepositoryRelease, err error) {
-
-	ctx := context.Background()
 
 	opt := github.ListOptions{
 		PerPage: 100,
 	}
 
 	for {
+		ctx, cancel := context.WithTimeout(context.Background(), releasesRequestTimeout)
 		releases, resp, err := client.Repositories.ListReleases(
 			ctx,
 			owner,
 			repository,
 			&opt)
+		cancel()
 
 		if err != nil {
 

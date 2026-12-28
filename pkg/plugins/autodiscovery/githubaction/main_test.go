@@ -934,12 +934,11 @@ targets:
     disableconditions: true
     name: 'deps(gitea): bump https://gitea.com/actions/checkout from v4 to {{ source "release_digest" }} (Pinned from {{ source "release" }})'
     kind: 'yaml'
-    sourceid: 'release_digest'
-    transformers:
-      - addprefix: 'https://gitea.com/actions/checkout@'
+    sourceid: 'release'
     spec:
       file: '.gitea/workflows/updatecli.yaml'
       key: '$.jobs.updatecli.steps[0].uses'
+      value: 'https://gitea.com/actions/checkout@{{ source "release_digest" }}'
       comment: '{{ source "release" }}'
 
   tag:
@@ -1112,12 +1111,11 @@ targets:
     disableconditions: true
     name: 'deps(gitea): bump https://gitea.com/actions/checkout from 11bd71901bbe5b1630ceea73d27597364c9af683 to {{ source "release_digest" }} (Pinned from {{ source "release" }})'
     kind: 'yaml'
-    sourceid: 'release_digest'
-    transformers:
-      - addprefix: 'https://gitea.com/actions/checkout@'
+    sourceid: 'release'
     spec:
       file: '.gitea/workflows/updatecli.yaml'
       key: '$.jobs.updatecli.steps[1].uses'
+      value: 'https://gitea.com/actions/checkout@{{ source "release_digest" }}'
       comment: '{{ source "release" }}'
 
   tag:
@@ -1570,12 +1568,11 @@ targets:
     disableconditions: true
     name: 'deps(gitea): bump https://git.example.org/actions/checkout from v4 to {{ source "release_digest" }} (Pinned from {{ source "release" }})'
     kind: 'yaml'
-    sourceid: 'release_digest'
-    transformers:
-      - addprefix: 'https://git.example.org/actions/checkout@'
+    sourceid: 'release'
     spec:
       file: '.forgejo/workflows/updatecli.yaml'
       key: '$.jobs.updatecli.steps[0].uses'
+      value: 'https://git.example.org/actions/checkout@{{ source "release_digest" }}'
       comment: '{{ source "release" }}'
 
   tag:

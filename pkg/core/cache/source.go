@@ -20,6 +20,7 @@ type SourceEntry struct {
 	Information string // Raw value returned by the plugin, before transformers
 	Description string
 	Result      string // SUCCESS / FAILURE / etc.
+	Purl        string // Package identity inferred by the plugin, without version
 }
 
 // SourceCache is a thread-safe in-memory cache for source execution results,

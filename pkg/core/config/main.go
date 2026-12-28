@@ -18,6 +18,7 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/pipeline/action"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/autodiscovery"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/condition"
+	"github.com/updatecli/updatecli/pkg/core/pipeline/resource"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/source"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/target"
@@ -547,6 +548,12 @@ func New(option Option, manifestDefaults ManifestOptions, pipelineIDFilters []st
 			continue
 		}
 
+		// During a run, pipeline initialization checks the selected manifests only.
+		// The validation commands need to check every document, even if another check fails.
+		if option.ValidateSchema && option.OnSchemaProblem != nil {
+			config.reportMissingSCMs(id, option.OnSchemaProblem)
+		}
+
 		/** Check for deprecated directives **/
 		// pullrequests deprecated over actions
 		if len(config.Spec.PullRequests) > 0 {
@@ -759,6 +766,35 @@ func (config *Config) validateSources() error {
 		config.Spec.Sources[id] = s
 	}
 	return nil
+}
+
+func (config *Config) reportMissingSCMs(document int, report func(SchemaProblem)) {
+	check := func(section, id string, r resource.ResourceConfig) {
+		key, scmID := "scmid", r.SCMID
+		if scmID == "" {
+			key, scmID = "scmID", r.DeprecatedSCMID
+		}
+		if _, ok := config.Spec.SCMs[scmID]; scmID == "" || ok {
+			return
+		}
+		report(SchemaProblem{
+			File:     config.filename,
+			Document: document,
+			Path:     section + "." + id + "." + key,
+			Severity: SeverityError,
+			Message:  fmt.Sprintf("unknown scm %q", scmID),
+		})
+	}
+
+	for id, s := range config.Spec.Sources {
+		check("sources", id, s.ResourceConfig)
+	}
+	for id, c := range config.Spec.Conditions {
+		check("conditions", id, c.ResourceConfig)
+	}
+	for id, t := range config.Spec.Targets {
+		check("targets", id, t.ResourceConfig)
+	}
 }
 
 func (config *Config) validateSCMs() error {

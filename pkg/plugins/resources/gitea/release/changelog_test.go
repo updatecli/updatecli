@@ -120,7 +120,7 @@ func TestChangelogPagination(t *testing.T) {
 			Title:       "release/1.0+build",
 			Body:        "First release",
 			PublishedAt: "2026-01-01 00:00:00 +0000 UTC",
-			URL:         server.URL + "/forge/updatecli/project/releases/tag/release%2F1.0+build",
+			URL:         server.URL + "/forge/updatecli/project/releases/tag/release/1.0+build",
 		},
 	}, *got)
 	assert.Equal(t, []string{"1", "2"}, pages)

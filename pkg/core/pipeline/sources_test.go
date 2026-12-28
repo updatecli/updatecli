@@ -14,7 +14,10 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/pipeline/condition"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/resource"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/source"
+	"github.com/updatecli/updatecli/pkg/core/pipeline/target"
 	"github.com/updatecli/updatecli/pkg/core/result"
+	"github.com/updatecli/updatecli/pkg/core/transformer"
+	"github.com/updatecli/updatecli/pkg/plugins/resources/file"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/shell"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/shell/success/exitcode"
 )
@@ -239,6 +242,53 @@ func TestRunSources(t *testing.T) {
 		})
 	}
 
+}
+
+func TestSourceWithDependentTarget(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		source   resource.ResourceConfig
+		expected string
+		err      error
+	}{
+		{
+			name: "source failed",
+			source: resource.ResourceConfig{
+				Kind: "shell",
+				Spec: shell.Spec{Command: "false"},
+			},
+			expected: result.FAILURE,
+			err:      ErrRunTargets,
+		},
+		{
+			name: "nothing to transform",
+			source: resource.ResourceConfig{
+				Kind:         "file",
+				Spec:         file.Spec{File: filepath.Join(t.TempDir(), "*.txt"), SearchPattern: true},
+				Transformers: transformer.Transformers{{TrimPrefix: "v"}},
+			},
+			expected: result.SKIPPED,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			conf := config.Config{Spec: config.Spec{
+				Sources: map[string]source.Config{"version": {ResourceConfig: tt.source}},
+				Targets: map[string]target.Config{
+					"update": {
+						SourceID:       "version",
+						ResourceConfig: resource.ResourceConfig{Kind: "shell", Spec: shell.Spec{Command: "true"}},
+					},
+				},
+			}}
+
+			var p Pipeline
+			require.NoError(t, p.Init(&conf, Options{}))
+			require.ErrorIs(t, p.Run(t.Context()), tt.err)
+			assert.Equal(t, tt.expected, p.Report.Sources["version"].Result)
+			assert.Equal(t, result.SKIPPED, p.Report.Targets["update"].Result)
+			assert.Equal(t, tt.expected, p.Report.Result)
+		})
+	}
 }
 
 // TestRunSource_CacheMiss verifies that when the SourceCache has no entry,

@@ -60,7 +60,7 @@ func (b *Bitbucket) CreateAction(ctx context.Context, report *reports.Action, re
 				return err
 			}
 
-			body, err = utils.GeneratePullRequestBodyMarkdown("", mergedDescription)
+			body, err = utils.GeneratePullRequestBodyMarkdown("", mergedDescription, utils.IsReportTruncated(pullRequestDetails.Description))
 			if err != nil {
 				return err
 			}
@@ -84,7 +84,7 @@ func (b *Bitbucket) CreateAction(ctx context.Context, report *reports.Action, re
 		if len(b.spec.Body) > 0 {
 			body = b.spec.Body
 		} else {
-			body, err = utils.GeneratePullRequestBodyMarkdown("", report.ToActionsMarkdownString())
+			body, err = utils.GeneratePullRequestBodyMarkdown("", report.ToActionsMarkdownString(), false)
 			if err != nil {
 				log.Warningf("something went wrong while generating Bitbucket Pull Request body: %s", err)
 			}

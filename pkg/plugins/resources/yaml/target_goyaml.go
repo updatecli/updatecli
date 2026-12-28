@@ -347,8 +347,7 @@ func matchedValues(matched []ast.Node) string {
 // flagged as changed by their formatting markers. See issue #8295.
 func alreadySet(matched []ast.Node, valueToWrite string) bool {
 	for _, node := range matched {
-		var decoded string
-		if err := goyaml.NodeToValue(node, &decoded); err != nil || decoded != valueToWrite {
+		if decoded, err := decodeScalar(node); err != nil || decoded != valueToWrite {
 			return false
 		}
 	}

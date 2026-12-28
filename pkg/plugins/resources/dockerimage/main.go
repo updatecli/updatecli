@@ -1,21 +1,18 @@
 package dockerimage
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/go-viper/mapstructure/v2"
-	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
-	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/google/go-containerregistry/pkg/v1/types"
-	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/oci"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
@@ -69,16 +66,7 @@ func New(spec interface{}) (*DockerImage, error) {
 		return nil, fmt.Errorf("wrong age spec: %w", err)
 	}
 
-	keychains := []authn.Keychain{}
-
-	if !newSpec.Empty() {
-		keychains = append(keychains, newSpec.InlineKeyChain)
-	}
-
-	keychains = append(keychains, authn.DefaultKeychain)
-
-	newResource.options = append(newResource.options, remote.WithAuthFromKeychain(authn.NewMultiKeychain(keychains...)))
-	newResource.options = append(newResource.options, remote.WithTransport(httpclient.ProxyOnlyTransport()))
+	newResource.options = oci.Options(newSpec.InlineKeyChain)
 
 	return newResource, nil
 }
@@ -137,7 +125,7 @@ func (di *DockerImage) checkImage(ref name.Reference, arch string) (bool, error)
 
 	descriptor, err := remote.Get(ref, di.remoteOptions(arch)...)
 	if err != nil {
-		if isStatus(err, http.StatusNotFound) {
+		if oci.IsStatus(err, http.StatusNotFound) {
 			return false, nil
 		}
 		return false, err
@@ -177,10 +165,4 @@ func (di *DockerImage) ReportConfig() interface{} {
 		VersionFilter: di.spec.VersionFilter,
 		Age:           di.spec.Age,
 	}
-}
-
-// isStatus returns true if err is a registry response with the given status code.
-func isStatus(err error, code int) bool {
-	var transportErr *transport.Error
-	return errors.As(err, &transportErr) && transportErr.StatusCode == code
 }

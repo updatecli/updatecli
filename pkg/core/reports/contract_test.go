@@ -44,11 +44,13 @@ func TestReportJSONContract(t *testing.T) {
 		},
 		Sources: map[string]*result.Source{
 			"default": {
-				Name:        "Get latest version",
-				Result:      result.SUCCESS,
-				Information: "1.2.3",
-				ID:          "default",
-				Config:      map[string]string{"kind": "golang/module"},
+				Name:                   "Get latest version",
+				Result:                 result.SUCCESS,
+				Information:            "1.2.3",
+				TransformedInformation: "1.2.3",
+				Purl:                   "pkg:golang/github.com/example/module",
+				ID:                     "default",
+				Config:                 map[string]string{"kind": "golang/module"},
 			},
 		},
 		Conditions: map[string]*result.Condition{
