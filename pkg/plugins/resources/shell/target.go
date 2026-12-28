@@ -95,8 +95,9 @@ func (s *Shell) target(source string, pathResolver pathresolver.Resolver, dryRun
 	resultTarget.Description = fmt.Sprintf("ran shell command %q", s.appendSource(source))
 
 	if !resultTarget.Changed {
-		resultTarget.NewInformation = source
-		resultTarget.Information = source
+		held := s.unchangedInformation(source, dryRun)
+		resultTarget.NewInformation = held
+		resultTarget.Information = held
 
 		resultTarget.Result = result.SUCCESS
 		log.Info("No change detected")
@@ -105,6 +106,34 @@ func (s *Shell) target(source string, pathResolver pathresolver.Resolver, dryRun
 
 	resultTarget.Result = result.ATTENTION
 	resultTarget.Information = "unknown"
+	if s.spec.CurrentInformation != "" {
+		resultTarget.Information = s.spec.CurrentInformation
+	}
+	resultTarget.NewInformation = source
+	if s.spec.NewInformation != "" {
+		resultTarget.NewInformation = s.spec.NewInformation
+	}
 
 	return nil
+}
+
+// unchangedInformation returns the value a target holds when its command changed nothing.
+//
+// Once applied, the target already holds the new value: "currentinformation" can be older,
+// as another target or a previous run, on the working branch, may have updated it since.
+// A dry run doesn't tell, as a command such as "npm install --dry-run" never changes
+// anything, so the current value is the only one known.
+func (s *Shell) unchangedInformation(source string, dryRun bool) string {
+	newInformation := source
+	if s.spec.NewInformation != "" {
+		newInformation = s.spec.NewInformation
+	}
+
+	if s.spec.CurrentInformation != "" && (dryRun || newInformation == "") {
+		return s.spec.CurrentInformation
+	}
+	if dryRun {
+		return source
+	}
+	return newInformation
 }

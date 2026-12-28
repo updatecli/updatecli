@@ -159,6 +159,64 @@ type Spec struct {
 	//   * an absolute path is used as is.
 	//
 	WorkDir string `yaml:",omitempty"`
+	// "currentinformation" defines the value the target replaces, such as the version a
+	// lock file holds before the command updates it.
+	//
+	// compatible:
+	//   * target
+	//
+	// default:
+	//   empty: the target reports the source value when nothing changed, and "unknown"
+	//   when something did.
+	//
+	// remark:
+	//   * a command can change anything, so Updatecli cannot tell what it replaced. This
+	//     value is reported as the target information instead, as other targets report
+	//     the value they found in a file.
+	//   * Updatecli does not check it: it is reported as given.
+	//
+	// example:
+	//
+	// ```
+	//   targets:
+	//     package-lock.json:
+	//       kind: shell
+	//       disablesourceinput: true
+	//       spec:
+	//         command: 'npm install --package-lock-only axios@{{ source "npm" }}'
+	//         currentinformation: '1.21.0'
+	// ```
+	//
+	CurrentInformation string `yaml:",omitempty"`
+	// "newinformation" defines the value the target sets, such as the version a lock file
+	// holds once the command updated it.
+	//
+	// compatible:
+	//   * target
+	//
+	// default:
+	//   the source value, which is empty when "disablesourceinput" is true.
+	//
+	// remark:
+	//   * when the command changed nothing, it is reported as both the old and the new value,
+	//     as the target already holds it. A dry run reports "currentinformation" instead, as
+	//     the command may not write anything.
+	//   * Updatecli does not check it: it is reported as given.
+	//
+	// example:
+	//
+	// ```
+	//   targets:
+	//     package-lock.json:
+	//       kind: shell
+	//       disablesourceinput: true
+	//       spec:
+	//         command: 'npm install --package-lock-only axios@{{ source "npm" }}'
+	//         currentinformation: '1.21.0'
+	//         newinformation: '{{ source "npm" }}'
+	// ```
+	//
+	NewInformation string `yaml:",omitempty"`
 }
 
 // Shell defines a resource of kind "shell"

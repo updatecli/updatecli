@@ -182,3 +182,56 @@ func TestShell_TargetFromSCM(t *testing.T) {
 		})
 	}
 }
+
+// TestShell_TargetInformation covers the values a target reports as replaced and set: a
+// command does not tell, so the spec does, as npm autodiscovery gives the version a lock
+// file holds and the one it is updated to.
+func TestShell_TargetInformation(t *testing.T) {
+	tests := []struct {
+		name               string
+		source             string
+		currentInformation string
+		newInformation     string
+		stdout             string
+		dryRun             bool
+		wantInformation    string
+		wantNewInformation string
+	}{
+		{name: "changed, with both values", currentInformation: "1.21.0", newInformation: "1.22.0", stdout: "updated", wantInformation: "1.21.0", wantNewInformation: "1.22.0"},
+		{name: "changed in dry run, with both values", dryRun: true, currentInformation: "1.21.0", newInformation: "1.22.0", stdout: "updated", wantInformation: "1.21.0", wantNewInformation: "1.22.0"},
+		{name: "unchanged, already holds the new value", currentInformation: "1.21.0", newInformation: "1.22.0", wantInformation: "1.22.0", wantNewInformation: "1.22.0"},
+		{name: "unchanged in dry run, with both values", dryRun: true, currentInformation: "1.21.0", newInformation: "1.22.0", wantInformation: "1.21.0", wantNewInformation: "1.21.0"},
+		{name: "unchanged, already holds the source", source: "1.22.0", currentInformation: "1.21.0", wantInformation: "1.22.0", wantNewInformation: "1.22.0"},
+		{name: "unchanged in dry run, with a source", dryRun: true, source: "1.22.0", currentInformation: "1.21.0", wantInformation: "1.21.0", wantNewInformation: "1.21.0"},
+		{name: "unchanged in dry run, without a current value", dryRun: true, newInformation: "1.22.0"},
+		{name: "unchanged, with a current value", currentInformation: "1.22.0", wantInformation: "1.22.0", wantNewInformation: "1.22.0"},
+		{name: "changed, with a source", source: "1.22.0", currentInformation: "1.21.0", stdout: "updated", wantInformation: "1.21.0", wantNewInformation: "1.22.0"},
+		{name: "changed, the new value takes precedence over the source", source: "v1.22.0", newInformation: "1.22.0", stdout: "updated", wantInformation: "unknown", wantNewInformation: "1.22.0"},
+		{name: "unchanged, with a source only", source: "1.22.0", wantInformation: "1.22.0", wantNewInformation: "1.22.0"},
+		{name: "changed, without any value", stdout: "updated", wantInformation: "unknown"},
+		{name: "unchanged, without any value"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := Shell{
+				executor: &MockCommandExecutor{Result: commandResult{Stdout: tt.stdout}},
+				spec: Spec{
+					Command:            "npm install",
+					Shell:              bashShell,
+					CurrentInformation: tt.currentInformation,
+					NewInformation:     tt.newInformation,
+				},
+				interpreter: bashShell,
+			}
+			require.NoError(t, s.InitChangedIf())
+
+			gotResult := result.Target{}
+			require.NoError(t, s.Target(context.Background(), tt.source, nil, pathresolver.Resolver{}, tt.dryRun, &gotResult))
+
+			assert.Equal(t, tt.stdout != "", gotResult.Changed)
+			assert.Equal(t, tt.wantInformation, gotResult.Information)
+			assert.Equal(t, tt.wantNewInformation, gotResult.NewInformation)
+		})
+	}
+}

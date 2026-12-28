@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/vulnerability"
+	"go.yaml.in/yaml/v4"
 )
 
 func stubPackageManagers(t *testing.T, script string, commands ...string) string {
@@ -233,6 +234,71 @@ func TestSatisfiesConstraint(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.constraint+" "+tt.version, func(t *testing.T) {
 			assert.Equal(t, tt.want, satisfiesConstraint(tt.constraint, tt.version))
+		})
+	}
+}
+
+// TestLockFileTargetsCurrentVersion ensures each lock file target reports the version its own
+// lock file holds, and a security update the version it scanned.
+func TestLockFileTargetsCurrentVersion(t *testing.T) {
+	stubPackageManagers(t, "echo 11.0.0\n", "npm", "yarn", "pnpm")
+
+	const (
+		npmLock  = `{"lockfileVersion": 3, "packages": {"node_modules/axios": {"version": "1.2.6"}}}`
+		yarnLock = "axios@^1.0.0, axios@1.2.0:\n  version \"1.5.0\"\n"
+		pnpmLock = "importers:\n  .:\n    dependencies:\n      axios:\n        version: 1.4.0\n"
+	)
+
+	tests := []struct {
+		name       string
+		constraint string
+		npmLock    string
+		spec       Spec
+		wantNPM    string
+		wantYarn   string
+		wantPnpm   string
+	}{
+		{name: "constraint", constraint: "^1.0.0", npmLock: npmLock, wantNPM: "1.2.6", wantYarn: "1.5.0", wantPnpm: "1.4.0"},
+		{name: "malformed package-lock.json", constraint: "^1.0.0", npmLock: "{", wantNPM: "", wantYarn: "1.5.0", wantPnpm: "1.4.0"},
+		{name: "exact version", constraint: "1.2.0", npmLock: npmLock, wantNPM: "1.2.6", wantYarn: "1.5.0", wantPnpm: "1.4.0"},
+		{
+			name: "security update of an exact version", constraint: "1.2.0", npmLock: npmLock,
+			spec: Spec{Vulnerability: &vulnerability.Spec{}}, wantNPM: "1.2.0", wantYarn: "1.2.0", wantPnpm: "1.2.0",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, content := range map[string]string{
+				"package.json":      `{"dependencies": {"axios": "` + tt.constraint + `"}}`,
+				"package-lock.json": tt.npmLock,
+				"yarn.lock":         yarnLock,
+				"pnpm-lock.yaml":    pnpmLock,
+			} {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+			}
+
+			pipelines := discoverManifests(t, tt.spec, dir)
+			require.Len(t, pipelines, 1)
+
+			var manifest struct {
+				Targets map[string]struct {
+					Spec struct {
+						CurrentInformation string `yaml:"currentinformation"`
+						NewInformation     string `yaml:"newinformation"`
+					} `yaml:"spec"`
+				} `yaml:"targets"`
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(pipelines[0]), &manifest), pipelines[0])
+			require.Len(t, manifest.Targets, 3)
+
+			assert.Equal(t, tt.wantNPM, manifest.Targets["package-lock.json"].Spec.CurrentInformation)
+			assert.Equal(t, tt.wantYarn, manifest.Targets["yarn.lock"].Spec.CurrentInformation)
+			assert.Equal(t, tt.wantPnpm, manifest.Targets["pnpm-lock.yaml"].Spec.CurrentInformation)
+			for name, target := range manifest.Targets {
+				assert.Equal(t, `{{ source "npm" }}`, target.Spec.NewInformation, name)
+			}
 		})
 	}
 }

@@ -176,3 +176,29 @@ func TestGetTargetCommandExactVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestInstalledVersion(t *testing.T) {
+	locked := lockedVersions{
+		byName:       map[string]string{"axios": "1.21.0", "left-pad": "latest"},
+		byDescriptor: map[string]string{"react@^18.0.0": "18.3.1"},
+	}
+
+	tests := []struct {
+		name, constraint string
+		exact            bool
+		want             string
+	}{
+		{name: "axios", constraint: "^1.0.0", want: "1.21.0"},
+		{name: "react", constraint: "^18.0.0", want: "18.3.1"},
+		{name: "axios", constraint: "1.20.0", exact: true, want: "1.21.0"},
+		{name: "lodash", constraint: "4.17.21", exact: true, want: "4.17.21"},
+		{name: "lodash", constraint: "^4.0.0", want: ""},
+		{name: "left-pad", constraint: "*", want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name+"@"+tt.constraint, func(t *testing.T) {
+			assert.Equal(t, tt.want, installedVersion(tt.name, tt.constraint, tt.exact, locked))
+		})
+	}
+}
