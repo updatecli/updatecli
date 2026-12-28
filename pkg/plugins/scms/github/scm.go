@@ -335,6 +335,17 @@ func (g *Github) CreateCommit(ctx context.Context, workingDir string, commitMess
 		if err := g.createBranch(ctx, workingBranch, repoRef.ID, headOid, 0); err != nil {
 			return "", fmt.Errorf("creating branch %q from commit %q: %w", workingBranch, headOid, err)
 		}
+	} else {
+		localHead, err := g.nativeGitHandler.GetLatestCommitHash(workingDir)
+		if err != nil {
+			return "", err
+		}
+		if localHead != headOid {
+			headOid, err = g.fastForwardWorkingBranch(ctx, workingDir, workingBranch, headOid, localHead)
+			if err != nil {
+				return "", err
+			}
+		}
 	}
 
 	log.Debugf("creating commit with %d addition(s) and %d deletion(s)", len(additions), len(deletions))
