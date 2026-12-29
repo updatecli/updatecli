@@ -19,15 +19,16 @@ func (j Jenkins) Changelog(from, to string) *result.Changelogs {
 		return nil
 	}
 
-	// The Maven metadata lists weekly and stable releases together.
+	versions = changelog.SelectReleases(versions, func(v string) string { return v }, version.Filter{}, from, to)
+
+	// The Maven metadata lists weekly and stable releases together. The range is
+	// selected first, as "from" can belong to the other line.
 	var releases []string
 	for _, v := range versions {
 		if releaseType, err := ReleaseType(v); err == nil && releaseType == j.spec.Release {
 			releases = append(releases, v)
 		}
 	}
-
-	releases = changelog.SelectReleases(releases, func(v string) string { return v }, version.Filter{}, from, to)
 
 	if len(releases) == 0 {
 		log.Debugf("No changelog found")

@@ -128,6 +128,26 @@ func TestJenkins_Changelog(t *testing.T) {
 			},
 		},
 		{
+			name: "Weekly range starting from an LTS release",
+			from: "2.580.1",
+			to:   "2.582",
+			sut: Jenkins{
+				spec: Spec{Release: WEEKLY},
+			},
+			want: &result.Changelogs{
+				{
+					Title: "2.582",
+					Body:  "Jenkins changelog is available at: https://www.jenkins.io/changelog/2.582/\n",
+					URL:   "https://www.jenkins.io/changelog/2.582/",
+				},
+				{
+					Title: "2.581",
+					Body:  "Jenkins changelog is available at: https://www.jenkins.io/changelog/2.581/\n",
+					URL:   "https://www.jenkins.io/changelog/2.581/",
+				},
+			},
+		},
+		{
 			name: "Case without any version",
 			sut: Jenkins{
 				spec: Spec{Release: WEEKLY},
