@@ -1,0 +1,41 @@
+{
+  "nextToken": null,
+  "clusterVersions": [
+    {
+      "clusterVersion": "1.37",
+      "clusterType": "eks",
+      "defaultPlatformVersion": "eks.9",
+      "defaultVersion": true,
+      "releaseDate": 1790812800.0,
+      "endOfStandardSupportDate": 1827619200.0,
+      "endOfExtendedSupportDate": 1859241600.0,
+      "status": "STANDARD_SUPPORT",
+      "versionStatus": "STANDARD_SUPPORT",
+      "kubernetesPatchVersion": "1.37.1"
+    },
+    {
+      "clusterVersion": "1.36",
+      "clusterType": "eks",
+      "defaultPlatformVersion": "eks.19",
+      "defaultVersion": false,
+      "releaseDate": 1780358400.0,
+      "endOfStandardSupportDate": 1817164800.0,
+      "endOfExtendedSupportDate": 1848787200.0,
+      "status": "STANDARD_SUPPORT",
+      "versionStatus": "STANDARD_SUPPORT",
+      "kubernetesPatchVersion": "1.36.5"
+    },
+    {
+      "clusterVersion": "1.35",
+      "clusterType": "eks",
+      "defaultPlatformVersion": "eks.29",
+      "defaultVersion": false,
+      "releaseDate": 1769472000.0,
+      "endOfStandardSupportDate": 1806105600.0,
+      "endOfExtendedSupportDate": 1837728000.0,
+      "status": "STANDARD_SUPPORT",
+      "versionStatus": "STANDARD_SUPPORT",
+      "kubernetesPatchVersion": "1.35.9"
+    }
+  ]
+}

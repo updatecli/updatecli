@@ -22,7 +22,7 @@ func TestGetRepoIndexFromFileAbsoluteURLWithScm(t *testing.T) {
 	c, err := New(Spec{URL: "file:///charts", Name: "example"})
 	require.NoError(t, err)
 
-	index, err := c.GetRepoIndexFromFile(pathresolver.New(&scm.MockScm{WorkingDir: checkout}, ""))
+	index, err := c.GetRepoIndexFromFile(pathresolver.New(&scm.MockScm{WorkingDir: checkout}, "", pathresolver.ManifestAssets{}))
 	require.NoError(t, err)
 	assert.Equal(t, "v1", index.APIVersion)
 }

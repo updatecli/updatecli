@@ -17,6 +17,7 @@ import (
 	"github.com/hexops/gotextdiff/span"
 	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 )
 
@@ -203,6 +204,13 @@ func Show(content string) (result string) {
 
 // IsURL tests if a string is a valid http URL
 func IsURL(location string) bool {
+	// A "manifest://" path names a file next to the manifest. It parses as a URL, and
+	// would be fetched over the network whenever its first element contains a dot,
+	// such as "manifest://../assets/file".
+	if pathresolver.IsManifestPath(location) {
+		return false
+	}
+
 	_, err := os.Stat(location)
 	if err == nil {
 		// If "location" is not an existing file, then let's try an URL

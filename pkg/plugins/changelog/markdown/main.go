@@ -114,6 +114,15 @@ func (s Sections) GetSectionAsMarkdown(title string) string {
 	return ""
 }
 
+// Titles returns the section titles, in the order they appear.
+func (s Sections) Titles() []string {
+	titles := make([]string, 0, len(s))
+	for i := range s {
+		titles = append(titles, s[i].title)
+	}
+	return titles
+}
+
 // GetSectionAsHTML returns the section with the given title.
 func (s Sections) GetSectionAsHTML(title string) string {
 	titles := []string{}

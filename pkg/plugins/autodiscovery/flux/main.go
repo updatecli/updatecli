@@ -7,6 +7,8 @@ import (
 
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/docker"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 
@@ -43,6 +45,38 @@ type Spec struct {
 	//   ```
 	//
 	Auths map[string]docker.InlineKeyChain `yaml:",omitempty"`
+	// "registrymappings" maps an artifact name prefix, as written in the OCIRepository URLs
+	// without the "oci://" scheme, to the name prefix where Updatecli looks up new tags and digests.
+	//
+	// default:
+	//   empty, new versions are looked up under the URL written in the files.
+	//
+	// remark:
+	//   * it applies to OCIRepository resources only, not to HelmRelease charts.
+	//   * use it for artifacts pulled through a mirror, so new versions are looked up upstream
+	//     while the files keep the mirror URL.
+	//   * a prefix matches whole path segments only: "my-registry.com/ghcr-io" matches
+	//     "my-registry.com/ghcr-io/stefanprodan/manifests/podinfo" but not "my-registry.com/ghcr-iox/podinfo".
+	//   * when several prefixes match, the longest one wins.
+	//   * a prefix can be a full artifact name, to map a single artifact, for instance
+	//     when one mirror holds artifacts from several upstream registries.
+	//   * "auths" credentials are picked for the upstream registry for the sources,
+	//     and for the mirror registry for the condition.
+	//   * "ignore" and "only" rules match the URL written in the files.
+	//   * a condition checks the mirror already serves the new tag, or the new tag
+	//     and digest with "digest" enabled, so the files are only updated once the
+	//     mirror has caught up. With "digest" enabled, the mirror must serve the
+	//     artifact unchanged for its digest to match the upstream one.
+	//
+	// example:
+	//   ```
+	//   registrymappings:
+	//     "my-registry.com/ghcr-io/": "ghcr.io/"
+	//     # a single artifact mirrored under another name
+	//     "my-registry.com/manifests/podinfo": "ghcr.io/stefanprodan/manifests/podinfo"
+	//   ```
+	//
+	RegistryMappings docker.RegistryMappings `yaml:",omitempty"`
 	// "digest" defines whether the generated manifests pin the OCIRepository artifact digest in addition to the tag.
 	//
 	// default:
@@ -123,6 +157,31 @@ type Spec struct {
 	//   ```
 	//
 	VersionFilter version.Filter `yaml:",omitempty"`
+	// "age" defines the minimum or maximum age of a tag to be considered valid.
+	//
+	// default:
+	//   empty, no age filtering.
+	//
+	// remark:
+	//   * it accepts a duration string, such as "24h", "7d", "3w" or "1y".
+	//   * it is propagated to the generated "dockerimage" sources. A tag is dated by the image
+	//     creation date, see the "dockerimage" resource "age" setting.
+	//   * a tag without a creation date, such as a gcr.io/distroless one, is never selected,
+	//     so its update is skipped.
+	//   * with a semver "versionfilter", the default, a tag lower than the current one is never
+	//     suggested. While every newer tag is too recent, the update is skipped. Set
+	//     "allowdowngrade" to true to fall back to the newest tag old enough instead.
+	//   * it doesn't apply when only the digest is updated, such as for the tag "latest".
+	//   * it only applies to OCIRepository resources, Helm chart sources don't support it.
+	//   * it cannot be combined with the "versionfilter" kind "latest".
+	//
+	// example:
+	//   ```
+	//   age:
+	//     minimum: 7d
+	//   ```
+	//
+	Age age.AutodiscoverySpec `yaml:",omitempty"`
 }
 
 // Flux holds all information needed to generate Flux manifest.
@@ -170,6 +229,14 @@ func New(spec interface{}, rootDir, scmID, actionID string) (Flux, error) {
 	// Validate only rules
 	if err := s.Only.Validate(); err != nil {
 		return Flux{}, fmt.Errorf("invalid only spec: %w", err)
+	}
+
+	if err := s.RegistryMappings.Validate(); err != nil {
+		return Flux{}, err
+	}
+
+	if err := dockerimage.ValidateAutodiscoveryAge(s.Age, s.VersionFilter); err != nil {
+		return Flux{}, err
 	}
 
 	dir := rootDir

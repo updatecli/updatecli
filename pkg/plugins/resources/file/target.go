@@ -77,8 +77,9 @@ func (f *File) Target(_ context.Context, source string, scm scm.ScmHandler, path
 	// If a template is specified, render it with the source value
 	if len(f.spec.Template) > 0 {
 		// Contain the template path within the working directory so a source
-		// templated spec.template cannot be used to read arbitrary files.
-		templatePath, err := pathResolver.Resolve(f.spec.Template)
+		// templated spec.template cannot be used to read arbitrary files. The target only
+		// reads the template, so it may be a "manifest://" path shipped with a policy.
+		templatePath, err := pathResolver.ResolveReadOnly(f.spec.Template)
 		if err != nil {
 			return fmt.Errorf("invalid template path %q: %w", f.spec.Template, err)
 		}

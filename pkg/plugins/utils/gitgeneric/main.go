@@ -49,6 +49,7 @@ type GitHandler interface {
 	GetChangedFiles(workingDir string) ([]string, error)
 	GetLatestCommitHash(workingDir string) (string, error)
 	IsSimilarBranch(a, b, workingDir string) (bool, error)
+	IsAncestor(ancestor, descendant, workingDir string) (bool, error)
 	IsLocalBranchSyncedWithRemote(baseBranch, workingBranch, username, password, workingDir string) (bool, error)
 	IsRemoteBranchExist(branch, username, password, workingDir string) (bool, error)
 	NewTag(tag, message, workingDir string) (bool, error)
@@ -1125,6 +1126,26 @@ func (g GoGit) Tags(workingDir string) (names []string, err error) {
 	return names, nil
 }
 
+// TagNames returns the names of the git tags in no particular order. Unlike Tags, it
+// doesn't read the tagged commits.
+func (g GoGit) TagNames(workingDir string) ([]string, error) {
+	r, err := git.PlainOpen(workingDir)
+	if err != nil {
+		return nil, fmt.Errorf("opening %q git directory: %w", workingDir, err)
+	}
+	refs, err := r.Tags()
+	if err != nil {
+		return nil, fmt.Errorf("listing tags: %w", err)
+	}
+
+	var names []string
+	err = refs.ForEach(func(ref *plumbing.Reference) error {
+		names = append(names, ref.Name().Short())
+		return nil
+	})
+	return names, err
+}
+
 type DatedTag struct {
 	When time.Time
 	Name string
@@ -1279,7 +1300,8 @@ func (g GoGit) PushTag(tag string, username string, password string, workingDir 
 func (g GoGit) RemoteURLs(workingDir string) (map[string]string, error) {
 	remoteList := make(map[string]string)
 
-	gitRepository, err := git.PlainOpenWithOptions(workingDir, &git.PlainOpenOptions{DetectDotGit: true})
+	// The common directory holds the config, and so the remotes, of a linked worktree.
+	gitRepository, err := git.PlainOpenWithOptions(workingDir, &git.PlainOpenOptions{DetectDotGit: true, EnableDotGitCommonDir: true})
 	if err != nil {
 		return remoteList, fmt.Errorf("opening %q git directory: %w", workingDir, err)
 	}
@@ -1290,6 +1312,10 @@ func (g GoGit) RemoteURLs(workingDir string) (map[string]string, error) {
 	}
 
 	for _, r := range list {
+		// A remote section can lack a url, such as one only holding a fetch refspec.
+		if len(r.Config().URLs) == 0 {
+			continue
+		}
 		remoteList[r.Config().Name] = r.Config().URLs[0]
 	}
 

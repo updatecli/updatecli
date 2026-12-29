@@ -6,6 +6,8 @@ import (
 
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/docker"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
@@ -59,6 +61,38 @@ type Spec struct {
 	//   ```
 	//
 	Auths map[string]docker.InlineKeyChain `yaml:",omitempty"`
+	// "registrymappings" maps an image name prefix, as written in the Nomad files,
+	// to the image name prefix where Updatecli looks up new tags and digests.
+	//
+	// default:
+	//   empty, new versions are looked up under the image name written in the files.
+	//
+	// remark:
+	//   * use it for images pulled through a mirror, so new versions are looked up upstream
+	//     while the files keep the mirror name.
+	//   * a prefix matches whole path segments only: "my-registry.com/docker-io" matches
+	//     "my-registry.com/docker-io/nginx" but not "my-registry.com/docker-iox/nginx".
+	//   * when several prefixes match, the longest one wins.
+	//   * a prefix can be a full image name, to map a single image, for instance
+	//     when one mirror holds images from several upstream registries.
+	//   * "auths" credentials are picked for the upstream registry for the sources,
+	//     and for the mirror registry for the condition.
+	//   * "ignore" and "only" rules match the image name written in the files.
+	//   * a condition checks the mirror already serves the new tag, or the new tag
+	//     and digest with "digest" enabled, so the files are only updated once the
+	//     mirror has caught up. With "digest" enabled, the mirror must serve the
+	//     image unchanged for its digest to match the upstream one.
+	//
+	// example:
+	//   ```
+	//   registrymappings:
+	//     "my-registry.com/docker-io/": "docker.io/"
+	//     "my-registry.com/ghcr-io/": "ghcr.io/"
+	//     # a single image mirrored under another name
+	//     "my-registry.com/tools/updatecli": "ghcr.io/updatecli/updatecli"
+	//   ```
+	//
+	RegistryMappings docker.RegistryMappings `yaml:",omitempty"`
 	// "filematch" defines the file name patterns the crawler searches for.
 	//
 	// The pattern syntax is:
@@ -117,6 +151,30 @@ type Spec struct {
 	//   ```
 	//
 	VersionFilter version.Filter `yaml:",omitempty"`
+	// "age" defines the minimum or maximum age of a tag to be considered valid.
+	//
+	// default:
+	//   empty, no age filtering.
+	//
+	// remark:
+	//   * it accepts a duration string, such as "24h", "7d", "3w" or "1y".
+	//   * it is propagated to the generated "dockerimage" sources. A tag is dated by the image
+	//     creation date, see the "dockerimage" resource "age" setting.
+	//   * a tag without a creation date, such as a gcr.io/distroless one, is never selected,
+	//     so its update is skipped.
+	//   * with a semver "versionfilter", the default, a tag lower than the current one is never
+	//     suggested. While every newer tag is too recent, the update is skipped. Set
+	//     "allowdowngrade" to true to fall back to the newest tag old enough instead.
+	//   * it doesn't apply when only the digest is updated, such as for the tag "latest".
+	//   * it cannot be combined with the "versionfilter" kind "latest".
+	//
+	// example:
+	//   ```
+	//   age:
+	//     minimum: 7d
+	//   ```
+	//
+	Age age.AutodiscoverySpec `yaml:",omitempty"`
 }
 
 // Nomad hold all information needed to generate Updatecli manifest to update Nomad configuration.
@@ -157,6 +215,14 @@ func New(spec interface{}, rootDir, scmID, actionID string) (Nomad, error) {
 	// Validate only rules
 	if err := s.Only.Validate(); err != nil {
 		return Nomad{}, fmt.Errorf("invalid only spec: %w", err)
+	}
+
+	if err := s.RegistryMappings.Validate(); err != nil {
+		return Nomad{}, err
+	}
+
+	if err := dockerimage.ValidateAutodiscoveryAge(s.Age, s.VersionFilter); err != nil {
+		return Nomad{}, err
 	}
 
 	dir := rootDir

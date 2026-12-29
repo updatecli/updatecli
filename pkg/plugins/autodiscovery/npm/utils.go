@@ -1,7 +1,6 @@
 package npm
 
 import (
-	"bytes"
 	"fmt"
 	"io/fs"
 	"os"
@@ -12,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 
 	"github.com/Masterminds/semver/v3"
 )
@@ -38,20 +38,14 @@ func searchPackageJsonFiles(rootDir string) ([]string, error) {
 
 	log.Debugf("Looking for package.json files in %q", rootDir)
 
-	// To do switch to WalkDir which is more efficient, introduced in 1.16
-	err := filepath.Walk(rootDir, func(path string, info fs.FileInfo, err error) error {
-		if err != nil {
-			log.Warningf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
-			return err
-		}
-
+	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
 		// Updatecli should ignore all package.json from the directory named "node_modules"
 		// as they are automatically installed by npm
-		if info.IsDir() && info.Name() == "node_modules" {
+		if d.IsDir() && d.Name() == "node_modules" {
 			return filepath.SkipDir
 		}
 
-		if info.Name() == PackageJsonFile {
+		if d.Name() == PackageJsonFile {
 			foundFiles = append(foundFiles, path)
 		}
 
@@ -171,51 +165,58 @@ func isVersionConstraintSpecified(packageName, packageVersion string) bool {
 	return false
 }
 
-func isNpmInstalled() bool {
-	cmd := exec.Command(npmIdentifier, "--version")
-	err := cmd.Run()
-	return err == nil
+// packageManagers remembers successful checks for one scan. A command can fail
+// temporarily, for example when Corepack downloads the package manager.
+type packageManagers struct {
+	yarnInstalled       bool
+	pnpmInstalled       bool
+	npmVersionKnown     bool
+	npmSupportsYarnLock bool
 }
 
-// Since npm version 8, npm support updating yarn.lock file when it detects it
-// isNpmSupportYarnUpdate checks if the current npm version can update the yarn file which is the preferred approach as it supports a dryrun mode
-func isNpmSupportYarnUpdate() bool {
-	var stdout, stderr bytes.Buffer
-	cmd := exec.Command(npmIdentifier, "--version")
-
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	err := cmd.Run()
-	if err != nil {
-		log.Debugf("failed while running npm command - %s", stderr.String())
-		return false
+// checkNpm reports whether npm is available and whether it can update yarn.lock.
+// We prefer npm 8 and later over Yarn as npm supports dry runs.
+func (m *packageManagers) checkNpm() (installed, supportsYarnLock bool) {
+	if m.npmVersionKnown {
+		return true, m.npmSupportsYarnLock
 	}
 
-	currentVersion, err := semver.NewVersion(strings.TrimSuffix(stdout.String(), "\n"))
+	output, err := exec.Command(npmIdentifier, "--version").Output()
 	if err != nil {
-		log.Debugf("failed verifying current npm version - %s\n%s", err, stdout.String())
-		return false
+		log.Debugf("running npm --version: %s", err)
+		return false, false
+	}
+
+	currentVersion, err := semver.NewVersion(strings.TrimSuffix(string(output), "\n"))
+	if err != nil {
+		// npm can still update package-lock.json without a known version.
+		log.Debugf("parsing npm version: %s", err)
+		return true, false
 	}
 
 	c, err := semver.NewConstraint(">= 8.0.0")
 	if err != nil {
 		log.Debugln(err)
+		return true, false
 	}
 
-	return c.Check(currentVersion)
+	m.npmVersionKnown = true
+	m.npmSupportsYarnLock = c.Check(currentVersion)
+	return true, m.npmSupportsYarnLock
 }
 
-func isYarnInstalled() bool {
-	cmd := exec.Command("yarn", "--version")
-	err := cmd.Run()
-	return err == nil
+func (m *packageManagers) isYarnInstalled() bool {
+	if !m.yarnInstalled {
+		m.yarnInstalled = exec.Command("yarn", "--version").Run() == nil
+	}
+	return m.yarnInstalled
 }
 
-func isPnpmInstalled() bool {
-	cmd := exec.Command("pnpm", "--version")
-	err := cmd.Run()
-	return err == nil
+func (m *packageManagers) isPnpmInstalled() bool {
+	if !m.pnpmInstalled {
+		m.pnpmInstalled = exec.Command("pnpm", "--version").Run() == nil
+	}
+	return m.pnpmInstalled
 }
 
 func isLockFileDetected(lockfile string) bool {
@@ -250,14 +251,15 @@ func getTargetCommand(cmd, dependencyName string, exact bool) string {
 	case npmIdentifier:
 		return fmt.Sprintf("npm install --package-lock-only%s --dry-run=%s %s@{{ source %q }}", npmExactFlag, dryRunVariable, dependencyName, npmIdentifier)
 	case "yarn":
-		if isNpmSupportYarnUpdate() {
-			return fmt.Sprintf("npm install --package-lock-only%s --dry-run=%s %s@{{ source %q }}", npmExactFlag, dryRunVariable, dependencyName, npmIdentifier)
-		}
 		log.Infof("In the current state, yarn package update do not support dry-run mode")
 		return fmt.Sprintf("yarn add --mode update-lockfile%s %s@{{ source %q }}", yarnExactFlag, dependencyName, npmIdentifier)
 	case "pnpm":
 		log.Infof("In the current state, pnpm package update does not support dry-run mode")
-		return fmt.Sprintf("pnpm add --lockfile-only%s %s@{{ source %q }}", npmExactFlag, dependencyName, npmIdentifier)
+		if exact {
+			return fmt.Sprintf("pnpm add --lockfile-only --save-exact %s@{{ source %q }}", dependencyName, npmIdentifier)
+		}
+		// Since pnpm 11.28.0, "pnpm add" drops the range prefix; "pkg@^<version>" would resolve past the source version.
+		return fmt.Sprintf("pnpm update --lockfile-only %s@{{ source %q }}", dependencyName, npmIdentifier)
 	}
 
 	return "false"
@@ -290,4 +292,17 @@ func convertSemverVersionConstraintToVersion(versionConstraint string) (string, 
 	}
 
 	return version.String(), nil
+}
+
+// installedVersion returns the version installed for a package.json dependency: the one
+// the lock file resolved, or the dependency version itself when exact and the lock file
+// does not tell. It returns an empty string when neither is a version.
+func installedVersion(name, constraint string, exact bool, locked lockedVersions) string {
+	if installed := locked.version(name, constraint); isExactVersion(installed) {
+		return installed
+	}
+	if exact {
+		return constraint
+	}
+	return ""
 }

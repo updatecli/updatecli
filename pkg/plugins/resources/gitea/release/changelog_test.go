@@ -52,9 +52,8 @@ func TestChangelogOrder(t *testing.T) {
 			require.NoError(t, err)
 			got := g.Changelog("release-1", source.Information)
 			require.NotNil(t, got)
-			require.Len(t, *got, 2)
+			require.Len(t, *got, 1)
 			assert.Equal(t, "release-2", (*got)[0].Title)
-			assert.Equal(t, "release-1", (*got)[1].Title)
 		})
 	}
 }
@@ -81,7 +80,8 @@ func TestChangelogPagination(t *testing.T) {
 			fmt.Fprintf(w, `[
 				{"tag_name":"v2.0.0-rc.1","prerelease":true,"body":"Preview","published_at":"2026-01-02T00:00:00Z",
 				 "url":%q},
-				{"tag_name":"release/1.0+build","body":"First release","created_at":"2026-01-01T00:00:00Z"}
+				{"tag_name":"release/1.0+build","body":"First release","created_at":"2026-01-01T00:00:00Z"},
+				{"tag_name":"release/0.1","created_at":"2025-12-01T00:00:00Z"}
 			]`, "http://"+r.Host+"/api/v1/repos/updatecli/project/2")
 		default:
 			http.Error(w, "unexpected page", http.StatusBadRequest)
@@ -101,7 +101,7 @@ func TestChangelogPagination(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	got := g.Changelog("release/1.0+build", "v3.0.0")
+	got := g.Changelog("release/0.1", "v3.0.0")
 	require.NotNil(t, got)
 	assert.Equal(t, result.Changelogs{
 		{
@@ -120,7 +120,7 @@ func TestChangelogPagination(t *testing.T) {
 			Title:       "release/1.0+build",
 			Body:        "First release",
 			PublishedAt: "2026-01-01 00:00:00 +0000 UTC",
-			URL:         server.URL + "/forge/updatecli/project/releases/tag/release%2F1.0+build",
+			URL:         server.URL + "/forge/updatecli/project/releases/tag/release/1.0+build",
 		},
 	}, *got)
 	assert.Equal(t, []string{"1", "2"}, pages)

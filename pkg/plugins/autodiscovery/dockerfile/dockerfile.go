@@ -12,6 +12,8 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerfile/simpletextparser/keywords"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
 var (
@@ -130,7 +132,11 @@ func (d Dockerfile) generateManifest(
 		}
 	}
 
-	sourceSpec := dockerimage.NewDockerImageSpecFromImage(image, tag, d.spec.Auths)
+	// New versions are looked up under the upstream name, while the target keeps
+	// the image name written in the file.
+	sourceImage := d.spec.RegistryMappings.Resolve(image)
+
+	sourceSpec := dockerimage.NewDockerImageSpecFromImage(sourceImage, tag, d.spec.Auths)
 
 	if sourceSpec == nil && !d.digest {
 		log.Debugln("no source spec detected")
@@ -141,6 +147,7 @@ func (d Dockerfile) generateManifest(
 	versionFilterPattern := d.versionFilter.Pattern
 	versionFilterRegex := d.versionFilter.Regex
 	tagFilter := "*"
+	var currentTagAge age.Spec
 
 	registryUsername := ""
 	registryPassword := ""
@@ -162,12 +169,10 @@ func (d Dockerfile) generateManifest(
 	// doesn't change: the autodiscovery spec has no tag filter to override it.
 	if !d.spec.VersionFilter.IsZero() {
 		versionFilterKind = d.versionFilter.Kind
-		versionFilterPattern, err = d.versionFilter.GreaterThanPattern(tag)
+		versionFilterPattern, currentTagAge = dockerimage.AutodiscoveryVersionPattern(d.spec.Age, d.versionFilter, tag, "*")
 		versionFilterRegex = d.versionFilter.Regex
-		if err != nil {
-			log.Debugf("building version filter pattern: %s", err)
-			versionFilterPattern = "*"
-		}
+	} else if d.spec.Age.MayDowngrade() {
+		versionFilterPattern = version.UnboundedPattern(tag)
 	}
 
 	// When the instruction updates a FROM line directly (no ARG redirection),
@@ -185,19 +190,27 @@ func (d Dockerfile) generateManifest(
 		targetMatcher = imageRef
 	}
 
+	// A mirror may not serve a version found upstream yet, or may serve it under
+	// another digest, so the target only runs once the mirror has what it writes.
+	mirrorConditionSourceID := image
+	if d.digest {
+		mirrorConditionSourceID = image + "-digest"
+	}
+	mirrorCredential, _ := dockerimage.RegistryCredentials(image, d.spec.Auths)
+
 	var tmpl *template.Template
 	if d.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(manifestTemplateDigestAndLatest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigestAndLatest)
 		if err != nil {
 			return nil, err
 		}
 	} else if d.digest && sourceSpec == nil {
-		tmpl, err = template.New("manifest").Parse(manifestTemplateDigest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigest)
 		if err != nil {
 			return nil, err
 		}
 	} else if !d.digest && sourceSpec != nil {
-		tmpl, err = template.New("manifest").Parse(manifestTemplateLatest)
+		tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateLatest)
 		if err != nil {
 			return nil, err
 		}
@@ -207,39 +220,55 @@ func (d Dockerfile) generateManifest(
 	}
 
 	params := struct {
-		ActionID             string
-		ImageName            string
-		ImageTag             string
-		ScmID                string
-		SourceID             string
-		RegistryUsername     string
-		RegistryPassword     string
-		RegistryToken        string
-		TargetID             string
-		TargetFile           string
-		TargetKeyword        string
-		TargetMatcher        string
-		TagFilter            string
-		VersionFilterKind    string
-		VersionFilterPattern string
-		VersionFilterRegex   string
+		ActionID                string
+		ImageName               string
+		SourceImageName         string
+		ImageTag                string
+		ScmID                   string
+		SourceID                string
+		RegistryUsername        string
+		RegistryPassword        string
+		RegistryToken           string
+		TargetID                string
+		TargetFile              string
+		TargetKeyword           string
+		TargetMatcher           string
+		TagFilter               string
+		VersionFilterKind       string
+		VersionFilterPattern    string
+		SourceAge               age.Spec
+		VersionFilterRegex      string
+		MirrorCondition         bool
+		MirrorConditionSourceID string
+		MirrorUsername          string
+		MirrorPassword          string
+		MirrorToken             string
+		CurrentTagAge           dockerimage.CurrentTagAgeCondition
 	}{
-		ActionID:             d.actionID,
-		ImageName:            image,
-		ImageTag:             tag,
-		ScmID:                d.scmID,
-		SourceID:             image,
-		RegistryUsername:     registryUsername,
-		RegistryPassword:     registryPassword,
-		RegistryToken:        registryToken,
-		TargetID:             image,
-		TargetFile:           relativeFoundDockerfile,
-		TargetKeyword:        targetInstruction,
-		TargetMatcher:        targetMatcher,
-		TagFilter:            tagFilter,
-		VersionFilterKind:    versionFilterKind,
-		VersionFilterPattern: versionFilterPattern,
-		VersionFilterRegex:   versionFilterRegex,
+		ActionID:                d.actionID,
+		ImageName:               image,
+		SourceImageName:         sourceImage,
+		ImageTag:                tag,
+		ScmID:                   d.scmID,
+		SourceID:                image,
+		RegistryUsername:        registryUsername,
+		RegistryPassword:        registryPassword,
+		RegistryToken:           registryToken,
+		TargetID:                image,
+		TargetFile:              relativeFoundDockerfile,
+		TargetKeyword:           targetInstruction,
+		TargetMatcher:           targetMatcher,
+		TagFilter:               tagFilter,
+		VersionFilterKind:       versionFilterKind,
+		VersionFilterPattern:    versionFilterPattern,
+		SourceAge:               d.spec.Age.Spec,
+		VersionFilterRegex:      versionFilterRegex,
+		MirrorCondition:         sourceImage != image,
+		MirrorConditionSourceID: mirrorConditionSourceID,
+		MirrorUsername:          mirrorCredential.Username,
+		MirrorPassword:          mirrorCredential.Password,
+		MirrorToken:             mirrorCredential.Token,
+		CurrentTagAge:           dockerimage.NewCurrentTagAgeCondition(image+"-currenttagage", sourceSpec, tag, currentTagAge),
 	}
 
 	manifest := bytes.Buffer{}

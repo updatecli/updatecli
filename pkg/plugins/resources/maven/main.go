@@ -10,7 +10,6 @@ import (
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	"github.com/updatecli/updatecli/pkg/core/log"
-	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/mavenmetadata"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
@@ -226,11 +225,6 @@ func New(spec interface{}) (*Maven, error) {
 	}
 
 	return newResource, nil
-}
-
-// Changelog returns the changelog for this resource, or an empty string if not supported
-func (m *Maven) Changelog(from, to string) *result.Changelogs {
-	return nil
 }
 
 func (m Maven) Validate() error {

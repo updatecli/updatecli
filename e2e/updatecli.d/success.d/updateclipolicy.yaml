@@ -1,0 +1,36 @@
+name: "Retrieve the latest Updatecli policy version"
+
+sources:
+  version:
+    name: "Get the latest version of the golang autodiscovery policy"
+    kind: "updatecli/policy"
+    spec:
+      name: "ghcr.io/updatecli/policies/autodiscovery/golang"
+      versionfilter:
+        kind: "semver"
+
+  digest:
+    name: "Get the digest of the latest version of the golang autodiscovery policy"
+    kind: "updatecli/policy"
+    dependson:
+      - version
+    spec:
+      name: "ghcr.io/updatecli/policies/autodiscovery/golang"
+      version: '{{ source "version" }}'
+      digest: true
+
+conditions:
+  version:
+    name: "Test the latest version of the golang autodiscovery policy is published"
+    kind: "updatecli/policy"
+    sourceid: digest
+    spec:
+      name: "ghcr.io/updatecli/policies/autodiscovery/golang"
+
+  pinned:
+    name: "Test the golang autodiscovery policy 0.15.0 is published"
+    kind: "updatecli/policy"
+    disablesourceinput: true
+    spec:
+      name: "ghcr.io/updatecli/policies/autodiscovery/golang"
+      version: "0.15.0"

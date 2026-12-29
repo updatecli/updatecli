@@ -101,6 +101,22 @@ func TestGitHubRelease_Source(t *testing.T) {
 			wantValue: "33333333",
 		},
 		{
+			name: "get the title of the release matching the version filter",
+			mockedGhHandler: &mockGhHandler{
+				releases: []github.ReleaseNode{
+					{TagName: "v1.0.0", Name: "Release 1.0"},
+					{TagName: "v1.1.0", Name: "Release 1.1"},
+					{TagName: "v2.0.0", Name: "Release 2.0"},
+				},
+			},
+			releaseKey: KeyTitle,
+			versionFilter: version.Filter{
+				Kind:    "semver",
+				Pattern: "<2.0.0",
+			},
+			wantValue: "Release 1.1",
+		},
+		{
 			name: "0 releases found, 3 tags found, filter with latest",
 			mockedGhHandler: &mockGhHandler{
 				tags: []string{"1.0.0", "2.0.0", "3.0.0"},

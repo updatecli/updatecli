@@ -2,6 +2,7 @@ package dockerimage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
@@ -60,6 +61,10 @@ func (di *DockerImage) Condition(ctx context.Context, source string, scm scm.Scm
 
 // conditionAge checks a tag exists and matches the age filter for every requested platform.
 // Dating a tag already checks it exists, so the registry is queried once per platform.
+//
+// An image the age filter can't read, such as a schema1 one, doesn't match it, as an image
+// without a creation date doesn't: the source passes both over. An error from the registry is
+// returned, so that wrong credentials aren't hidden.
 func (di *DockerImage) conditionAge(ctx context.Context, tag string) (bool, string, error) {
 	options, err := di.ageOptions(ctx)
 	if err != nil {
@@ -67,6 +72,9 @@ func (di *DockerImage) conditionAge(ctx context.Context, tag string) (bool, stri
 	}
 
 	got, err := di.tagAge(tag, options)
+	if errors.Is(err, errUnsupportedImage) {
+		return false, fmt.Sprintf("docker image %s:%s can't be dated: %s", di.spec.Image, tag, err), nil
+	}
 	if err != nil {
 		return false, "", err
 	}

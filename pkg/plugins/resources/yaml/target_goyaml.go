@@ -363,15 +363,11 @@ func shouldMessage(dryRun bool) string {
 }
 
 // matchedValues renders the value(s) held by the matched nodes, for the target
-// description and information.
+// description and information, without the quotes or comment of their YAML spelling.
 func matchedValues(matched []ast.Node) string {
-	if len(matched) == 1 {
-		return matched[0].String()
-	}
-
 	values := make([]string, 0, len(matched))
 	for _, node := range matched {
-		values = append(values, strings.TrimSpace(node.String()))
+		values = append(values, nodeValue(node))
 	}
 
 	return strings.Join(values, ", ")
@@ -382,8 +378,7 @@ func matchedValues(matched []ast.Node) string {
 // flagged as changed by their formatting markers. See issue #8295.
 func alreadySet(matched []ast.Node, valueToWrite string) bool {
 	for _, node := range matched {
-		var decoded string
-		if err := goyaml.NodeToValue(node, &decoded); err != nil || decoded != valueToWrite {
+		if decoded, err := decodeScalar(node); err != nil || decoded != valueToWrite {
 			return false
 		}
 	}
@@ -493,8 +488,7 @@ func (idx *anchorIndex) sequenceHolds(sequence *ast.SequenceNode, value string) 
 		if match.anchor == nil {
 			continue
 		}
-		var decoded string
-		if err := goyaml.NodeToValue(match.value, &decoded); err == nil && decoded == value {
+		if decoded, err := decodeScalar(match.value); err == nil && decoded == value {
 			return true, nil
 		}
 	}

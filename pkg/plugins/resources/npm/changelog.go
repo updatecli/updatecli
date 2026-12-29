@@ -3,14 +3,10 @@ package npm
 import (
 	"context"
 	"fmt"
-	"strings"
 
-	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
 
-	giteaChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/gitea"
-	githubChangelog "github.com/updatecli/updatecli/pkg/plugins/changelog/github/v3"
-	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
+	"github.com/updatecli/updatecli/pkg/plugins/changelog/forge"
 )
 
 // Changelog returns the link to the found npm package version's deprecated info
@@ -26,25 +22,7 @@ func (n Npm) Changelog(from, to string) *result.Changelogs {
 	}
 
 	if n.data.Repository.Type == "git" && n.data.Repository.URL != "" {
-		repositoryURL := n.data.Repository.URL
-		if strings.HasPrefix(repositoryURL, "git+https://github.com/") {
-			url := strings.TrimPrefix(repositoryURL, "git+")
-			url = strings.TrimPrefix(url, "https://")
-			url = strings.TrimPrefix(url, "ssh://")
-			url = strings.TrimSuffix(url, ".git")
-			if strings.HasPrefix(url, "git@github.com:") {
-				url = strings.ReplaceAll(url, "git@github.com:", "github.com/")
-			}
-			if releases := vprefix.Search(from, to, func(from, to string) *result.Changelogs {
-				return GetChangelogFromGitHub(url, from, to)
-			}); releases != nil {
-				return releases
-			}
-		}
-
-		if releases := vprefix.Search(from, to, func(from, to string) *result.Changelogs {
-			return giteaChangelog.SearchRepository(repositoryURL, from, to)
-		}); releases != nil {
+		if releases := forge.Search(n.data.Repository.URL, from, to); releases != nil {
 			return releases
 		}
 	}
@@ -61,23 +39,18 @@ func filterVersions(versions []string, from, to string) []string {
 	}
 
 	foundFrom := false
-	foundTo := false
 
 	filteredVersions := []string{}
 
 	for _, version := range versions {
-		if from != "" {
-			if version == from {
-				foundFrom = true
-			}
+		if to != "" && version == to {
+			filteredVersions = append(filteredVersions, version)
+			break
 		}
 
-		if to != "" {
-			if version == to {
-				foundTo = true
-				filteredVersions = append(filteredVersions, version)
-				break
-			}
+		if from != "" && version == from {
+			foundFrom = true
+			continue
 		}
 
 		if foundFrom {
@@ -89,43 +62,7 @@ func filterVersions(versions []string, from, to string) []string {
 		return nil
 	}
 
-	if from != "" && !foundTo {
-		return filteredVersions
-	}
-
 	return filteredVersions
-
-}
-
-// GetChangelogFromGitHub returns the changelog from a GitHub repository
-func GetChangelogFromGitHub(url, from, to string) *result.Changelogs {
-
-	parsedModule := strings.Split(url, "/")
-
-	if len(parsedModule) < 3 {
-		return nil
-	}
-
-	if parsedModule[0] != githubHost {
-		return nil
-	}
-
-	changelog := githubChangelog.Changelog{
-		Owner:      parsedModule[1],
-		Repository: parsedModule[2],
-	}
-
-	releases, err := changelog.Search(from, to)
-	if err != nil {
-		log.Debugf("ignored error, searching releases: %s", err)
-	}
-
-	if len(releases) == 0 {
-		return nil
-	}
-
-	return &releases
-
 }
 
 func GetChangelogFromNPMRegistry(data *Data, from, to string) *result.Changelogs {

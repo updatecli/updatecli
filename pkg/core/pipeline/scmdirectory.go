@@ -30,15 +30,46 @@ func resolveScmDirectory(scmConfig *scm.Config, baseDir string) {
 	})
 }
 
+// initScms builds the scms of the pipeline, then tells which of them read the local checkout.
+func (p *Pipeline) initScms(baseDir string) error {
+	for id, scmConfig := range p.Config.Spec.SCMs {
+		var err error
+
+		p.SCMs[id], err = newScm(scmConfig, baseDir, p.Config.Spec.PipelineID, p.Options.LocalCheckout)
+		if err != nil {
+			return err
+		}
+	}
+
+	p.logLocalCheckout()
+
+	return nil
+}
+
 // newScm builds the scm handler of a pipeline from its manifest configuration, with a
 // relative "directory" resolved against baseDir. Init and Update both rebuild the scms, so
 // they share it to always resolve the directory the same way.
 //
+// When localCheckout is set and the scm describes its repository, the handler reads the
+// local checkout in place of a clone. Disabled and search scms have no handler: the engine
+// expands search scms into one scm per repository, each then matched like any other.
+//
 // scmConfig is received by value: the handler keeps a pointer to its own copy.
-func newScm(scmConfig scm.Config, baseDir, pipelineID string) (scm.Scm, error) {
+func newScm(scmConfig scm.Config, baseDir, pipelineID string, localCheckout *scm.LocalCheckout) (scm.Scm, error) {
 	resolveScmDirectory(&scmConfig, baseDir)
 
-	return scm.New(&scmConfig, pipelineID)
+	s, err := scm.New(&scmConfig, pipelineID)
+	if err != nil {
+		return scm.Scm{}, err
+	}
+
+	if localCheckout != nil && s.Handler != nil {
+		if _, ok := localCheckout.Match(s.Handler); ok {
+			s.Handler = localCheckout.Wrap(s.Handler)
+		}
+	}
+
+	return s, nil
 }
 
 // PinScmDirectory returns a copy of scmConfig whose relative "directory" is made absolute

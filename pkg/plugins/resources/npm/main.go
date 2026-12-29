@@ -84,6 +84,17 @@ type Spec struct {
 	//   * with the kind "latest", the version is the "latest" dist-tag of the package.
 	//
 	VersionFilter version.Filter `yaml:",omitempty"`
+	// "allowdeprecatedversion" includes deprecated releases in the list of candidate versions.
+	// If every release is deprecated, all releases remain candidates with either setting.
+	//
+	// compatible:
+	//   * source
+	//   * condition
+	//
+	// default:
+	//   false
+	//
+	AllowDeprecatedVersion bool `yaml:",omitempty"`
 	// "npmrcpath" defines the path of the .npmrc file.
 	//
 	// compatible:
@@ -152,6 +163,9 @@ type Repository struct {
 
 // githubHost is the host of the default npm repository shorthand.
 const githubHost = "github.com"
+
+// errAllMatchingVersionsDeprecated reports a version filter matching deprecated versions only
+var errAllMatchingVersionsDeprecated = errors.New("deprecated")
 
 // repositoryShorthandHosts maps the npm repository shorthand prefixes to their host.
 var repositoryShorthandHosts = map[string]string{
@@ -271,6 +285,9 @@ type Registry struct {
 type RcConfig struct {
 	Registries map[string]Registry
 	Scopes     map[string]string
+	// IgnoredScopes lists the scopes whose registry is set but not read, such as one
+	// served over http, so their packages are not reported as public ones.
+	IgnoredScopes map[string]bool
 }
 
 func defaultNpmConfig(defaultUrl string, defaultToken string) RcConfig {
@@ -287,6 +304,7 @@ func defaultNpmConfig(defaultUrl string, defaultToken string) RcConfig {
 		AuthToken: defaultToken,
 	}
 	config.Scopes = make(map[string]string)
+	config.IgnoredScopes = make(map[string]bool)
 	return config
 }
 
@@ -325,6 +343,8 @@ func getNpmrcConfig(path string, defaultUrl string, defaultToken string) (RcConf
 			registryValue := strings.Split(section.Value(), "registry=https://")
 			if len(registryValue) == 2 {
 				config.Scopes[sectionName] = registryValue[1]
+			} else if strings.HasPrefix(section.Value(), "registry=") {
+				config.IgnoredScopes[sectionName] = true
 			}
 		}
 
@@ -341,8 +361,21 @@ func (n *Npm) getVersions(ctx context.Context) (v string, versions []string, err
 	}
 
 	publishedVersions := []string{}
+	deprecatedVersions := []string{}
 	for _, value := range n.data.Versions {
+		if message, ok := value.Deprecated.(string); !n.spec.AllowDeprecatedVersion && ok && message != "" {
+			deprecatedVersions = append(deprecatedVersions, value.Version)
+			continue
+		}
 		publishedVersions = append(publishedVersions, value.Version)
+	}
+
+	// Keep fully deprecated packages resolvable even with the default filter.
+	allDeprecated := len(publishedVersions) == 0
+	if allDeprecated {
+		publishedVersions = deprecatedVersions
+	} else if len(deprecatedVersions) > 0 {
+		log.Debugf("ignoring deprecated versions of the npm package %q: %v\n", n.spec.Name, deprecatedVersions)
 	}
 
 	// Discard the versions published outside of the age window, if any is defined.
@@ -394,30 +427,34 @@ func (n *Npm) getVersions(ctx context.Context) (v string, versions []string, err
 		if !n.spec.Age.IsZero() && len(versions) == 0 && age.MatchesUndated(&n.versionFilter, publishedVersions, dated) {
 			return "", versions, fmt.Errorf("%w for the npm package %q: the registry reports no release date for the versions matching %q", age.ErrNoVersionMatchingAge, n.spec.Name, n.versionFilter.Pattern)
 		}
+
+		if !allDeprecated && n.versionFilter.Matches(deprecatedVersions) {
+			return "", nil, fmt.Errorf("every version of the npm package %q matching %q is %w", n.spec.Name, n.versionFilter.Pattern, errAllMatchingVersionsDeprecated)
+		}
 		return "", nil, err
 	}
 
 	return n.foundVersion.GetVersion(), versions, nil
 }
 
+// registryFor returns the registry serving a package: the one of its scope when
+// the npmrc configuration defines one, the default registry otherwise.
+func (n *Npm) registryFor(packageName string) Registry {
+	if strings.HasPrefix(packageName, "@") {
+		if i := strings.Index(packageName, "/"); i > 0 {
+			if scope, ok := n.rcConfig.Scopes[packageName[:i]]; ok {
+				return n.rcConfig.Registries[scope]
+			}
+		}
+	}
+
+	return n.rcConfig.Registries["default"]
+}
+
 // Get package data from Json API
 func (n *Npm) getPackageData(ctx context.Context, packageName string) (Data, error) {
 	var d Data
-	var registry Registry
-	// We need to find the registry URL to use for the package
-	if strings.HasPrefix(packageName, "@") {
-		// Scoped package
-		if scope, ok := n.rcConfig.Scopes[packageName[:strings.Index(packageName, "/")]]; ok {
-			// We found a scope registry for the package
-			registry = n.rcConfig.Registries[scope]
-		} else {
-			// We didn't find a scope for the package, we use the default registry
-			registry = n.rcConfig.Registries["default"]
-		}
-	} else {
-		// Not a scoped package, using default registry
-		registry = n.rcConfig.Registries["default"]
-	}
+	registry := n.registryFor(packageName)
 
 	URL := fmt.Sprintf("%s%s", registry.Url, packageName)
 
@@ -528,11 +565,12 @@ func getOrderedVersions(data []byte) ([]string, error) {
 // to identify the resource without any sensitive information or context specific data.
 func (n *Npm) ReportConfig() interface{} {
 	return Spec{
-		Name:          n.spec.Name,
-		Version:       n.spec.Version,
-		URL:           redact.URL(n.spec.URL),
-		VersionFilter: n.spec.VersionFilter,
-		NpmrcPath:     n.spec.NpmrcPath,
-		Age:           n.spec.Age,
+		Name:                   n.spec.Name,
+		Version:                n.spec.Version,
+		URL:                    redact.URL(n.spec.URL),
+		VersionFilter:          n.spec.VersionFilter,
+		AllowDeprecatedVersion: n.spec.AllowDeprecatedVersion,
+		NpmrcPath:              n.spec.NpmrcPath,
+		Age:                    n.spec.Age,
 	}
 }

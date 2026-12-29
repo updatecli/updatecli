@@ -13,8 +13,11 @@ import (
 	"text/template"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 	goyaml "go.yaml.in/yaml/v4"
 )
 
@@ -71,12 +74,7 @@ func searchWorkflowFiles(rootDir string, filePatterns []string) ([]string, error
 
 	log.Debugf("Looking for Woodpecker workflow file(s) in %q", rootDir)
 
-	err := filepath.WalkDir(rootDir, func(filePath string, d fs.DirEntry, err error) error {
-		if err != nil {
-			log.Warningf("prevent panic by handling failure accessing a path %q: %v\n", filePath, err)
-			return err
-		}
-
+	err := fswalk.WalkDir(rootDir, func(filePath string, d fs.DirEntry) error {
 		if d.IsDir() {
 			return nil
 		}
@@ -234,6 +232,14 @@ func getImagesFromWorkflow(workflow *Workflow) []imageInfo {
 	return images
 }
 
+// targetSourceID returns the ID of the source whose value the target writes after the image name.
+func targetSourceID(sourceID string, digest bool) string {
+	if digest {
+		return sourceID + "-digest"
+	}
+	return sourceID
+}
+
 // discoverWorkflowImageManifests generates Updatecli manifests for Woodpecker workflow files
 func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 	var manifests [][]byte
@@ -321,12 +327,17 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 				}
 			}
 
-			sourceSpec := dockerimage.NewDockerImageSpecFromImage(imageName, imageTag, w.spec.Auths)
+			// New versions are looked up under the upstream name, while the target keeps
+			// the image name written in the file.
+			sourceImageName := w.spec.RegistryMappings.Resolve(imageName)
+
+			sourceSpec := dockerimage.NewDockerImageSpecFromImage(sourceImageName, imageTag, w.spec.Auths)
 
 			versionFilterKind := w.versionFilter.Kind
 			versionFilterPattern := w.versionFilter.Pattern
 			versionFilterRegex := w.versionFilter.Regex
 			tagFilter := "*"
+			var currentTagAge age.Spec
 
 			registryUsername := ""
 			registryPassword := ""
@@ -348,29 +359,29 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 			// doesn't change: the autodiscovery spec has no tag filter to override it.
 			if !w.spec.VersionFilter.IsZero() {
 				versionFilterKind = w.versionFilter.Kind
-				versionFilterPattern, err = w.versionFilter.GreaterThanPattern(imageTag)
+				versionFilterPattern, currentTagAge = dockerimage.AutodiscoveryVersionPattern(w.spec.Age, w.versionFilter, imageTag, "*")
 				versionFilterRegex = w.versionFilter.Regex
-				if err != nil {
-					log.Debugf("building version filter pattern: %s", err)
-					if sourceSpec != nil {
-						sourceSpec.VersionFilter.Pattern = "*"
-					}
-				}
+			} else if w.spec.Age.MayDowngrade() {
+				versionFilterPattern = version.UnboundedPattern(imageTag)
 			}
+
+			// A mirror may not serve a version found upstream yet, or may serve it under
+			// another digest, so the target only runs once the mirror has what it writes.
+			mirrorCredential, _ := dockerimage.RegistryCredentials(imageName, w.spec.Auths)
 
 			var tmpl *template.Template
 			if w.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateDigestAndLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigestAndLatest)
 				if err != nil {
 					return nil, err
 				}
 			} else if w.digest && sourceSpec == nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateDigest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigest)
 				if err != nil {
 					return nil, err
 				}
 			} else if !w.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateLatest)
 				if err != nil {
 					return nil, err
 				}
@@ -380,39 +391,55 @@ func (w Woodpecker) discoverWorkflowImageManifests() ([][]byte, error) {
 			}
 
 			params := struct {
-				ActionID             string
-				ImageName            string
-				ImageTag             string
-				SourceID             string
-				RegistryUsername     string
-				RegistryPassword     string
-				RegistryToken        string
-				TargetID             string
-				TargetFile           string
-				TargetKey            string
-				TargetPrefix         string
-				TagFilter            string
-				VersionFilterKind    string
-				VersionFilterPattern string
-				VersionFilterRegex   string
-				ScmID                string
+				ActionID                string
+				ImageName               string
+				SourceImageName         string
+				ImageTag                string
+				SourceID                string
+				RegistryUsername        string
+				RegistryPassword        string
+				RegistryToken           string
+				TargetID                string
+				TargetFile              string
+				TargetKey               string
+				TargetPrefix            string
+				TagFilter               string
+				VersionFilterKind       string
+				VersionFilterPattern    string
+				SourceAge               age.Spec
+				VersionFilterRegex      string
+				ScmID                   string
+				MirrorCondition         bool
+				MirrorConditionSourceID string
+				MirrorUsername          string
+				MirrorPassword          string
+				MirrorToken             string
+				CurrentTagAge           dockerimage.CurrentTagAgeCondition
 			}{
-				ActionID:             w.actionID,
-				ImageName:            imageName,
-				ImageTag:             imageTag,
-				SourceID:             img.Name,
-				RegistryUsername:     registryUsername,
-				RegistryPassword:     registryPassword,
-				RegistryToken:        registryToken,
-				TargetID:             img.Name,
-				TargetFile:           relativeWorkflowFile,
-				TargetKey:            img.Key,
-				TargetPrefix:         imageName + ":",
-				TagFilter:            tagFilter,
-				VersionFilterKind:    versionFilterKind,
-				VersionFilterPattern: versionFilterPattern,
-				VersionFilterRegex:   versionFilterRegex,
-				ScmID:                w.scmID,
+				ActionID:                w.actionID,
+				ImageName:               imageName,
+				SourceImageName:         sourceImageName,
+				ImageTag:                imageTag,
+				SourceID:                img.Name,
+				RegistryUsername:        registryUsername,
+				RegistryPassword:        registryPassword,
+				RegistryToken:           registryToken,
+				TargetID:                img.Name,
+				TargetFile:              relativeWorkflowFile,
+				TargetKey:               img.Key,
+				TargetPrefix:            imageName + ":",
+				TagFilter:               tagFilter,
+				VersionFilterKind:       versionFilterKind,
+				VersionFilterPattern:    versionFilterPattern,
+				SourceAge:               w.spec.Age.Spec,
+				VersionFilterRegex:      versionFilterRegex,
+				ScmID:                   w.scmID,
+				MirrorCondition:         sourceImageName != imageName,
+				MirrorConditionSourceID: targetSourceID(img.Name, w.digest),
+				MirrorUsername:          mirrorCredential.Username,
+				MirrorPassword:          mirrorCredential.Password,
+				MirrorToken:             mirrorCredential.Token,
+				CurrentTagAge:           dockerimage.NewCurrentTagAgeCondition(img.Name+"-currenttagage", sourceSpec, imageTag, currentTagAge),
 			}
 
 			manifest := bytes.Buffer{}

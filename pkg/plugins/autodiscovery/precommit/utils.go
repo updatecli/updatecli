@@ -2,9 +2,9 @@ package precommit
 
 import (
 	"io/fs"
-	"path/filepath"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/fswalk"
 )
 
 const (
@@ -18,12 +18,7 @@ func searchPrecommitConfigFiles(rootDir string) ([]string, error) {
 
 	log.Debugf("Looking for Precommit configuration modules in %q", rootDir)
 
-	err := filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			log.Warningf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
-			return err
-		}
-
+	err := fswalk.WalkDir(rootDir, func(path string, d fs.DirEntry) error {
 		fileName := d.Name()
 
 		if fileName == PrecommitConfigFile {

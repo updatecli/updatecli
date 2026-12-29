@@ -20,20 +20,21 @@ func TestDiscoverManifests(t *testing.T) {
 sources:
   version:
     name: 'Get latest "ghcr.io/updatecli/policies/policies/hugo/netlify" Updatecli policy version'
-    kind: 'dockerimage'
+    kind: 'updatecli/policy'
     spec:
-      image: 'ghcr.io/updatecli/policies/policies/hugo/netlify'
+      name: 'ghcr.io/updatecli/policies/policies/hugo/netlify'
       versionfilter:
         kind: 'semver'
         pattern: '*'
   digest:
     name: 'Get latest "ghcr.io/updatecli/policies/policies/hugo/netlify" Updatecli policy digest'
-    kind: 'dockerdigest'
+    kind: 'updatecli/policy'
     dependson:
      - version
     spec:
-      image: 'ghcr.io/updatecli/policies/policies/hugo/netlify'
-      tag: '{{ source "version" }}'
+      name: 'ghcr.io/updatecli/policies/policies/hugo/netlify'
+      version: '{{ source "version" }}'
+      digest: true
 targets:
   compose:
     name: 'deps(updatecli): bump "ghcr.io/updatecli/policies/policies/hugo/netlify" policy to {{ source "version"}}'
@@ -48,20 +49,21 @@ targets:
 sources:
   version:
     name: 'Get latest "ghcr.io/updatecli/policies/policies/nodejs/githubaction" Updatecli policy version'
-    kind: 'dockerimage'
+    kind: 'updatecli/policy'
     spec:
-      image: 'ghcr.io/updatecli/policies/policies/nodejs/githubaction'
+      name: 'ghcr.io/updatecli/policies/policies/nodejs/githubaction'
       versionfilter:
         kind: 'semver'
         pattern: '*'
   digest:
     name: 'Get latest "ghcr.io/updatecli/policies/policies/nodejs/githubaction" Updatecli policy digest'
-    kind: 'dockerdigest'
+    kind: 'updatecli/policy'
     dependson:
      - version
     spec:
-      image: 'ghcr.io/updatecli/policies/policies/nodejs/githubaction'
-      tag: '{{ source "version" }}'
+      name: 'ghcr.io/updatecli/policies/policies/nodejs/githubaction'
+      version: '{{ source "version" }}'
+      digest: true
 targets:
   compose:
     name: 'deps(updatecli): bump "ghcr.io/updatecli/policies/policies/nodejs/githubaction" policy to {{ source "version"}}'
@@ -76,20 +78,21 @@ targets:
 sources:
   version:
     name: 'Get latest "ghcr.io/updatecli/policies/policies/nodejs/netlify" Updatecli policy version'
-    kind: 'dockerimage'
+    kind: 'updatecli/policy'
     spec:
-      image: 'ghcr.io/updatecli/policies/policies/nodejs/netlify'
+      name: 'ghcr.io/updatecli/policies/policies/nodejs/netlify'
       versionfilter:
         kind: 'semver'
         pattern: '*'
   digest:
     name: 'Get latest "ghcr.io/updatecli/policies/policies/nodejs/netlify" Updatecli policy digest'
-    kind: 'dockerdigest'
+    kind: 'updatecli/policy'
     dependson:
      - version
     spec:
-      image: 'ghcr.io/updatecli/policies/policies/nodejs/netlify'
-      tag: '{{ source "version" }}'
+      name: 'ghcr.io/updatecli/policies/policies/nodejs/netlify'
+      version: '{{ source "version" }}'
+      digest: true
 targets:
   compose:
     name: 'deps(updatecli): bump "ghcr.io/updatecli/policies/policies/nodejs/netlify" policy to {{ source "version"}}'

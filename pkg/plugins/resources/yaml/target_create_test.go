@@ -1191,3 +1191,99 @@ func Test_TargetSearchPatternIgnoresDocumentIndexOutOfRange(t *testing.T) {
 	assert.Equal(t, result.SKIPPED, gotResult.Result)
 	assert.Equal(t, content, mockedText.Contents["test.yaml"])
 }
+
+// Test_TargetInformationIsTheValue covers the old value a target reports: the value the
+// key holds, as the new one is given, without the quotes or comment of its YAML spelling.
+// A GitHub workflow pins an action as "owner/repo@digest" # vX.Y.Z.
+func Test_TargetInformationIsTheValue(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		key     string
+		value   string
+		want    string
+	}{
+		{
+			name:    "quoted value with a comment",
+			content: "steps:\n  - uses: \"actions/setup-go@d8cb\" # v7.1.0\n",
+			key:     "$.steps[0].uses",
+			value:   "actions/setup-go@e1f2",
+			want:    "actions/setup-go@d8cb",
+		},
+		{
+			name:    "plain value",
+			content: "image:\n  tag: 1.25.0\n",
+			key:     "$.image.tag",
+			value:   "1.27.3",
+			want:    "1.25.0",
+		},
+		{
+			name:    "unquoted float with a comment",
+			content: "image:\n  tag: 1.20 # c\n",
+			key:     "$.image.tag",
+			value:   "1.21",
+			want:    "1.20",
+		},
+		{
+			name:    "unquoted float with an anchor",
+			content: "image:\n  tag: &tag 1.20\n",
+			key:     "$.image.tag",
+			value:   "1.21",
+			want:    "1.20",
+		},
+		{
+			name:    "unquoted octal",
+			content: "image:\n  tag: 010\n",
+			key:     "$.image.tag",
+			value:   "1.21",
+			want:    "010",
+		},
+		{
+			name:    "unquoted hexadecimal",
+			content: "image:\n  tag: 0x1F\n",
+			key:     "$.image.tag",
+			value:   "1.21",
+			want:    "0x1F",
+		},
+		{
+			name:    "unquoted integer with underscores",
+			content: "image:\n  tag: 1_000\n",
+			key:     "$.image.tag",
+			value:   "1.21",
+			want:    "1_000",
+		},
+		{
+			name:    "quoted float",
+			content: "image:\n  tag: \"1.20\"\n",
+			key:     "$.image.tag",
+			value:   "1.21",
+			want:    "1.20",
+		},
+		{
+			name:    "empty value",
+			content: "image:\n  tag:\n",
+			key:     "$.image.tag",
+			value:   "1.21",
+			want:    "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			y, err := New(Spec{File: "test.yaml", Key: tt.key})
+			require.NoError(t, err)
+
+			y.contentRetriever = &text.MockTextRetriever{Contents: map[string]string{"test.yaml": tt.content}}
+			y.files = map[string]file{
+				"test.yaml": {filePath: "test.yaml", originalFilePath: "test.yaml"},
+			}
+
+			gotResult := result.Target{}
+			require.NoError(t, y.Target(context.Background(), tt.value, nil, pathresolver.Resolver{}, true, &gotResult))
+
+			assert.True(t, gotResult.Changed)
+			assert.Equal(t, tt.want, gotResult.Information)
+			assert.Equal(t, tt.value, gotResult.NewInformation)
+		})
+	}
+}

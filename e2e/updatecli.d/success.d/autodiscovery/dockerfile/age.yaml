@@ -1,0 +1,19 @@
+name: "[asciidoctor/docker-asciidoctor] Dockerfile autodiscovery with an age filter"
+scms:
+  asciidoctor:
+    kind: git
+    spec:
+      url: https://github.com/asciidoctor/docker-asciidoctor.git
+      branch: main
+
+autodiscovery:
+  # scmid is applied to all crawlers
+  scmid: asciidoctor
+  crawlers:
+    dockerfile:
+      ignore:
+        - images:
+            - "base"
+            - "main-minimal"
+      age:
+        minimum: 7d

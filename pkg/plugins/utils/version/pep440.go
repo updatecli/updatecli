@@ -3,6 +3,7 @@ package version
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	pep440 "github.com/aquasecurity/go-pep440-version"
 	"github.com/updatecli/updatecli/pkg/core/log"
@@ -93,4 +94,43 @@ func (p *Pep440) Search(versions []string) error {
 	}
 
 	return ErrNoVersionFound
+}
+
+// boundPEP440Pattern returns pattern without any version lower than lowerBound, each group
+// of an "||" pattern getting its own bound. "*" becomes the bound alone.
+//
+// A specifier can't name a local version, so "2.1.0+cpu" is bounded at "2.1.0". A pre-release
+// lowerBound, such as "2.0b1", bounds a group at itself: in a PEP 440 specifier, naming a
+// pre-release makes every pre-release match, so a package only published as pre-releases keeps
+// finding the one in use and newer ones. Search still prefers a matching stable version.
+//
+// It returns an error when lowerBound isn't a PEP 440 version or pattern isn't a valid
+// PEP 440 specifier, as a pattern then can't be bounded.
+func boundPEP440Pattern(pattern, lowerBound string) (string, error) {
+	v, err := pep440.Parse(lowerBound)
+	if err != nil {
+		return "", fmt.Errorf("%q is not a PEP 440 version: %w", lowerBound, err)
+	}
+
+	bound := ">=" + v.Public()
+
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" || pattern == "*" {
+		return bound, nil
+	}
+
+	if _, err := pep440.NewSpecifiers(pattern); err != nil {
+		return "", fmt.Errorf("%q is not a PEP 440 specifier: %w", pattern, err)
+	}
+
+	groups := strings.Split(pattern, "||")
+	for i, group := range groups {
+		groups[i] = bound + ", " + strings.TrimSpace(group)
+	}
+	bounded := strings.Join(groups, " || ")
+
+	if _, err := pep440.NewSpecifiers(bounded); err != nil {
+		return "", fmt.Errorf("bounding %q at %q: %w", pattern, lowerBound, err)
+	}
+	return bounded, nil
 }

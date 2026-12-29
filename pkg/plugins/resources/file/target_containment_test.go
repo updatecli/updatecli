@@ -58,7 +58,7 @@ func TestFile_TargetPathContainment(t *testing.T) {
 
 			mockSCM := &scm.MockScm{WorkingDir: workingDir}
 
-			gotErr := f.Target(context.Background(), "", mockSCM, pathresolver.New(mockSCM, ""), false, &result.Target{})
+			gotErr := f.Target(context.Background(), "", mockSCM, pathresolver.New(mockSCM, "", pathresolver.ManifestAssets{}), false, &result.Target{})
 			assert.Error(t, gotErr, "a path escaping the working directory must be rejected")
 
 			// Whatever location the attack aimed at, the payload must not exist.
@@ -149,6 +149,6 @@ func TestFile_TargetTemplatePathContainment(t *testing.T) {
 
 	mockSCM := &scm.MockScm{WorkingDir: workingDir}
 
-	gotErr := f.Target(context.Background(), "", mockSCM, pathresolver.New(mockSCM, ""), false, &result.Target{})
+	gotErr := f.Target(context.Background(), "", mockSCM, pathresolver.New(mockSCM, "", pathresolver.ManifestAssets{}), false, &result.Target{})
 	assert.Error(t, gotErr, "reading a template outside the working directory must be rejected")
 }

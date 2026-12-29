@@ -52,6 +52,17 @@ type ManifestOptions struct {
 	// 	  and the "local" scm is guessed from the git repository holding the manifest. A
 	// 	  manifest outside a git repository cannot use "scmid: local".
 	// 	* it overrides the "--relative-paths" command line flag.
+	// 	* a path starting with "manifest://", such as "manifest://../assets/template.tmpl",
+	// 	  always resolves from the directory holding the manifest, whatever this setting
+	// 	  says and even with an "scmid". It must stay within the policy, or else the git
+	// 	  repository holding the manifest, and never reads a ".git" directory. Use it for
+	// 	  files shipped with a manifest or a policy ("updatecli manifest push --assets"),
+	// 	  not for files of the repository being updated. It is read only: sources and
+	// 	  conditions of the file, yaml, json, toml, csv, xml and toolversions resources
+	// 	  accept it, and a target only for the "template" of a file target. It must be
+	// 	  written in the manifest: a value that becomes such a path at runtime, such as
+	// 	  the output of {{ source "id" }}, is rejected. "searchpattern" and the other
+	// 	  resources do not support it.
 	RelativePaths RelativePathBase `yaml:",omitempty" jsonschema:"enum=workingdirectory,enum=manifest"`
 }
 

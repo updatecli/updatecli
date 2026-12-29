@@ -53,7 +53,8 @@ type Spec struct {
 	//   * the pattern is matched against the file name only, not against its path, so a
 	//     pattern such as ".github/workflows/*.yaml" never matches.
 	//   * a workflow file must sit directly inside a "workflows" directory whose parent is
-	//     ".github", ".gitea", or ".forgejo".
+	//     ".github". For Gitea and Forgejo, the crawler also searches workflow subdirectories
+	//     when "rootdir" is unset or relative to the checkout.
 	//
 	Files []string `yaml:",omitempty"`
 	// "actions" defines the composite action name patterns the crawler searches for.
@@ -132,7 +133,10 @@ type Spec struct {
 	//     "versionfilter" kind isn't semver, such as "latest". While every newer release is
 	//     too recent, the update is skipped. Set "allowdowngrade" to true to fall back to the
 	//     newest release old enough instead.
-	//   * the age filter is not applied to the Docker images referenced by a workflow.
+	//   * it also applies to the Docker images referenced by a workflow, dated by their creation
+	//     date, see the "dockerimage" resource "age" setting. A tag without a creation date is never
+	//     selected. It doesn't apply to them when only the digest is updated, such as for the tag
+	//     "latest", or with the "versionfilter" kind "latest".
 	//
 	// example:
 	//   ```
@@ -181,6 +185,39 @@ type Spec struct {
 	//   ```
 	//
 	CredentialsDocker map[string]docker.InlineKeyChain `yaml:",omitempty"`
+	// "registrymappings" maps an image name prefix, as written in the workflow files,
+	// to the image name prefix where Updatecli looks up new tags and digests.
+	//
+	// default:
+	//   empty, new versions are looked up under the image name written in the files.
+	//
+	// remark:
+	//   * it applies to Docker images, such as "docker://" step images and job container images,
+	//     not to actions.
+	//   * use it for images pulled through a mirror, so new versions are looked up upstream
+	//     while the files keep the mirror name.
+	//   * a prefix matches whole path segments only: "my-registry.com/docker-io" matches
+	//     "my-registry.com/docker-io/nginx" but not "my-registry.com/docker-iox/nginx".
+	//   * when several prefixes match, the longest one wins.
+	//   * a prefix can be a full image name, to map a single image, for instance
+	//     when one mirror holds images from several upstream registries.
+	//   * "credentialsdocker" credentials for the mirror registry are set on the condition.
+	//   * "ignore" and "only" rules match the image name written in the files.
+	//   * a condition checks the mirror already serves the new tag, or the new tag
+	//     and digest with "digest" enabled, so the files are only updated once the
+	//     mirror has caught up. With "digest" enabled, the mirror must serve the
+	//     image unchanged for its digest to match the upstream one.
+	//
+	// example:
+	//   ```
+	//   registrymappings:
+	//     "my-registry.com/docker-io/": "docker.io/"
+	//     "my-registry.com/ghcr-io/": "ghcr.io/"
+	//     # a single image mirrored under another name
+	//     "my-registry.com/tools/updatecli": "ghcr.io/updatecli/updatecli"
+	//   ```
+	//
+	RegistryMappings docker.RegistryMappings `yaml:",omitempty"`
 	// "digest" defines whether the generated manifests pin the digest instead of the branch or tag.
 	//
 	// default:
@@ -280,6 +317,10 @@ func New(spec interface{}, rootDir, scmID, actionID string) (GitHubAction, error
 
 	if err := s.Age.Validate(); err != nil {
 		return GitHubAction{}, fmt.Errorf("invalid age spec: %w", err)
+	}
+
+	if err := s.RegistryMappings.Validate(); err != nil {
+		return GitHubAction{}, err
 	}
 
 	dir := rootDir

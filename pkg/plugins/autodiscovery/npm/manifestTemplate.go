@@ -40,6 +40,9 @@ conditions:
 {{- if .SourceRegistryToken }}
       registrytoken: '{{ .SourceRegistryToken }}'
 {{- end }}
+{{- if .SourceAllowDeprecatedVersion }}
+      allowdeprecatedversion: true
+{{- end }}
 {{- template "age" .SourceAge }}
       versionfilter:
         kind: '{{ .SourceVersionFilterKind }}'
@@ -61,7 +64,7 @@ targets:
       key: '{{ .TargetKey }}'
     sourceid: '{{ .SourceID }}'
 {{ end }}
-{{- if .TargetNPMCleanupEnabled }}
+{{- if .TargetNPMCommand }}
   package-lock.json:
     name: '{{ .TargetName }}'
 {{- if .TargetPackageJsonEnabled }}
@@ -89,8 +92,12 @@ targets:
           value: '{{ .SourceNpmrcPath }}'
         {{ end }}
       workdir: '{{ .TargetWorkdir }}'
+{{- if .TargetNPMCurrentVersion }}
+      currentinformation: '{{ .TargetNPMCurrentVersion }}'
+{{- end }}
+      newinformation: '{{ .TargetNewVersion }}'
 {{ end }}
-{{- if .TargetYarnCleanupEnabled }}
+{{- if .TargetYarnCommand }}
   yarn.lock:
     name: '{{ .TargetName }}'
 {{- if .TargetPackageJsonEnabled }}
@@ -118,8 +125,12 @@ targets:
           value: '{{ .SourceNpmrcPath }}'
         {{ end }}
       workdir: '{{ .TargetWorkdir }}'
+{{- if .TargetYarnCurrentVersion }}
+      currentinformation: '{{ .TargetYarnCurrentVersion }}'
+{{- end }}
+      newinformation: '{{ .TargetNewVersion }}'
 {{ end }}
-{{- if .TargetPnpmCleanupEnabled }}
+{{- if .TargetPnpmCommand }}
   pnpm-lock.yaml:
     name: '{{ .TargetName }}'
 {{- if .TargetPackageJsonEnabled }}
@@ -147,23 +158,28 @@ targets:
           value: '{{ .SourceNpmrcPath }}'
         {{ end }}
       workdir: '{{ .TargetWorkdir }}'
+{{- if .TargetPnpmCurrentVersion }}
+      currentinformation: '{{ .TargetPnpmCurrentVersion }}'
+{{- end }}
+      newinformation: '{{ .TargetNewVersion }}'
 {{ end }}
 `
 )
 
 type manifestTemplateParams struct {
-	ManifestName               string
-	SourceID                   string
-	SourceName                 string
-	SourceKind                 string
-	SourceNPMName              string
-	SourceVersionFilterKind    string
-	SourceVersionFilterPattern string
-	SourceVersionFilterRegex   string
-	SourceNpmrcPath            string
-	SourceURL                  string
-	SourceRegistryToken        string
-	SourceAge                  age.Spec
+	ManifestName                 string
+	SourceID                     string
+	SourceName                   string
+	SourceKind                   string
+	SourceNPMName                string
+	SourceVersionFilterKind      string
+	SourceVersionFilterPattern   string
+	SourceVersionFilterRegex     string
+	SourceNpmrcPath              string
+	SourceURL                    string
+	SourceRegistryToken          string
+	SourceAllowDeprecatedVersion bool
+	SourceAge                    age.Spec
 	// Vulnerability switches the manifest to a security update of the package, when set.
 	Vulnerability *vulnerability.Spec
 	// CurrentVersion is the package version checked against the OSV database by security updates.
@@ -172,15 +188,19 @@ type manifestTemplateParams struct {
 	TargetName               string
 	TargetKey                string
 	TargetPackageJsonEnabled bool
-	TargetYarnCleanupEnabled bool
-	TargetPnpmCleanupEnabled bool
-	TargetNPMCleanupEnabled  bool
 	TargetWorkdir            string
 	// TargetLockFilePrefix is the path from TargetWorkdir to the lock file directory, such as "../../" for a workspace project.
 	TargetLockFilePrefix string
 	TargetNPMCommand     string
 	TargetYarnCommand    string
 	TargetPnpmCommand    string
-	File                 string
-	ScmID                string
+	// The current versions are the ones each lock file holds, which its target reports as
+	// the version it replaces. Empty when unknown.
+	TargetNPMCurrentVersion  string
+	TargetYarnCurrentVersion string
+	TargetPnpmCurrentVersion string
+	// TargetNewVersion is the version the lock file targets report once updated.
+	TargetNewVersion string
+	File             string
+	ScmID            string
 }

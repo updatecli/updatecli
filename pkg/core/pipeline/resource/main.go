@@ -8,6 +8,9 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/core/transformer"
+	"github.com/updatecli/updatecli/pkg/plugins/resources/aws/eksaddon"
+	"github.com/updatecli/updatecli/pkg/plugins/resources/aws/eksami"
+	"github.com/updatecli/updatecli/pkg/plugins/resources/aws/eksversion"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/awsami"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/bazelmod"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/bazelregistry"
@@ -47,6 +50,7 @@ import (
 	terraformRegistry "github.com/updatecli/updatecli/pkg/plugins/resources/terraform/registry"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/toml"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/toolversions"
+	updateclipolicy "github.com/updatecli/updatecli/pkg/plugins/resources/updatecli/policy"
 	updateclihttp "github.com/updatecli/updatecli/pkg/plugins/resources/updateclihttp"
 	vulnerabilityOsv "github.com/updatecli/updatecli/pkg/plugins/resources/vulnerability/osv"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/xml"
@@ -93,6 +97,8 @@ type ResourceConfig struct {
 }
 
 // New returns a newly initialized Resource or an error
+//
+//nolint:funlen // one case per resource kind
 func New(rs ResourceConfig) (resource Resource, err error) {
 	kind := strings.ToLower(rs.Kind)
 
@@ -104,6 +110,18 @@ func New(rs ResourceConfig) (resource Resource, err error) {
 	case "aws/ami":
 
 		return awsami.New(rs.Spec)
+
+	case "aws/eksaddon":
+
+		return eksaddon.New(rs.Spec)
+
+	case "aws/eksami":
+
+		return eksami.New(rs.Spec)
+
+	case "aws/eksversion":
+
+		return eksversion.New(rs.Spec)
 
 	case "bazelmod":
 
@@ -265,6 +283,10 @@ func New(rs ResourceConfig) (resource Resource, err error) {
 
 		return toolversions.New(rs.Spec)
 
+	case "updatecli/policy":
+
+		return updateclipolicy.New(rs.Spec)
+
 	case "vulnerability/osv":
 
 		return vulnerabilityOsv.New(rs.Spec)
@@ -281,6 +303,23 @@ func New(rs ResourceConfig) (resource Resource, err error) {
 
 		return nil, fmt.Errorf("%s Don't support resource kind: %v", result.FAILURE, rs.Kind)
 	}
+}
+
+// Identifier is implemented by the resources that know which package they query.
+// It is optional: a resource not implementing it reports no package identity.
+type Identifier interface {
+	// Purl returns the canonical package URL of the queried package, without version,
+	// such as "pkg:npm/%40updatecli/website". Build it with the pkg/core/purl helpers.
+	Purl() (string, error)
+}
+
+// SCMIdentifier is implemented by the resources whose package is the git repository
+// they read, such as gittag. When their spec names no repository, they read the one
+// of the scm attached to the resource, which only the pipeline knows.
+type SCMIdentifier interface {
+	// PurlFromSCM returns the package URL of the package read through the scm cloned
+	// from scmURL, or an empty string when the resource does not read the scm.
+	PurlFromSCM(scmURL string) (string, error)
 }
 
 // Resource allow to manipulate a resource that can be a source, a condition or a target
@@ -303,6 +342,9 @@ type Resource interface {
 func GetResourceMapping() map[string]interface{} {
 	return map[string]interface{}{
 		"aws/ami":            &awsami.Spec{},
+		"aws/eksaddon":       &eksaddon.Spec{},
+		"aws/eksami":         &eksami.Spec{},
+		"aws/eksversion":     &eksversion.Spec{},
 		"bazelmod":           &bazelmod.Spec{},
 		"bazelregistry":      &bazelregistry.Spec{},
 		"cargopackage":       &cargopackage.Spec{},
@@ -343,6 +385,7 @@ func GetResourceMapping() map[string]interface{} {
 		"terraform/registry": &terraformRegistry.Spec{},
 		"toml":               &toml.Spec{},
 		"toolversions":       &toolversions.Spec{},
+		"updatecli/policy":   &updateclipolicy.Spec{},
 		"vulnerability/osv":  &vulnerabilityOsv.Spec{},
 		"xml":                &xml.Spec{},
 		"yaml":               &yaml.Spec{},

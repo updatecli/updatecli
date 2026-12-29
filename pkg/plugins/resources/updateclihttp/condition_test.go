@@ -134,7 +134,7 @@ func TestCondition(t *testing.T) {
 				},
 			}
 
-			got, _, gotErr := sut.Condition(context.Background(), tt.source, tt.scm, pathresolver.New(tt.scm, ""))
+			got, _, gotErr := sut.Condition(context.Background(), tt.source, tt.scm, pathresolver.New(tt.scm, "", pathresolver.ManifestAssets{}))
 
 			if tt.wantErr != nil {
 				require.Error(t, gotErr)

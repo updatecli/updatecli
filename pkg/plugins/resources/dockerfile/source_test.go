@@ -255,7 +255,7 @@ func TestDockerfile_SourceAbsolutePathWithScm(t *testing.T) {
 	}
 
 	gotResult := result.Source{}
-	err = d.Source(context.Background(), pathresolver.New(&scm.MockScm{WorkingDir: checkout}, ""), &gotResult)
+	err = d.Source(context.Background(), pathresolver.New(&scm.MockScm{WorkingDir: checkout}, "", pathresolver.ManifestAssets{}), &gotResult)
 	require.NoError(t, err)
 	assert.Equal(t, "1.0.0", gotResult.Information)
 }

@@ -10,6 +10,8 @@ import (
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/plugins/resources/dockerimage"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
 // DefaultFileMatch specifies the default file shell pattern to identify Docker Compose files
@@ -32,6 +34,7 @@ type dockerComposeService struct {
 
 type dockercomposeServicesList []dockerComposeService
 
+//nolint:funlen // Let's refactor this function later on
 func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 	var manifests [][]byte
 
@@ -129,12 +132,17 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 				}
 			}
 
-			sourceSpec := dockerimage.NewDockerImageSpecFromImage(imageName, imageTag, d.spec.Auths)
+			// New versions are looked up under the upstream name, while the target keeps
+			// the image name written in the file.
+			sourceImageName := d.spec.RegistryMappings.Resolve(imageName)
+
+			sourceSpec := dockerimage.NewDockerImageSpecFromImage(sourceImageName, imageTag, d.spec.Auths)
 
 			versionFilterKind := d.versionFilter.Kind
 			versionFilterPattern := d.versionFilter.Pattern
 			versionFilterRegex := d.versionFilter.Regex
 			tagFilter := "*"
+			var currentTagAge age.Spec
 			architecture := ""
 
 			registryUsername := ""
@@ -158,31 +166,38 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 			// doesn't change: the autodiscovery spec has no tag filter to override it.
 			if !d.spec.VersionFilter.IsZero() {
 				versionFilterKind = d.versionFilter.Kind
-				versionFilterPattern, err = d.versionFilter.GreaterThanPattern(imageTag)
+				versionFilterPattern, currentTagAge = dockerimage.AutodiscoveryVersionPattern(d.spec.Age, d.versionFilter, imageTag, "*")
 				versionFilterRegex = d.versionFilter.Regex
-				if err != nil {
-					log.Debugf("building version filter pattern: %s", err)
-					versionFilterPattern = "*"
-				}
+			} else if d.spec.Age.MayDowngrade() {
+				versionFilterPattern = version.UnboundedPattern(imageTag)
 			}
 
 			if arch != "" {
 				architecture = arch
 			}
 
+			// A mirror may not serve a version found upstream yet, or may serve it under
+			// another digest, so the target only runs once the mirror has what it writes.
+			mirrorCondition := sourceImageName != imageName
+			mirrorConditionSourceID := svc.Name
+			if d.digest {
+				mirrorConditionSourceID = svc.Name + "-digest"
+			}
+			mirrorCredential, _ := dockerimage.RegistryCredentials(imageName, d.spec.Auths)
+
 			var tmpl *template.Template
 			if d.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateDigestAndLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigestAndLatest)
 				if err != nil {
 					return nil, err
 				}
 			} else if d.digest && sourceSpec == nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateDigest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateDigest)
 				if err != nil {
 					return nil, err
 				}
 			} else if !d.digest && sourceSpec != nil {
-				tmpl, err = template.New("manifest").Parse(manifestTemplateLatest)
+				tmpl, err = template.New("manifest").Parse(age.ManifestTemplate + dockerimage.AutodiscoveryManifestTemplate + manifestTemplateLatest)
 				if err != nil {
 					return nil, err
 				}
@@ -192,41 +207,57 @@ func (d DockerCompose) discoverDockerComposeImageManifests() ([][]byte, error) {
 			}
 
 			params := struct {
-				ActionID             string
-				ImageName            string
-				ImageTag             string
-				ImageArchitecture    string
-				SourceID             string
-				RegistryUsername     string
-				RegistryPassword     string
-				RegistryToken        string
-				TargetID             string
-				TargetFile           string
-				TargetKey            string
-				TargetPrefix         string
-				TagFilter            string
-				VersionFilterKind    string
-				VersionFilterPattern string
-				VersionFilterRegex   string
-				ScmID                string
+				ActionID                string
+				ImageName               string
+				SourceImageName         string
+				ImageTag                string
+				ImageArchitecture       string
+				SourceID                string
+				RegistryUsername        string
+				RegistryPassword        string
+				RegistryToken           string
+				TargetID                string
+				TargetFile              string
+				TargetKey               string
+				TargetPrefix            string
+				TagFilter               string
+				VersionFilterKind       string
+				VersionFilterPattern    string
+				SourceAge               age.Spec
+				VersionFilterRegex      string
+				ScmID                   string
+				MirrorCondition         bool
+				MirrorConditionSourceID string
+				MirrorUsername          string
+				MirrorPassword          string
+				MirrorToken             string
+				CurrentTagAge           dockerimage.CurrentTagAgeCondition
 			}{
-				ActionID:             d.actionID,
-				ImageName:            imageName,
-				ImageTag:             imageTag,
-				ImageArchitecture:    architecture,
-				RegistryUsername:     registryUsername,
-				RegistryPassword:     registryPassword,
-				RegistryToken:        registryToken,
-				SourceID:             svc.Name,
-				TargetID:             svc.Name,
-				TargetFile:           relativeFoundDockerComposeFile,
-				TargetKey:            fmt.Sprintf("$.services.%s.image", svc.Name),
-				TargetPrefix:         imageName + ":",
-				TagFilter:            tagFilter,
-				VersionFilterKind:    versionFilterKind,
-				VersionFilterPattern: versionFilterPattern,
-				VersionFilterRegex:   versionFilterRegex,
-				ScmID:                d.scmID,
+				ActionID:                d.actionID,
+				ImageName:               imageName,
+				SourceImageName:         sourceImageName,
+				ImageTag:                imageTag,
+				ImageArchitecture:       architecture,
+				RegistryUsername:        registryUsername,
+				RegistryPassword:        registryPassword,
+				RegistryToken:           registryToken,
+				SourceID:                svc.Name,
+				TargetID:                svc.Name,
+				TargetFile:              relativeFoundDockerComposeFile,
+				TargetKey:               fmt.Sprintf("$.services.%s.image", svc.Name),
+				TargetPrefix:            imageName + ":",
+				TagFilter:               tagFilter,
+				VersionFilterKind:       versionFilterKind,
+				VersionFilterPattern:    versionFilterPattern,
+				SourceAge:               d.spec.Age.Spec,
+				VersionFilterRegex:      versionFilterRegex,
+				ScmID:                   d.scmID,
+				MirrorCondition:         mirrorCondition,
+				MirrorConditionSourceID: mirrorConditionSourceID,
+				MirrorUsername:          mirrorCredential.Username,
+				MirrorPassword:          mirrorCredential.Password,
+				MirrorToken:             mirrorCredential.Token,
+				CurrentTagAge:           dockerimage.NewCurrentTagAgeCondition(svc.Name+"-currenttagage", sourceSpec, imageTag, currentTagAge).WithArchitecture(architecture),
 			}
 
 			manifest := bytes.Buffer{}

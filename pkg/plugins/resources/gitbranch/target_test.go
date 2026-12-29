@@ -57,7 +57,7 @@ func TestGitBranch_TargetCreatesBranchInResolvedDirectory(t *testing.T) {
 	}
 
 	gotResult := result.Target{}
-	err := gb.Target(context.Background(), "", nil, pathresolver.New(nil, "updatecli.d"), false, &gotResult)
+	err := gb.Target(context.Background(), "", nil, pathresolver.New(nil, "updatecli.d", pathresolver.ManifestAssets{}), false, &gotResult)
 	require.NoError(t, err)
 
 	expectedDir := filepath.Join("updatecli.d", "repo")

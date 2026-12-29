@@ -3,6 +3,8 @@ package config
 import (
 	"fmt"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"testing"
 	"testing/fstest"
 
@@ -118,6 +120,21 @@ func TestTemplates(t *testing.T) {
 		}
 		_, err := template.NewStringTemplate([]byte(""))
 		require.Equal(t, err.Error(), fmt.Sprintf("open values.yml: %s", fs.ErrNotExist.Error()))
+	})
+
+	t.Run("values file from another directory before one from the current directory", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "values1.yml"), []byte("key1: fromdir\n"), 0o600))
+
+		template := Template{
+			ValuesFiles: []string{filepath.Join(dir, "values1.yml"), "values2.yml"},
+			fs: fstest.MapFS{
+				"values2.yml": {Data: []byte("key2: fromcwd\n")},
+			},
+		}
+		rendered, err := template.NewStringTemplate([]byte("{{ .key1 }} {{ .key2 }}"))
+		require.NoError(t, err)
+		require.Equal(t, "fromdir fromcwd", string(rendered))
 	})
 }
 

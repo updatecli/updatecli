@@ -22,6 +22,12 @@ func (c *Chart) Target(ctx context.Context, source string, scm scm.ScmHandler, p
 		return err
 	}
 
+	// A target writes to the chart, and a "manifest://" path names a file of the manifest,
+	// never one of the repository being updated.
+	if pathresolver.IsManifestPath(c.spec.Name) {
+		return fmt.Errorf("chart %q is not allowed: a target cannot write to a %q path", c.spec.Name, pathresolver.ManifestPrefix)
+	}
+
 	yamlSpec := yaml.Spec{
 		File: filepath.Join(c.spec.Name, c.spec.File),
 		Key:  c.spec.Key,

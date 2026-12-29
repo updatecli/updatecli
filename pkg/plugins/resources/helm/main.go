@@ -1,10 +1,14 @@
 package helm
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/updatecli/updatecli/pkg/core/httpclient"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/age"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/docker"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
@@ -158,6 +162,24 @@ type Spec struct {
 	//   semver
 	//
 	VersionFilter version.Filter `yaml:",omitempty"`
+	// "age" defines the minimum or maximum age of a chart version to be considered valid.
+	//
+	// compatible:
+	//   * source
+	//
+	// remark:
+	//   * "minimum" and "maximum" accept a duration string such as "24h", "7d", "3w" or "1y".
+	//   * the age of a chart version is its "created" date in the repository index.
+	//   * it isn't supported for OCI registries, which don't publish an index.
+	//   * when no chart version matches the age filter yet, the source is skipped instead of failing.
+	//
+	// example:
+	// ```
+	//   age:
+	//     minimum: 7d
+	// ```
+	//
+	Age age.Spec `yaml:",omitempty"`
 	// InlineKeyChain defines the credentials used to authenticate with the chart repository.
 	//
 	// remark:
@@ -205,6 +227,14 @@ func New(spec interface{}) (*Chart, error) {
 		return nil, err
 	}
 
+	if err := newSpec.Age.Validate(); err != nil {
+		return nil, err
+	}
+
+	if !newSpec.Age.IsZero() && strings.HasPrefix(newSpec.URL, "oci://") {
+		return nil, fmt.Errorf("%w: the age filter isn't supported for OCI registries", ErrWrongConfig)
+	}
+
 	keychains := []authn.Keychain{}
 
 	if !newSpec.Empty() {
@@ -233,5 +263,6 @@ func (c *Chart) ReportConfig() interface{} {
 		VersionIncrement: c.spec.VersionIncrement,
 		AppVersion:       c.spec.AppVersion,
 		VersionFilter:    c.spec.VersionFilter,
+		Age:              c.spec.Age,
 	}
 }

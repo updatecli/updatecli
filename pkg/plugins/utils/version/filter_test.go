@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	pep440 "github.com/aquasecurity/go-pep440-version"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -732,6 +733,94 @@ func TestGreaterThanPatternWithoutDowngrade(t *testing.T) {
 	}
 }
 
+func TestGreaterThanPatternRegexSemver(t *testing.T) {
+	tests := []struct {
+		name    string
+		filter  Filter
+		version string
+		want    string
+	}{
+		{
+			name:    "bounded at the extracted version",
+			filter:  Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^v(\d+\.\d+\.\d+)-alpine$`, Pattern: "~1.5"},
+			version: "v1.5.3-alpine",
+			want:    ">=1.5.3, ~1.5",
+		},
+		{
+			name:    "an empty pattern is bounded",
+			filter:  Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^v(\d+\.\d+\.\d+)$`},
+			version: "v1.5.3",
+			want:    ">=1.5.3",
+		},
+		{
+			name:    "replaceall runs before the regex",
+			filter:  Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^curl-(\d+\.\d+\.\d+)$`, Pattern: "*", ReplaceAll: ReplaceAll{Pattern: "_", Replacement: "."}},
+			version: "curl-8_15_0",
+			want:    ">=8.15.0",
+		},
+		{
+			name:    "a version the regex doesn't match is unchanged",
+			filter:  Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^v(\d+\.\d+\.\d+)$`, Pattern: "~1.5"},
+			version: "latest",
+			want:    "~1.5",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.filter.GreaterThanPatternWithoutDowngrade(tt.version)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+
+			// Without the lower bound, the pattern is left as it was
+			for _, pattern := range []func(string) (string, error){tt.filter.GreaterThanPattern, tt.filter.GreaterThanPatternAllowingDowngrade} {
+				unbounded, err := pattern(tt.version)
+				require.NoError(t, err)
+				assert.Equal(t, tt.filter.Pattern, unbounded)
+			}
+		})
+	}
+
+	// Once the newer versions are filtered out, the bounded pattern finds nothing
+	filter := Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^v(\d+\.\d+\.\d+)$`, Pattern: "~1.5"}
+	pattern, err := filter.GreaterThanPatternWithoutDowngrade("v1.5.3")
+	require.NoError(t, err)
+
+	bounded := Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: filter.Regex, Pattern: pattern}
+	_, err = bounded.Search([]string{"v1.5.0", "v1.5.2"})
+	assert.Error(t, err)
+
+	found, err := bounded.Search([]string{"v1.5.2", "v1.5.3"})
+	require.NoError(t, err)
+	assert.Equal(t, "v1.5.3", found.OriginalVersion)
+}
+
+func TestCanBoundWithoutDowngrade(t *testing.T) {
+	tests := []struct {
+		name    string
+		filter  Filter
+		version string
+		want    bool
+	}{
+		{name: "semver", filter: Filter{Kind: SEMVERVERSIONKIND, Pattern: "minor"}, version: "1.5.3", want: true},
+		{name: "semver with a version that isn't one", filter: Filter{Kind: SEMVERVERSIONKIND, Pattern: "minor"}, version: "1.2.3-"},
+		{name: "regex/semver", filter: Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^v(\d+\.\d+\.\d+)$`}, version: "v1.5.3", want: true},
+		{name: "regex/semver not matching", filter: Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^v(\d+\.\d+\.\d+)$`}, version: "latest"},
+		{name: "regex/semver extracting a version that isn't one", filter: Filter{Kind: REGEXSEMVERVERSIONKIND, Regex: `^(.*)-alpine$`}, version: "edge-alpine"},
+		{name: "pep440", filter: Filter{Kind: PEP440VERSIONKIND, Pattern: "*"}, version: "1.5.3", want: true},
+		{name: "pep440 with a version that isn't one", filter: Filter{Kind: PEP440VERSIONKIND, Pattern: "*"}, version: "latest"},
+		{name: "regex", filter: Filter{Kind: REGEXVERSIONKIND, Pattern: ".*"}, version: "1.5.3"},
+		{name: "time", filter: Filter{Kind: TIMEVERSIONKIND, Pattern: "2006-01-02"}, version: "2026-01-02"},
+		{name: "latest", filter: Filter{Kind: LATESTVERSIONKIND, Pattern: "latest"}, version: "1.5.3"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.filter.CanBoundWithoutDowngrade(tt.version))
+		})
+	}
+}
+
 // TestGreaterThanPatternNeverDowngrades checks that the generated semver patterns never pick a
 // version lower than the current one, such as when an age filter drops the current version
 // and every newer one.
@@ -974,6 +1063,161 @@ func TestRank(t *testing.T) {
 			}
 			assert.Equal(t, tt.want, gotVersions)
 			assert.Equal(t, tt.versions, versions, "the versions given mustn't be modified")
+		})
+	}
+}
+
+func TestGreaterThanPatternWithoutDowngradePEP440(t *testing.T) {
+	tests := []struct {
+		pattern string
+		version string
+		want    string
+	}{
+		{pattern: "*", version: "2.32.5", want: ">=2.32.5"},
+		{pattern: "", version: "2.32.5", want: ">=2.32.5"},
+		{pattern: ">=2.28", version: "2.32.5", want: ">=2.32.5, >=2.28"},
+		{pattern: ">=2.28,<3", version: "2.32.5", want: ">=2.32.5, >=2.28,<3"},
+		{pattern: "~=1.4 || >=2.0", version: "1.4.2", want: ">=1.4.2, ~=1.4 || >=1.4.2, >=2.0"},
+		// A local version can't be named in a specifier, its public version bounds it
+		{pattern: ">=2.0", version: "2.1.0+cpu", want: ">=2.1.0, >=2.0"},
+		{pattern: "==2.1.0+cpu", version: "2.1.0+cpu", want: ">=2.1.0, ==2.1.0+cpu"},
+		// A pre-release, dev or post release bounds a group at itself
+		{pattern: ">=1.0", version: "2.0b1", want: ">=2.0b1, >=1.0"},
+		{pattern: "*", version: "2.0.dev3", want: ">=2.0.dev3"},
+		{pattern: ">=2.0a1", version: "2.0b1", want: ">=2.0b1, >=2.0a1"},
+		{pattern: ">=1.0 || >=2.0rc1", version: "2.0b1", want: ">=2.0b1, >=1.0 || >=2.0b1, >=2.0rc1"},
+		{pattern: ">=1.0", version: "1.0.post1", want: ">=1.0.post1, >=1.0"},
+		{pattern: ">=0.9", version: "1.0.post1.dev2", want: ">=1.0.post1.dev2, >=0.9"},
+		{pattern: "*", version: "1.0a1.post1.dev2", want: ">=1.0a1.post1.dev2"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.pattern+" "+tt.version, func(t *testing.T) {
+			filter := Filter{Kind: PEP440VERSIONKIND, Pattern: tt.pattern}
+			got, err := filter.GreaterThanPatternWithoutDowngrade(tt.version)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+
+			_, err = pep440.NewSpecifiers(got)
+			require.NoError(t, err, "the bounded pattern must be a valid PEP 440 specifier")
+
+			// Without an age filter, or when a downgrade is allowed, the pattern is left as it was
+			for _, greaterThanPattern := range []func(string) (string, error){filter.GreaterThanPattern, filter.GreaterThanPatternAllowingDowngrade} {
+				unbounded, err := greaterThanPattern(tt.version)
+				require.NoError(t, err)
+				assert.Equal(t, tt.pattern, unbounded)
+			}
+		})
+	}
+}
+
+// TestGreaterThanPatternNeverDowngradesPEP440 checks that a bounded pep440 pattern never picks
+// a version lower than the current one, while still accepting the current one.
+func TestGreaterThanPatternNeverDowngradesPEP440(t *testing.T) {
+	filter := Filter{Kind: PEP440VERSIONKIND, Pattern: ">=2.28"}
+	pattern, err := filter.GreaterThanPatternWithoutDowngrade("2.32.5")
+	require.NoError(t, err)
+
+	bounded := Filter{Kind: PEP440VERSIONKIND, Pattern: pattern}
+
+	_, err = bounded.Search([]string{"2.28.0", "2.32.4"})
+	assert.Error(t, err, "pattern %q must not accept a version lower than 2.32.5", pattern)
+
+	found, err := bounded.Search([]string{"2.28.0", "2.32.4", "2.32.5"})
+	require.NoError(t, err)
+	assert.Equal(t, "2.32.5", found.GetVersion())
+}
+
+func TestGreaterThanPatternWithoutDowngradePEP440Errors(t *testing.T) {
+	tests := []struct {
+		pattern string
+		version string
+	}{
+		// A current version that isn't PEP 440 can't bound the pattern
+		{pattern: ">=2.28", version: "not a version"},
+		// A pattern that isn't a PEP 440 specifier can't be bounded
+		{pattern: "^2.28", version: "2.32.5"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.pattern+" "+tt.version, func(t *testing.T) {
+			filter := Filter{Kind: PEP440VERSIONKIND, Pattern: tt.pattern}
+			_, err := filter.GreaterThanPatternWithoutDowngrade(tt.version)
+			assert.Error(t, err)
+		})
+	}
+}
+
+// TestGreaterThanPatternPEP440PrefersStable checks that a pre-release in use doesn't make a
+// bounded pattern pick a newer pre-release over a stable one, nor the local version in use fail the search.
+func TestGreaterThanPatternPEP440PrefersStable(t *testing.T) {
+	filter := Filter{Kind: PEP440VERSIONKIND, Pattern: ">=1.0"}
+	pattern, err := filter.GreaterThanPatternWithoutDowngrade("2.0b1")
+	require.NoError(t, err)
+
+	found, err := (&Filter{Kind: PEP440VERSIONKIND, Pattern: pattern}).Search([]string{"1.9", "2.0b1", "2.0", "2.1a1"})
+	require.NoError(t, err)
+	assert.Equal(t, "2.0", found.GetVersion())
+
+	filter = Filter{Kind: PEP440VERSIONKIND, Pattern: ">=2.0"}
+	pattern, err = filter.GreaterThanPatternWithoutDowngrade("2.1.0+cpu")
+	require.NoError(t, err)
+
+	found, err = (&Filter{Kind: PEP440VERSIONKIND, Pattern: pattern}).Search([]string{"2.0.0", "2.1.0", "2.2.0"})
+	require.NoError(t, err)
+	assert.Equal(t, "2.2.0", found.GetVersion())
+}
+
+// TestGreaterThanPatternPEP440PreReleaseOnly checks that a package only published as pre-releases
+// keeps finding the pre-release in use, or a newer one, while a package with stable releases
+// still gets the stable one.
+func TestGreaterThanPatternPEP440PreReleaseOnly(t *testing.T) {
+	preReleases := []string{"0.66b0", "0.66b1", "0.67b0", "0.67b1"}
+	tests := []struct {
+		name      string
+		installed string
+		versions  []string
+		want      string
+	}{
+		{name: "pre-release in use", installed: "0.67b1", versions: preReleases, want: "0.67b1"},
+		{name: "newer pre-release", installed: "0.67b1", versions: append(preReleases, "0.68b0"), want: "0.68b0"},
+		{name: "stable over pre-release", installed: "2.12.0", versions: []string{"2.11.0", "2.12.0", "2.13.0", "2.14.0", "2.14.0b2", "2.15.0a1"}, want: "2.14.0"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			filter := Filter{Kind: PEP440VERSIONKIND, Pattern: "*"}
+			pattern, err := filter.GreaterThanPatternWithoutDowngrade(tt.installed)
+			require.NoError(t, err)
+
+			found, err := (&Filter{Kind: PEP440VERSIONKIND, Pattern: pattern}).Search(tt.versions)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, found.GetVersion())
+		})
+	}
+}
+
+// TestGreaterThanPatternPEP440NeverBelowInstalled checks that a bound built from a pre-release,
+// dev or post release in use never accepts a version lower than it.
+func TestGreaterThanPatternPEP440NeverBelowInstalled(t *testing.T) {
+	versions := []string{"0.9", "1.0", "1.0.post0", "1.0.post1.dev1", "1.0.post1.dev2", "1.0.post1", "1.1"}
+	for _, installed := range []string{"1.0.post1.dev2", "1.0.post1", "1.0a1", "1.0.dev3", "1.0"} {
+		t.Run(installed, func(t *testing.T) {
+			filter := Filter{Kind: PEP440VERSIONKIND, Pattern: ">=0.9"}
+			pattern, err := filter.GreaterThanPatternWithoutDowngrade(installed)
+			require.NoError(t, err)
+
+			installedVersion, err := pep440.Parse(installed)
+			require.NoError(t, err)
+			specifiers, err := pep440.NewSpecifiers(pattern, pep440.WithPreRelease(true))
+			require.NoError(t, err)
+			for _, candidate := range versions {
+				v, err := pep440.Parse(candidate)
+				require.NoError(t, err)
+				if specifiers.Check(v) {
+					assert.False(t, v.LessThan(installedVersion), "%q accepts %q, lower than %q", pattern, candidate, installed)
+				}
+			}
 		})
 	}
 }

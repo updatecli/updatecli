@@ -30,6 +30,16 @@ type MergeSpec struct {
 	//   * auto-merge isn't requested on a draft pull request.
 	//
 	Strategy string `yaml:",omitempty"`
+	// "deletebranch" defines if the source branch is deleted after the pull request is merged.
+	//
+	// default:
+	//   false
+	//
+	// remark:
+	//   * only used when "merge.strategy" is "auto".
+	//   * the server deletes the source branch after the pull request is merged.
+	//
+	DeleteBranch bool `yaml:",omitempty"`
 }
 
 /*
@@ -129,6 +139,34 @@ type Spec struct {
 	// ```
 	//
 	Assignees []string `yaml:",omitempty"`
+	// "labels" defines the names of labels to add to the pull request.
+	//
+	// remark:
+	//   * labels are added when target changes create or update a pull request.
+	//   * Updatecli looks up repository labels ("read:issue") first, then organization labels
+	//     ("read:organization"). Archived labels are skipped.
+	//   * adding labels to an existing pull request requires "write:issue".
+	//   * removing a name from this list doesn't remove the label from the pull request.
+	//   * ambiguous names and conflicting exclusive labels fail the action.
+	//
+	// example:
+	// ```
+	//   labels:
+	//     - dependencies
+	//     - go
+	// ```
+	//
+	Labels []string `yaml:",omitempty"`
+	// "forcelabelcreation" defines whether missing labels are created on the repository.
+	//
+	// default:
+	//   true
+	//
+	// remark:
+	//   * set it to false to only add existing repository or organization labels.
+	//   * creating a label requires "write:issue". If creation fails, Updatecli skips the label with a warning.
+	//
+	ForceLabelCreation *bool `yaml:",omitempty"`
 	// "reviewers" defines the usernames to request a review from.
 	//
 	// default:
@@ -157,6 +195,7 @@ type Spec struct {
 	// ```
 	//   merge:
 	//     strategy: auto
+	//     deletebranch: true
 	// ```
 	//
 	Merge MergeSpec `yaml:",omitempty"`

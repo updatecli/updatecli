@@ -1,6 +1,30 @@
 package woodpecker
 
 const (
+	// manifestTemplateMirrorCondition checks that the mirror serves the version
+	// the target is about to write, when the image is looked up upstream.
+	manifestTemplateMirrorCondition string = `{{- if or .MirrorCondition (not .CurrentTagAge.IsZero) }}
+conditions:
+{{- if .MirrorCondition }}
+  {{ .SourceID }}-mirror:
+    name: 'check image "{{ .ImageName }}:{{ "{{" }} source "{{ .MirrorConditionSourceID }}" {{ "}}" }}" is available on the mirror'
+    kind: 'dockerimage'
+    sourceid: '{{ .MirrorConditionSourceID }}'
+    spec:
+      image: '{{ .ImageName }}'
+      {{- if .MirrorUsername }}
+      username: '{{ .MirrorUsername }}'
+      {{- end }}
+      {{- if .MirrorPassword }}
+      password: '{{ .MirrorPassword }}'
+      {{- end }}
+      {{- if .MirrorToken }}
+      token: '{{ .MirrorToken }}'
+      {{- end }}
+{{- end }}
+{{- template "currenttagage" .CurrentTagAge }}
+{{- end }}
+`
 	// manifestTemplateLatest is the Go template used to generate Woodpecker manifests for tag updates
 	manifestTemplateLatest string = `name: 'deps(woodpecker): bump "{{ .ImageName }}" tag'
 {{- if .ActionID }}
@@ -10,10 +34,11 @@ actions:
 {{ end }}
 sources:
   {{ .SourceID }}:
-    name: 'get latest image tag for "{{ .ImageName }}"'
+    name: 'get latest image tag for "{{ .SourceImageName }}"'
     kind: 'dockerimage'
     spec:
-      image: '{{ .ImageName }}'
+{{- template "age" .SourceAge }}
+      image: '{{ .SourceImageName }}'
       tagfilter: '{{ .TagFilter }}'
       versionfilter:
         kind: '{{ .VersionFilterKind }}'
@@ -30,7 +55,7 @@ sources:
       {{- if .RegistryToken }}
       token: '{{ .RegistryToken }}'
       {{- end }}
-targets:
+` + manifestTemplateMirrorCondition + `targets:
   {{ .TargetID }}:
     name: 'deps: update Woodpecker image "{{ .ImageName }}" to "{{ "{{" }} source "{{ .SourceID }}" {{ "}}" }}"'
     kind: 'yaml'
@@ -53,10 +78,11 @@ actions:
 {{ end }}
 sources:
   {{ .SourceID }}:
-    name: 'get latest image tag for "{{ .ImageName }}"'
+    name: 'get latest image tag for "{{ .SourceImageName }}"'
     kind: 'dockerimage'
     spec:
-      image: '{{ .ImageName }}'
+{{- template "age" .SourceAge }}
+      image: '{{ .SourceImageName }}'
       tagfilter: '{{ .TagFilter }}'
       versionfilter:
         kind: '{{ .VersionFilterKind }}'
@@ -74,10 +100,10 @@ sources:
       token: '{{ .RegistryToken }}'
       {{- end }}
   {{ .SourceID }}-digest:
-    name: 'get latest image "{{ .ImageName }}" digest'
+    name: 'get latest image "{{ .SourceImageName }}" digest'
     kind: 'dockerdigest'
     spec:
-      image: '{{ .ImageName }}'
+      image: '{{ .SourceImageName }}'
       tag: '{{ "{{" }} source "{{ .SourceID }}" {{ "}}" }}'
       {{- if .RegistryUsername }}
       username: '{{ .RegistryUsername }}'
@@ -90,7 +116,7 @@ sources:
       {{- end }}
     dependson:
       - '{{ .SourceID }}'
-targets:
+` + manifestTemplateMirrorCondition + `targets:
   {{ .TargetID }}:
     name: 'deps: update Woodpecker image "{{ .ImageName }}" to "{{ "{{" }} source "{{ .SourceID }}" {{ "}}" }}"'
     kind: 'yaml'
@@ -113,10 +139,10 @@ actions:
 {{ end }}
 sources:
   {{ .SourceID }}-digest:
-    name: 'get latest image "{{ .ImageName }}" digest'
+    name: 'get latest image "{{ .SourceImageName }}" digest'
     kind: 'dockerdigest'
     spec:
-      image: '{{ .ImageName }}'
+      image: '{{ .SourceImageName }}'
       tag: '{{ .ImageTag }}'
       {{- if .RegistryUsername }}
       username: '{{ .RegistryUsername }}'
@@ -127,7 +153,7 @@ sources:
       {{- if .RegistryToken }}
       token: '{{ .RegistryToken }}'
       {{- end }}
-targets:
+` + manifestTemplateMirrorCondition + `targets:
   {{ .TargetID }}:
     name: 'deps: bump Woodpecker image "{{ .ImageName }}:{{ .ImageTag }}" digest'
     kind: 'yaml'

@@ -32,6 +32,8 @@ type Condition struct {
 	// BaseDir is the directory the relative paths of this condition resolve against
 	// when no scm is attached. Empty means the process working directory.
 	BaseDir string
+	// Manifest tells where the "manifest://" paths of this resource resolve.
+	Assets pathresolver.ManifestAssets
 }
 
 // Config defines conditions input parameters
@@ -84,7 +86,7 @@ func (c *Condition) Run(ctx context.Context, source string) (err error) {
 		}
 	}
 
-	ok, message, err := condition.Condition(ctx, source, s, pathresolver.New(s, c.BaseDir))
+	ok, message, err := condition.Condition(ctx, source, s, pathresolver.New(s, c.BaseDir, c.Assets))
 	if ok {
 		c.Result.Result = result.SUCCESS
 		c.Result.Pass = true

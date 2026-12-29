@@ -80,6 +80,8 @@ func (p *Pipeline) Init(config *config.Config, options Options) error {
 	// baseDir is where the relative paths of this manifest resolve from when a resource
 	// is not attached to an scm. Empty keeps them relative to the process working directory.
 	baseDir := config.BaseDir()
+	// assets is where the "manifest://" paths of this manifest resolve.
+	assets := config.ManifestAssets()
 
 	// Init context resource size
 	p.SCMs = make(map[string]scm.Scm, len(config.Spec.SCMs))
@@ -97,15 +99,8 @@ func (p *Pipeline) Init(config *config.Config, options Options) error {
 	p.Report.PipelineID = config.Spec.PipelineID
 	p.Report.Labels = config.Spec.Labels
 
-	// Init scm
-	for id, scmConfig := range config.Spec.SCMs {
-		// Init Sources[id]
-		var err error
-
-		p.SCMs[id], err = newScm(scmConfig, baseDir, config.Spec.PipelineID)
-		if err != nil {
-			return err
-		}
+	if err := p.initScms(baseDir); err != nil {
+		return err
 	}
 
 	// Init actions
@@ -161,6 +156,7 @@ func (p *Pipeline) Init(config *config.Config, options Options) error {
 			},
 			Scm:     scmPointer,
 			BaseDir: baseDir,
+			Assets:  assets,
 		}
 
 		r := p.Sources[id].Result
@@ -201,6 +197,7 @@ func (p *Pipeline) Init(config *config.Config, options Options) error {
 			},
 			Scm:     scmPointer,
 			BaseDir: baseDir,
+			Assets:  assets,
 		}
 
 		r := p.Conditions[id].Result
@@ -241,6 +238,7 @@ func (p *Pipeline) Init(config *config.Config, options Options) error {
 			},
 			Scm:     scmPointer,
 			BaseDir: baseDir,
+			Assets:  assets,
 		}
 
 		r := p.Targets[id].Result
@@ -372,6 +370,14 @@ func (p *Pipeline) Run(ctx context.Context) error {
 			log.Errorf("something went wrong in %q :\n\t%s", leaf.ID, strings.ReplaceAll(leaf.Error.Error(), "\n", "\n\t"))
 			log.Infof("\n")
 			hasError = true
+		}
+	}
+	// DescendantsFlow only returns the leaves. A failed source can have
+	// a skipped target as its only leaf.
+	for _, source := range p.Report.Sources {
+		if source.Result == result.FAILURE {
+			hasError = true
+			break
 		}
 	}
 	if hasError {
@@ -713,6 +719,15 @@ func (p *Pipeline) refreshName() {
 
 // Update updates the pipeline based on the latest configuration
 func (p *Pipeline) Update() error {
+	// Render action titles from their template on every update, so a title
+	// can depend on which source ran. The first update happens before any
+	// source has an output, and {{ source "id" }} renders the same each time.
+	for id, a := range p.Actions {
+		cfg := p.Config.Spec.Actions[id]
+		cfg.Title = a.TitleTemplate
+		p.Config.Spec.Actions[id] = cfg
+	}
+
 	err := p.Config.Update(p)
 	if err != nil {
 		return err
@@ -726,7 +741,7 @@ func (p *Pipeline) Update() error {
 	for id, scmConfig := range p.Config.Spec.SCMs {
 		var err error
 
-		p.SCMs[id], err = newScm(scmConfig, p.Config.BaseDir(), p.Config.Spec.PipelineID)
+		p.SCMs[id], err = newScm(scmConfig, p.Config.BaseDir(), p.Config.Spec.PipelineID, p.Options.LocalCheckout)
 		if err != nil {
 			return err
 		}

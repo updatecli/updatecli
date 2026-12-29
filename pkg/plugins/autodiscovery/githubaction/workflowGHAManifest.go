@@ -61,7 +61,7 @@ func (g GitHubAction) getGitHubActionManifest(spec *githubActionManifestSpec) ([
 		actionName = spec.Owner + "/" + spec.Repository
 		spec.URL = defaultGitProviderURL
 	} else {
-		actionName, err = url.JoinPath(spec.URL, spec.Owner, spec.Repository)
+		actionName, err = url.JoinPath(spec.URL, url.PathEscape(spec.Owner), url.PathEscape(spec.Repository))
 		if err != nil {
 			log.Errorf("building URL: %s", err)
 		}

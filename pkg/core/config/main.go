@@ -18,12 +18,15 @@ import (
 	"github.com/updatecli/updatecli/pkg/core/pipeline/action"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/autodiscovery"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/condition"
+	"github.com/updatecli/updatecli/pkg/core/pipeline/resource"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/source"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/target"
+	"github.com/updatecli/updatecli/pkg/core/registry"
 	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/core/text"
 	"github.com/updatecli/updatecli/pkg/core/version"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
 
 	"github.com/hexops/gotextdiff"
 	"github.com/hexops/gotextdiff/myers"
@@ -289,6 +292,34 @@ func (config *Config) BaseDir() string {
 	return filepath.Dir(config.filename)
 }
 
+// ManifestAssets returns where the "manifest://" paths of this manifest resolve: the
+// directory holding the manifest file, contained within the root of the policy pulled
+// from a registry, else the git repository holding the manifest, else that directory.
+//
+// It is empty for a manifest Updatecli generated in memory.
+func (config *Config) ManifestAssets() pathresolver.ManifestAssets {
+	if config.filename == "" {
+		return pathresolver.ManifestAssets{}
+	}
+
+	manifestFile, err := filepath.Abs(config.filename)
+	if err != nil {
+		manifestFile = config.filename
+	}
+
+	dir := filepath.Dir(manifestFile)
+
+	if root, ok := registry.PolicyRootDir(manifestFile); ok {
+		return pathresolver.ManifestAssets{Dir: dir, Root: root}
+	}
+
+	if root, ok := gitgeneric.RepositoryRoot(dir); ok {
+		return pathresolver.ManifestAssets{Dir: dir, Root: root}
+	}
+
+	return pathresolver.ManifestAssets{Dir: dir, Root: dir}
+}
+
 // SetBaseDir pins the directory relative paths resolve against, for the manifests that
 // Updatecli generates in memory rather than reads from disk.
 func (config *Config) SetBaseDir(baseDir string) {
@@ -517,6 +548,12 @@ func New(option Option, manifestDefaults ManifestOptions, pipelineIDFilters []st
 			continue
 		}
 
+		// During a run, pipeline initialization checks the selected manifests only.
+		// The validation commands need to check every document, even if another check fails.
+		if option.ValidateSchema && option.OnSchemaProblem != nil {
+			config.reportMissingSCMs(id, option.OnSchemaProblem)
+		}
+
 		/** Check for deprecated directives **/
 		// pullrequests deprecated over actions
 		if len(config.Spec.PullRequests) > 0 {
@@ -729,6 +766,35 @@ func (config *Config) validateSources() error {
 		config.Spec.Sources[id] = s
 	}
 	return nil
+}
+
+func (config *Config) reportMissingSCMs(document int, report func(SchemaProblem)) {
+	check := func(section, id string, r resource.ResourceConfig) {
+		key, scmID := "scmid", r.SCMID
+		if scmID == "" {
+			key, scmID = "scmID", r.DeprecatedSCMID
+		}
+		if _, ok := config.Spec.SCMs[scmID]; scmID == "" || ok {
+			return
+		}
+		report(SchemaProblem{
+			File:     config.filename,
+			Document: document,
+			Path:     section + "." + id + "." + key,
+			Severity: SeverityError,
+			Message:  fmt.Sprintf("unknown scm %q", scmID),
+		})
+	}
+
+	for id, s := range config.Spec.Sources {
+		check("sources", id, s.ResourceConfig)
+	}
+	for id, c := range config.Spec.Conditions {
+		check("conditions", id, c.ResourceConfig)
+	}
+	for id, t := range config.Spec.Targets {
+		check("targets", id, t.ResourceConfig)
+	}
 }
 
 func (config *Config) validateSCMs() error {
@@ -947,6 +1013,10 @@ func (config *Config) Update(data interface{}) (err error) {
 		return err
 	}
 
+	if err := checkInjectedManifestPaths(content, b.Bytes()); err != nil {
+		return err
+	}
+
 	err = yaml.Unmarshal(b.Bytes(), &config.Spec)
 	if err != nil {
 		return err
@@ -958,4 +1028,87 @@ func (config *Config) Update(data interface{}) (err error) {
 	}
 
 	return err
+}
+
+// checkInjectedManifestPaths returns an error when rendering the runtime templates, such as
+// {{ source "id" }}, made a value start with "manifest://" when the manifest did not.
+//
+// A "manifest://" path reaches past the SCM checkout into the repository or policy holding
+// the manifest, so only the manifest author may write one. A value coming from a source can
+// be controlled by whoever publishes what the source reads. Both documents are compared
+// once decoded, value by value, so that neither YAML escapes nor a template dropping a
+// literal prefix can hide an injected one.
+func checkInjectedManifestPaths(before, after []byte) error {
+	var beforeValues, afterValues any
+
+	if err := yaml.Unmarshal(before, &beforeValues); err != nil {
+		return err
+	}
+
+	if err := yaml.Unmarshal(after, &afterValues); err != nil {
+		return err
+	}
+
+	if path, ok := injectedManifestPath(beforeValues, afterValues, ""); ok {
+		return fmt.Errorf(
+			"%s: a %q path must be written in the manifest, not produced by a template at runtime",
+			strings.TrimPrefix(path, "."), pathresolver.ManifestPrefix)
+	}
+
+	return nil
+}
+
+// injectedManifestPath returns the location of the first value of after that starts with
+// "manifest://" while the value at the same location in before does not.
+func injectedManifestPath(before, after any, path string) (string, bool) {
+	switch afterValue := after.(type) {
+	case string:
+		beforeValue, _ := before.(string)
+		return path, pathresolver.IsManifestPath(afterValue) && !pathresolver.IsManifestPath(beforeValue)
+
+	case map[string]any:
+		for key, value := range afterValue {
+			if location, ok := injectedManifestPath(mapValue(before, key), value, path+"."+key); ok {
+				return location, true
+			}
+		}
+
+	// A mapping holding a key that is not a string, such as 1 or true, decodes as
+	// map[any]any. It must be walked too, or a runtime value could hide a path in one.
+	case map[any]any:
+		for key, value := range afterValue {
+			if location, ok := injectedManifestPath(mapValue(before, key), value, fmt.Sprintf("%s.%v", path, key)); ok {
+				return location, true
+			}
+		}
+
+	case []any:
+		beforeList, _ := before.([]any)
+		for i, value := range afterValue {
+			var beforeItem any
+			if i < len(beforeList) {
+				beforeItem = beforeList[i]
+			}
+
+			if location, ok := injectedManifestPath(beforeItem, value, fmt.Sprintf("%s[%d]", path, i)); ok {
+				return location, true
+			}
+		}
+	}
+
+	return "", false
+}
+
+// mapValue returns the value held under key by m, whichever map type YAML decoded it as.
+func mapValue(m any, key any) any {
+	switch typed := m.(type) {
+	case map[string]any:
+		if k, ok := key.(string); ok {
+			return typed[k]
+		}
+	case map[any]any:
+		return typed[key]
+	}
+
+	return nil
 }

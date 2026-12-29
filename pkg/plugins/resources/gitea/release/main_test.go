@@ -58,3 +58,43 @@ func TestSearchReleasesOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchReleasesTypeFilter(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `[
+			{"tag_name":"v3.0.0","draft":true,"prerelease":true},
+			{"tag_name":"v2.0.0","prerelease":true},
+			{"tag_name":"v1.0.0"}
+		]`)
+	}))
+	defer server.Close()
+
+	tests := []struct {
+		name       string
+		typeFilter map[string]bool
+		want       []string
+	}{
+		{"default", nil, []string{"v1.0.0", "v2.0.0"}},
+		{"empty filter", map[string]bool{}, []string{"v1.0.0"}},
+		{"releases", map[string]bool{"release": true}, []string{"v1.0.0"}},
+		{"prereleases", map[string]bool{"prerelease": true}, []string{"v2.0.0"}},
+		{"drafts", map[string]bool{"draft": true}, []string{"v3.0.0"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g, err := New(map[string]interface{}{
+				"url":        server.URL,
+				"owner":      "updatecli",
+				"repository": "project",
+				"token":      "test-token",
+				"typefilter": tt.typeFilter,
+			})
+			require.NoError(t, err)
+
+			got, err := g.SearchReleases(t.Context(), age.Spec{})
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

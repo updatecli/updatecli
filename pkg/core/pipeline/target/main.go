@@ -36,6 +36,8 @@ type Target struct {
 	// BaseDir is the directory the relative paths of this target resolve against
 	// when no scm is attached. Empty means the process working directory.
 	BaseDir string
+	// Manifest tells where the "manifest://" paths of this resource resolve.
+	Assets pathresolver.ManifestAssets
 }
 
 // Config defines target parameters
@@ -126,7 +128,7 @@ func (t *Target) Run(ctx context.Context, source string, o *Options) (err error)
 
 	// If no scm configuration provided then stop early
 	if t.Scm == nil {
-		err = target.Target(ctx, source, nil, pathresolver.New(nil, t.BaseDir), o.DryRun, t.Result)
+		err = target.Target(ctx, source, nil, pathresolver.New(nil, t.BaseDir, t.Assets).ForTarget(), o.DryRun, t.Result)
 		if err != nil {
 			failTargetRun()
 			return err
@@ -151,7 +153,7 @@ func (t *Target) Run(ctx context.Context, source string, o *Options) (err error)
 		return err
 	}
 
-	err = target.Target(ctx, source, s, pathresolver.New(s, t.BaseDir), o.DryRun, t.Result)
+	err = target.Target(ctx, source, s, pathresolver.New(s, t.BaseDir, t.Assets).ForTarget(), o.DryRun, t.Result)
 	if err != nil {
 		failTargetRun()
 		return err

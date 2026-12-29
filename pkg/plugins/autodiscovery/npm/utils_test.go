@@ -1,7 +1,6 @@
 package npm
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -150,7 +149,6 @@ func TestConvertVersionConstraintToVersion(t *testing.T) {
 }
 
 func TestGetTargetCommandExactVersion(t *testing.T) {
-	// The yarn command depends on the installed npm version, so only the exact flag is checked for it
 	testdata := []struct {
 		name          string
 		cmd           string
@@ -160,8 +158,9 @@ func TestGetTargetCommandExactVersion(t *testing.T) {
 	}{
 		{name: "npm exact", cmd: npmIdentifier, exact: true, expectedFlags: []string{"--save-exact"}},
 		{name: "npm range", cmd: npmIdentifier, exact: false, absentFlags: []string{"--save-exact"}},
-		{name: "pnpm exact", cmd: "pnpm", exact: true, expectedFlags: []string{"--save-exact"}},
-		{name: "pnpm range", cmd: "pnpm", exact: false, absentFlags: []string{"--save-exact"}},
+		{name: "pnpm exact", cmd: "pnpm", exact: true, expectedFlags: []string{"add", "--save-exact"}},
+		{name: "pnpm range", cmd: "pnpm", exact: false, expectedFlags: []string{"update"}, absentFlags: []string{"add", "--save-exact"}},
+		{name: "yarn exact", cmd: "yarn", exact: true, expectedFlags: []string{"--exact"}},
 		{name: "yarn range", cmd: "yarn", exact: false, absentFlags: []string{"--save-exact", "--exact"}},
 	}
 
@@ -176,9 +175,30 @@ func TestGetTargetCommandExactVersion(t *testing.T) {
 			}
 		})
 	}
+}
 
-	yarnCommand := getTargetCommand("yarn", "axios", true)
-	assert.True(t,
-		strings.Contains(yarnCommand, " --save-exact ") || strings.Contains(yarnCommand, " --exact "),
-		"yarn command %q must keep an exact version exact", yarnCommand)
+func TestInstalledVersion(t *testing.T) {
+	locked := lockedVersions{
+		byName:       map[string]string{"axios": "1.21.0", "left-pad": "latest"},
+		byDescriptor: map[string]string{"react@^18.0.0": "18.3.1"},
+	}
+
+	tests := []struct {
+		name, constraint string
+		exact            bool
+		want             string
+	}{
+		{name: "axios", constraint: "^1.0.0", want: "1.21.0"},
+		{name: "react", constraint: "^18.0.0", want: "18.3.1"},
+		{name: "axios", constraint: "1.20.0", exact: true, want: "1.21.0"},
+		{name: "lodash", constraint: "4.17.21", exact: true, want: "4.17.21"},
+		{name: "lodash", constraint: "^4.0.0", want: ""},
+		{name: "left-pad", constraint: "*", want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name+"@"+tt.constraint, func(t *testing.T) {
+			assert.Equal(t, tt.want, installedVersion(tt.name, tt.constraint, tt.exact, locked))
+		})
+	}
 }

@@ -62,6 +62,8 @@ targets:
       environments:
         - name: PATH
       workdir: '.'
+      currentinformation: '1.2.6'
+      newinformation: '{{ source "npm" }}'
 
 `,
 			},
@@ -106,6 +108,8 @@ targets:
       environments:
         - name: PATH
       workdir: '.'
+      currentinformation: '1.2.6'
+      newinformation: '{{ source "npm" }}'
 
 `,
 			},
@@ -144,6 +148,8 @@ targets:
       environments:
         - name: PATH
       workdir: '.'
+      currentinformation: '1.2.6'
+      newinformation: '{{ source "npm" }}'
 
 `,
 			},
@@ -184,6 +190,8 @@ targets:
       environments:
         - name: PATH
       workdir: '.'
+      currentinformation: '1.2.6'
+      newinformation: '{{ source "npm" }}'
 
 `,
 			},
@@ -223,6 +231,8 @@ targets:
       environments:
         - name: PATH
       workdir: '.'
+      currentinformation: '1.2.6'
+      newinformation: '{{ source "npm" }}'
 
 `,
 			},
@@ -232,6 +242,7 @@ targets:
 			rootDir: "testdata/npmlockfile",
 			spec: Spec{
 				IgnoreVersionConstraints: boolPtr(false),
+				AllowDeprecatedVersion:   true,
 			},
 			expectedPipelines: []string{`name: 'Bump "axios" package version'
 sources:
@@ -240,6 +251,7 @@ sources:
     kind: 'npm'
     spec:
       name: 'axios'
+      allowdeprecatedversion: true
       age:
         minimum: '3d'
       versionfilter:
@@ -262,6 +274,8 @@ targets:
       environments:
         - name: PATH
       workdir: '.'
+      currentinformation: '1.2.6'
+      newinformation: '{{ source "npm" }}'
 
 `,
 			},
@@ -325,6 +339,8 @@ targets:
       environments:
         - name: PATH
       workdir: '.'
+      currentinformation: '5.9.55'
+      newinformation: '{{ source "npm" }}'
 
 `,
 			},

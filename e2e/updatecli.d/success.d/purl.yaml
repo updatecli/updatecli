@@ -1,0 +1,49 @@
+name: End to end test of the source package identity (purl)
+
+# Every source of this pipeline follows the Go toolchain or the updatecli repository.
+# Reports carry the purl of each source, so the sources following the same dependency
+# can be grouped whatever their kind or parameters.
+
+sources:
+  # Inferred by the plugin: pkg:golang/stdlib
+  golang:
+    name: Get the latest Go version
+    kind: golang
+
+  # Inferred by the plugin: pkg:docker/library/golang
+  golang-image:
+    name: Get the latest golang image tag
+    kind: dockerimage
+    spec:
+      image: golang
+      versionfilter:
+        kind: semver
+
+  # Inferred by the plugin: pkg:github/updatecli/updatecli
+  updatecli-release:
+    name: Get the latest updatecli release
+    kind: githubrelease
+    spec:
+      owner: updatecli
+      repository: updatecli
+      token: '{{ requiredEnv "GITHUB_TOKEN" }}'
+
+  # Inferred by the plugin, and the same as the release above: pkg:github/updatecli/updatecli
+  updatecli-tag:
+    name: Get the latest updatecli git tag
+    kind: gittag
+    spec:
+      url: https://github.com/updatecli/updatecli.git
+
+  # A kind reading a file does not know what it reads: the manifest says it.
+  pinned-go:
+    name: Get the Go version pinned in go.mod
+    kind: file
+    purl: pkg:golang/stdlib
+    spec:
+      file: go.mod
+      matchpattern: 'go (\d+\.\d+\.\d+)'
+    transformers:
+      - findsubmatch:
+          pattern: 'go (\d+\.\d+\.\d+)'
+          captureindex: 1

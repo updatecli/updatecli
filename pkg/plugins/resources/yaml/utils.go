@@ -53,14 +53,45 @@ func sanitizeYamlPathKey(key string) string {
 
 }
 
+// nodeValue returns the value held by node as a string, or its yaml text when the
+// node is not a scalar.
 func nodeValue(node ast.Node) string {
-	var value string
-
-	if err := goyaml.NodeToValue(node, &value); err == nil {
+	if value, err := decodeScalar(node); err == nil {
 		return value
 	}
 
 	return node.String()
+}
+
+// decodeScalar decodes node into a string. A number is returned as written in the
+// file, as decoding it would turn a version such as 1.10 into 1.1.
+func decodeScalar(node ast.Node) (string, error) {
+	if number := numberToken(node); number != nil {
+		return number.Value, nil
+	}
+
+	var value string
+	err := goyaml.NodeToValue(node, &value)
+
+	return value, err
+}
+
+// numberToken returns the token of the number held by node, or nil if node holds
+// anything else or has a tag, such as !!bool, that converts the number.
+func numberToken(node ast.Node) *token.Token {
+	switch n := node.(type) {
+	case *ast.AnchorNode:
+		return numberToken(n.Value)
+	case *ast.TagNode:
+		switch token.ReservedTagKeyword(n.Start.Value) {
+		case token.IntegerTag, token.FloatTag, token.StringTag:
+			return numberToken(n.Value)
+		}
+	case *ast.IntegerNode, *ast.FloatNode:
+		return n.GetToken()
+	}
+
+	return nil
 }
 
 // setNodeComment attaches comment as a trailing comment of node.

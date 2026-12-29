@@ -13,6 +13,7 @@ import (
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	version "github.com/updatecli/updatecli/pkg/core/version"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 const RetryCount = 3
@@ -223,4 +224,13 @@ func NewRetryClient() *http.Client {
 // that bypasses the HTTP cache. See UncachedTransport for when to use it.
 func NewUncachedRetryClient() *http.Client {
 	return &http.Client{Transport: UncachedTransport()}
+}
+
+// NewBoundedUncachedRetryClient returns an HTTP client like NewUncachedRetryClient,
+// with the dial and TLS handshake timeouts of Go's default transport, so a
+// server that accepts the connection but never completes the handshake can't
+// block the request. It sets no response header timeout: bound a request
+// that may stall after the handshake with a context deadline.
+func NewBoundedUncachedRetryClient() *http.Client {
+	return &http.Client{Transport: &retryTransport{transport: otelhttp.NewTransport(boundedTransport())}}
 }

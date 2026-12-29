@@ -269,6 +269,9 @@ func pseudoVersionLowerBound(versionfilter version.Filter) string {
 // The endpoint is built by appending elems to the module path, as described on
 // https://go.dev/ref/mod#goproxy-protocol
 func getFromProxy(ctx context.Context, client httpclient.HTTPClient, proxy, module string, elems ...string) ([]byte, error) {
+	// The module path is joined unescaped on purpose: its "/" separate path
+	// segments, and the proxy protocol expects its "!" case encoding as is.
+	// #nosec G125
 	URL, err := url.JoinPath(
 		sanitizeGoProxy(proxy),
 		append([]string{sanitizeGoModuleNameForProxy(module)}, elems...)...)
