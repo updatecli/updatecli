@@ -2,19 +2,15 @@ package jenkins
 
 import (
 	"fmt"
-	"regexp"
-	"slices"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
+	"github.com/updatecli/updatecli/pkg/plugins/internal/changelog"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
 
-var (
-	weeklyRegex *regexp.Regexp = regexp.MustCompile(`\d+\.\d+`)
-	stableRegex *regexp.Regexp = regexp.MustCompile(`\d+\.\d+\.\d+`)
-)
-
-// Changelog returns the link to the found Jenkins version's changelog
+// Changelog returns a link to the changelog of every Jenkins version after "from"
+// up to and including "to", latest first.
 func (j Jenkins) Changelog(from, to string) *result.Changelogs {
 
 	_, versions, err := j.getVersions()
@@ -23,7 +19,15 @@ func (j Jenkins) Changelog(from, to string) *result.Changelogs {
 		return nil
 	}
 
-	releases := filterReleases(versions, j.spec.Release, from, to)
+	// The Maven metadata lists weekly and stable releases together.
+	var releases []string
+	for _, v := range versions {
+		if releaseType, err := ReleaseType(v); err == nil && releaseType == j.spec.Release {
+			releases = append(releases, v)
+		}
+	}
+
+	releases = changelog.SelectReleases(releases, func(v string) string { return v }, version.Filter{}, from, to)
 
 	if len(releases) == 0 {
 		log.Debugf("No changelog found")
@@ -32,80 +36,18 @@ func (j Jenkins) Changelog(from, to string) *result.Changelogs {
 
 	var changelogs result.Changelogs
 
-	for i := range releases {
+	for _, release := range releases {
+		// The /changelog/ and /changelog-stable/ pages only list recent releases,
+		// while each release of both lines has its own page.
+		url := fmt.Sprintf("https://www.jenkins.io/changelog/%s/", release)
 
-		changelog := result.Changelog{
-			Title: releases[i],
-		}
-
-		switch j.spec.Release {
-		case WEEKLY:
-			changelog.URL = fmt.Sprintf("https://www.jenkins.io/changelog/#v%s", releases[i])
-			changelog.Body = fmt.Sprintf("Jenkins changelog is available at: https://www.jenkins.io/changelog/#v%s\n", releases[i])
-		case STABLE:
-			changelog.URL = fmt.Sprintf("https://www.jenkins.io/changelog-stable/#v%s", releases[i])
-			changelog.Body = fmt.Sprintf("Jenkins changelog is available at: https://www.jenkins.io/changelog-stable/#v%s\n", releases[i])
-		}
-
-		changelogs = append(changelogs, changelog)
+		changelogs = append(changelogs, result.Changelog{
+			Title: release,
+			Body:  fmt.Sprintf("Jenkins changelog is available at: %s\n", url),
+			URL:   url,
+		})
 	}
 
 	return &changelogs
 
-}
-
-func filterReleases(allReleases []string, releaseName, from, to string) []string {
-	if from == "" && to == "" {
-		return allReleases
-	}
-
-	var filteredReleases []string
-
-	foundFrom := false
-	foundTo := false
-
-	for _, release := range allReleases {
-
-		switch releaseName {
-		case WEEKLY:
-			if !weeklyRegex.MatchString(release) {
-				continue
-			}
-		case STABLE:
-			if !stableRegex.MatchString(release) {
-				continue
-			}
-		}
-
-		if from != "" {
-			if release == from {
-				foundFrom = true
-			}
-		}
-
-		if to != "" {
-			if release == to {
-				filteredReleases = append(filteredReleases, release)
-				foundTo = true
-				break
-			}
-		}
-
-		if foundFrom {
-			filteredReleases = append(filteredReleases, release)
-		}
-	}
-
-	if len(filteredReleases) == 0 {
-		return nil
-	}
-
-	if from != "" && !foundTo {
-		log.Debugf("Jenkins release version %q not found so I only return the latest release", from)
-		return filteredReleases[0:1]
-	}
-
-	slices.Reverse(filteredReleases)
-
-	return filteredReleases
 }
