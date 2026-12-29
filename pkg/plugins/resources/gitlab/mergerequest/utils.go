@@ -2,6 +2,7 @@ package mergerequest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
@@ -92,47 +93,16 @@ func (g *Gitlab) isRemoteBranchesExist() (bool, error) {
 		repository = g.spec.Repository
 	}
 
-	// Timeout api query after 30sec
-	ctx := context.Background()
+	// Each branch is looked up by name instead of searched in the list of branches,
+	// as GitLab caches that list for 30 seconds, so it may miss a branch just pushed.
+	foundRemoteSourceBranch, err := g.isRemoteBranchExist(sourceBranch)
+	if err != nil {
+		return false, err
+	}
 
-	foundRemoteSourceBranch := false
-	foundRemoteTargetBranch := false
-	var page int64
-	const perPage = 30
-	for {
-		ctx, cancel := context.WithTimeout(ctx, gitlabRequestTimeout)
-		defer cancel()
-		remoteBranches, resp, err := g.client.Branches.ListBranches(
-			g.getPID(),
-			&gitlabapi.ListBranchesOptions{
-				ListOptions: gitlabapi.ListOptions{
-					Page:    page,
-					PerPage: perPage,
-				},
-			},
-			gitlabapi.WithContext(ctx),
-		)
-
-		if err != nil {
-			return false, fmt.Errorf("list branches failed with status code: %w", err)
-		}
-
-		for _, remoteBranch := range remoteBranches {
-			if remoteBranch.Name == sourceBranch {
-				foundRemoteSourceBranch = true
-			}
-			if remoteBranch.Name == targetBranch {
-				foundRemoteTargetBranch = true
-			}
-
-			if foundRemoteSourceBranch && foundRemoteTargetBranch {
-				return true, nil
-			}
-		}
-		if page >= resp.TotalPages {
-			break
-		}
-		page++
+	foundRemoteTargetBranch, err := g.isRemoteBranchExist(targetBranch)
+	if err != nil {
+		return false, err
 	}
 
 	if !foundRemoteSourceBranch {
@@ -149,7 +119,23 @@ func (g *Gitlab) isRemoteBranchesExist() (bool, error) {
 			repository)
 	}
 
-	return false, nil
+	return foundRemoteSourceBranch && foundRemoteTargetBranch, nil
+}
+
+// isRemoteBranchExist queries a remote GitLab instance to know if a branch exists.
+func (g *Gitlab) isRemoteBranchExist(branch string) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gitlabRequestTimeout)
+	defer cancel()
+
+	_, _, err := g.client.Branches.GetBranch(g.getPID(), branch, gitlabapi.WithContext(ctx))
+	if errors.Is(err, gitlabapi.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("get branch %q: %w", branch, err)
+	}
+
+	return true, nil
 }
 
 // inheritFromScm retrieve missing GitLab settings from the GitLab scm object.
