@@ -11,6 +11,7 @@ import (
 	terraformRegistryAddress "github.com/hashicorp/terraform-registry-address"
 	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 )
 
 type registryAddress struct {
@@ -135,9 +136,9 @@ func (r *registryAddress) discoverURL(ctx context.Context, webClient httpclient.
 
 	defer res.Body.Close()
 	if res.StatusCode >= 400 {
-		body, err := httputil.DumpResponse(res, false)
+		body, _ := httputil.DumpResponse(res, false)
 		log.Debugf("\n%v\n", string(body))
-		return err
+		return fmt.Errorf("terraform registry returned HTTP %d for %q", res.StatusCode, redact.URL(req.URL.String()))
 	}
 
 	data, err := io.ReadAll(res.Body)

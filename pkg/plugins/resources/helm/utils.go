@@ -21,6 +21,7 @@ import (
 	"github.com/updatecli/updatecli/pkg/plugins/resources/yaml"
 	git "github.com/updatecli/updatecli/pkg/plugins/utils/gitgeneric"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/pathresolver"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 	"helm.sh/helm/v3/pkg/action"
 	helm "helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/cli"
@@ -136,13 +137,12 @@ func (c *Chart) GetRepoIndexFromURL(ctx context.Context) (repo.IndexFile, error)
 	defer res.Body.Close()
 
 	if res.StatusCode >= 400 {
-		body, err := httputil.DumpResponse(res, false)
+		body, _ := httputil.DumpResponse(res, false)
 
-		log.Errorf("something went wrong while contacting %q\n", URL)
+		log.Errorf("something went wrong while contacting %q\n", redact.URL(URL))
 		log.Debugf("\n%v\n", string(body))
 
-		return *repo.NewIndexFile(), err
-
+		return repo.IndexFile{}, fmt.Errorf("helm repository returned HTTP %d for %q", res.StatusCode, redact.URL(URL))
 	}
 
 	data, err := io.ReadAll(res.Body)

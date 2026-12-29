@@ -10,6 +10,7 @@ import (
 	"sort"
 
 	"github.com/updatecli/updatecli/pkg/core/log"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 )
 
 type versionItem struct {
@@ -69,9 +70,13 @@ func (t *TerraformRegistry) versions(ctx context.Context) (versions []string, er
 
 	defer res.Body.Close()
 	if res.StatusCode >= 400 {
-		body, err := httputil.DumpResponse(res, false)
+		body, _ := httputil.DumpResponse(res, false)
 		log.Debugf("\n%v\n", string(body))
-		return nil, err
+		// A missing module or provider is not an error, a condition reports it as not met.
+		if res.StatusCode == http.StatusNotFound {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("terraform registry returned HTTP %d for %q", res.StatusCode, redact.URL(req.URL.String()))
 	}
 
 	data, err := io.ReadAll(res.Body)

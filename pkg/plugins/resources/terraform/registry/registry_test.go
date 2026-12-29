@@ -114,3 +114,17 @@ func TestRegistryAddressAPI(t *testing.T) {
 		})
 	}
 }
+
+func TestNewRegistryAddressHTTPError(t *testing.T) {
+	webClient := &httpclient.MockClient{
+		DoFunc: func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusNotFound,
+				Body:       io.NopCloser(strings.NewReader("")),
+			}, nil
+		},
+	}
+
+	_, err := newRegistryAddress(context.Background(), webClient, Spec{Type: TypeProvider, RawString: "example.com/hashicorp/kubernetes"})
+	assert.EqualError(t, err, `terraform registry returned HTTP 404 for "https://example.com/.well-known/terraform.json"`)
+}
