@@ -198,11 +198,20 @@ targets:
       file: version.txt
       content: '{{ source "version" }}'
 `, server.URL, server.URL)), 0600))
-			e := Engine{Options: Options{Manifests: []manifest.Manifest{{Manifests: []string{filename}}}}}
+			files := []string{filename}
+			if tt.empty {
+				// The run can continue with a pipeline loaded before the search failed.
+				files = []string{"testdata/defaultManifestFilename/updatecli.yaml", filename}
+			}
+			e := Engine{Options: Options{Manifests: []manifest.Manifest{{Manifests: files}}}}
 			err := e.LoadConfigurations()
 			if tt.empty {
 				require.EqualError(t, err, `no scm discovered for gitlabsearch scm "first"`)
-				assert.Empty(t, e.Pipelines)
+				assert.Len(t, e.Pipelines, 1)
+				require.Len(t, e.Reports, 1)
+				assert.Equal(t, result.FAILURE, e.Reports[0].Result)
+				assert.Contains(t, e.Reports[0].Name, filename)
+				assert.Equal(t, err.Error(), e.Reports[0].Err)
 				return
 			}
 			require.NoError(t, err)
