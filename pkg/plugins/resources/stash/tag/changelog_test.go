@@ -1,69 +1,69 @@
 package tag
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/updatecli/updatecli/pkg/core/result"
 )
 
 func TestChangelog(t *testing.T) {
-	const compareURL = "https://example.test/stash/projects/updatecli/repos/updatecli/compare/commits?sourceBranch=refs%2Ftags%2Frelease%2Fv1.1.0&targetBranch=refs%2Ftags%2Fv1.0.0"
-	const tagURL = "https://example.test/stash/projects/updatecli/repos/updatecli/browse?at=refs%2Ftags%2Fv1.1.0"
-
 	tests := []struct {
-		name string
-		url  string
-		from string
-		to   string
-		want *result.Changelogs
+		name         string
+		url          string
+		credentials  bool
+		from         string
+		to           string
+		wantRequests int
+		want         func(base string) *result.Changelogs
 	}{
 		{
-			name: "tags with a slash use the comparison page",
-			url:  "https://example.test/stash",
-			from: "v1.0.0",
-			to:   "release/v1.1.0",
-			want: &result.Changelogs{{
-				Title: "release/v1.1.0",
-				Body:  `No release notes found for tag "release/v1.1.0", see ` + compareURL,
-				URL:   compareURL,
-			}},
+			name:         "tags with a slash use the comparison page",
+			url:          "/stash",
+			from:         "v1.0.0",
+			to:           "release/v1.1.0",
+			wantRequests: 1,
+			want: func(base string) *result.Changelogs {
+				return wantCompareChangelog(base, "v1.0.0", "release/v1.1.0")
+			},
 		},
 		{
 			name: "a single tag uses its browse page",
-			url:  "https://example.test/stash/",
+			url:  "/stash/",
 			to:   "v1.1.0",
-			want: &result.Changelogs{{
-				Title: "v1.1.0",
-				Body:  `No release notes found for tag "v1.1.0", see ` + tagURL,
-				URL:   tagURL,
-			}},
+			want: func(base string) *result.Changelogs {
+				return wantTagChangelog(base, "v1.1.0")
+			},
 		},
 		{
 			name: "identical versions use the tag page",
-			url:  "https://example.test/stash",
+			url:  "/stash",
 			from: "v1.1.0",
 			to:   "v1.1.0",
-			want: &result.Changelogs{{
-				Title: "v1.1.0",
-				Body:  `No release notes found for tag "v1.1.0", see ` + tagURL,
-				URL:   tagURL,
-			}},
+			want: func(base string) *result.Changelogs {
+				return wantTagChangelog(base, "v1.1.0")
+			},
 		},
 		{
-			name: "credentials query and fragment are removed",
-			url:  "https://user:secret@example.test/stash/?view=1#top",
-			from: "v1.0.0",
-			to:   "release/v1.1.0",
-			want: &result.Changelogs{{
-				Title: "release/v1.1.0",
-				Body:  `No release notes found for tag "release/v1.1.0", see ` + compareURL,
-				URL:   compareURL,
-			}},
+			name:         "credentials query and fragment are removed",
+			url:          "/stash/?view=1#top",
+			credentials:  true,
+			from:         "v1.0.0",
+			to:           "release/v1.1.0",
+			wantRequests: 1,
+			want: func(base string) *result.Changelogs {
+				return wantCompareChangelog(base, "v1.0.0", "release/v1.1.0")
+			},
 		},
 		{
 			name: "an empty target has no changelog",
-			url:  "https://example.test/stash",
+			url:  "/stash",
 			from: "v1.0.0",
 		},
 		{
@@ -71,14 +71,103 @@ func TestChangelog(t *testing.T) {
 			url:  "://example.test",
 			to:   "v1.1.0",
 		},
+		{
+			name:         "an unknown previous tag keeps the browse link",
+			url:          "/stash",
+			from:         "unknown",
+			to:           "v1.1.0",
+			wantRequests: 1,
+			want: func(base string) *result.Changelogs {
+				return wantTagChangelog(base, "v1.1.0")
+			},
+		},
+		{
+			name:         "a transformed previous tag resolves to the repository tag",
+			url:          "/stash",
+			from:         "1.0.0",
+			to:           "v1.1.0",
+			wantRequests: 1,
+			want: func(base string) *result.Changelogs {
+				return wantCompareChangelog(base, "v1.0.0", "v1.1.0")
+			},
+		},
+		{
+			name:         "a transformed previous tag equal to the target keeps the browse link",
+			url:          "/stash",
+			from:         "1.0.0",
+			to:           "v1.0.0",
+			wantRequests: 1,
+			want: func(base string) *result.Changelogs {
+				return wantTagChangelog(base, "v1.0.0")
+			},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			g := Stash{spec: Spec{Owner: "updatecli", Repository: "updatecli"}}
-			g.spec.URL = tt.url
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				w.Header().Set("Content-Type", "application/json")
+				if strings.HasSuffix(r.URL.Path, "/rest/api/1.0/projects/updatecli/repos/updatecli/tags") {
+					fmt.Fprint(w, `{"values":[{"displayId":"v1.0.0","latestCommit":"abc123"}],"isLastPage":true}`)
 
-			assert.Equal(t, tt.want, g.Changelog(tt.from, tt.to))
+					return
+				}
+				w.WriteHeader(http.StatusNotFound)
+			}))
+			defer server.Close()
+
+			rawURL := tt.url
+			if !strings.HasPrefix(rawURL, "://") {
+				rawURL = server.URL + rawURL
+			}
+			if tt.credentials {
+				u, err := url.Parse(rawURL)
+				require.NoError(t, err)
+				u.User = url.UserPassword("user", "secret")
+				rawURL = u.String()
+			}
+
+			var g *Stash
+			if strings.HasPrefix(rawURL, "://") {
+				g = &Stash{spec: Spec{Owner: "updatecli", Repository: "updatecli"}}
+				g.spec.URL = rawURL
+			} else {
+				var err error
+				g, err = New(map[string]interface{}{
+					"url":        rawURL,
+					"owner":      "updatecli",
+					"repository": "updatecli",
+				})
+				require.NoError(t, err)
+			}
+
+			if tt.want == nil {
+				assert.Nil(t, g.Changelog(tt.from, tt.to))
+			} else {
+				assert.Equal(t, tt.want(server.URL), g.Changelog(tt.from, tt.to))
+			}
+			assert.Equal(t, tt.wantRequests, requests)
 		})
 	}
+}
+
+func wantCompareChangelog(base, from, to string) *result.Changelogs {
+	link := base + "/stash/projects/updatecli/repos/updatecli/compare/commits?sourceBranch=" +
+		url.QueryEscape("refs/tags/"+to) + "&targetBranch=" + url.QueryEscape("refs/tags/"+from)
+	return &result.Changelogs{{
+		Title: to,
+		Body:  fmt.Sprintf("No release notes found for tag %q, see %s", to, link),
+		URL:   link,
+	}}
+}
+
+func wantTagChangelog(base, tag string) *result.Changelogs {
+	link := base + "/stash/projects/updatecli/repos/updatecli/browse?at=" + url.QueryEscape("refs/tags/"+tag)
+	return &result.Changelogs{{
+		Title: tag,
+		Body:  fmt.Sprintf("No release notes found for tag %q, see %s", tag, link),
+		URL:   link,
+	}}
 }

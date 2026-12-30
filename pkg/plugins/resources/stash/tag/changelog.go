@@ -5,7 +5,10 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
+	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
+	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 )
 
 // Changelog returns a link to the changes between two tags, or to the tag itself.
@@ -16,7 +19,9 @@ func (g *Stash) Changelog(from, to string) *result.Changelogs {
 
 	link := g.tagURL(to)
 	if from != "" && from != to {
-		link = g.compareURL(from, to)
+		if previous := g.resolveTag(from); previous != "" && previous != to {
+			link = g.compareURL(previous, to)
+		}
 	}
 	if link == "" {
 		return nil
@@ -28,6 +33,25 @@ func (g *Stash) Changelog(from, to string) *result.Changelogs {
 		Body: fmt.Sprintf("No release notes found for tag %q, see %s", to, link),
 		URL:  link,
 	}}
+}
+
+func (g *Stash) resolveTag(version string) string {
+	tags, err := g.SearchTags()
+	if err != nil {
+		message := err.Error()
+		if g.spec.URL != "" {
+			message = strings.ReplaceAll(message, g.spec.URL, redact.URL(g.spec.URL))
+		}
+		log.Debugf("failed to resolve previous Bitbucket tag %q: %s", version, message)
+		return ""
+	}
+
+	for _, tag := range tags {
+		if vprefix.Equal(tag, version) {
+			return tag
+		}
+	}
+	return ""
 }
 
 func (g *Stash) compareURL(from, to string) string {
