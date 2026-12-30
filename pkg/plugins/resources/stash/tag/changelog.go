@@ -2,8 +2,10 @@ package tag
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -49,7 +51,7 @@ func (g *Stash) resolveTag(version string) string {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		ref, _, err := g.client.Git.FindTag(ctx, strings.Join([]string{g.spec.Owner, g.spec.Repository}, "/"), name)
+		tag, err := g.findTag(ctx, name)
 		cancel()
 		if errors.Is(err, scm.ErrNotFound) {
 			continue
@@ -62,11 +64,51 @@ func (g *Stash) resolveTag(version string) string {
 			log.Debugf("failed to resolve previous Bitbucket tag %q: %s", name, message)
 			return ""
 		}
-		if ref != nil && ref.Name == name {
-			return ref.Name
+		if tag != "" {
+			return tag
 		}
 	}
 	return ""
+}
+
+func (g *Stash) findTag(ctx context.Context, name string) (string, error) {
+	query := url.Values{"filterText": {name}}
+	path := fmt.Sprintf("rest/api/1.0/projects/%s/repos/%s/tags?%s",
+		url.PathEscape(g.spec.Owner), url.PathEscape(g.spec.Repository), query.Encode())
+	res, err := (*scm.Client)(g.client).Do(ctx, &scm.Request{
+		Method: http.MethodGet,
+		Path:   path,
+		Header: map[string][]string{
+			"Accept":            {"application/json"},
+			"x-atlassian-token": {"no-check"},
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+
+	if res.Status == http.StatusNotFound {
+		return "", scm.ErrNotFound
+	}
+	if res.Status >= 300 {
+		return "", fmt.Errorf("bitbucket server: http status %d", res.Status)
+	}
+
+	var page struct {
+		Values []struct {
+			DisplayID string `json:"displayId"`
+		} `json:"values"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&page); err != nil {
+		return "", err
+	}
+	for _, tag := range page.Values {
+		if tag.DisplayID == name {
+			return name, nil
+		}
+	}
+	return "", scm.ErrNotFound
 }
 
 func (g *Stash) compareURL(from, to string) string {

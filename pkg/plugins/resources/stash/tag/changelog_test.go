@@ -125,6 +125,17 @@ func TestChangelog(t *testing.T) {
 				return wantCompareChangelog(base, "1.0.0", "v1.0.0")
 			},
 		},
+		{
+			name:           "a previous tag with build metadata uses the comparison page",
+			url:            "/stash",
+			repositoryTags: []string{"v1.0.0+build.1"},
+			from:           "v1.0.0+build.1",
+			to:             "v1.1.0",
+			wantRequests:   1,
+			want: func(base string) *result.Changelogs {
+				return wantCompareChangelog(base, "v1.0.0+build.1", "v1.1.0")
+			},
+		},
 	}
 
 	for _, tt := range tests {
