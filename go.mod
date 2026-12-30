@@ -26,7 +26,7 @@ require (
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/coreos/go-systemd/v22 v22.8.0
 	github.com/cpuguy83/go-md2man/v2 v2.0.7
-	github.com/drone/go-scm v1.42.23
+	github.com/drone/go-scm v1.42.25
 	github.com/extism/go-sdk v1.7.1
 	github.com/fluxcd/helm-controller/api v1.7.2
 	github.com/fluxcd/source-controller/api v1.10.2
