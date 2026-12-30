@@ -1,13 +1,16 @@
 package tag
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
+	"github.com/drone/go-scm/scm"
 	"github.com/updatecli/updatecli/pkg/core/log"
 	"github.com/updatecli/updatecli/pkg/core/result"
-	"github.com/updatecli/updatecli/pkg/plugins/changelog/vprefix"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 )
 
@@ -36,19 +39,31 @@ func (g *Stash) Changelog(from, to string) *result.Changelogs {
 }
 
 func (g *Stash) resolveTag(version string) string {
-	tags, err := g.SearchTags()
-	if err != nil {
-		message := err.Error()
-		if g.spec.URL != "" {
-			message = strings.ReplaceAll(message, g.spec.URL, redact.URL(g.spec.URL))
-		}
-		log.Debugf("failed to resolve previous Bitbucket tag %q: %s", version, message)
-		return ""
+	alternate := strings.TrimPrefix(version, "v")
+	if alternate == version {
+		alternate = "v" + version
 	}
 
-	for _, tag := range tags {
-		if vprefix.Equal(tag, version) {
-			return tag
+	for _, name := range []string{version, alternate} {
+		if name == "" {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ref, _, err := g.client.Git.FindTag(ctx, strings.Join([]string{g.spec.Owner, g.spec.Repository}, "/"), name)
+		cancel()
+		if errors.Is(err, scm.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			message := err.Error()
+			if g.spec.URL != "" {
+				message = strings.ReplaceAll(message, g.spec.URL, redact.URL(g.spec.URL))
+			}
+			log.Debugf("failed to resolve previous Bitbucket tag %q: %s", name, message)
+			return ""
+		}
+		if ref != nil && ref.Name == name {
+			return ref.Name
 		}
 	}
 	return ""

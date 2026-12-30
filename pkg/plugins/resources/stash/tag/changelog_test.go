@@ -1,6 +1,7 @@
 package tag
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -15,13 +16,14 @@ import (
 
 func TestChangelog(t *testing.T) {
 	tests := []struct {
-		name         string
-		url          string
-		credentials  bool
-		from         string
-		to           string
-		wantRequests int
-		want         func(base string) *result.Changelogs
+		name           string
+		url            string
+		credentials    bool
+		repositoryTags []string
+		from           string
+		to             string
+		wantRequests   int
+		want           func(base string) *result.Changelogs
 	}{
 		{
 			name:         "tags with a slash use the comparison page",
@@ -76,7 +78,7 @@ func TestChangelog(t *testing.T) {
 			url:          "/stash",
 			from:         "unknown",
 			to:           "v1.1.0",
-			wantRequests: 1,
+			wantRequests: 2,
 			want: func(base string) *result.Changelogs {
 				return wantTagChangelog(base, "v1.1.0")
 			},
@@ -86,7 +88,7 @@ func TestChangelog(t *testing.T) {
 			url:          "/stash",
 			from:         "1.0.0",
 			to:           "v1.1.0",
-			wantRequests: 1,
+			wantRequests: 2,
 			want: func(base string) *result.Changelogs {
 				return wantCompareChangelog(base, "v1.0.0", "v1.1.0")
 			},
@@ -96,25 +98,63 @@ func TestChangelog(t *testing.T) {
 			url:          "/stash",
 			from:         "1.0.0",
 			to:           "v1.0.0",
-			wantRequests: 1,
+			wantRequests: 2,
 			want: func(base string) *result.Changelogs {
 				return wantTagChangelog(base, "v1.0.0")
+			},
+		},
+		{
+			name:           "an exact prefixed tag wins over the unprefixed tag",
+			url:            "/stash",
+			repositoryTags: []string{"1.0.0", "v1.0.0"},
+			from:           "v1.0.0",
+			to:             "1.0.0",
+			wantRequests:   1,
+			want: func(base string) *result.Changelogs {
+				return wantCompareChangelog(base, "v1.0.0", "1.0.0")
+			},
+		},
+		{
+			name:           "an exact unprefixed tag wins over the prefixed tag",
+			url:            "/stash",
+			repositoryTags: []string{"v1.0.0", "1.0.0"},
+			from:           "1.0.0",
+			to:             "v1.0.0",
+			wantRequests:   1,
+			want: func(base string) *result.Changelogs {
+				return wantCompareChangelog(base, "1.0.0", "v1.0.0")
 			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			repositoryTags := tt.repositoryTags
+			if len(repositoryTags) == 0 {
+				repositoryTags = []string{"v1.0.0"}
+			}
 			requests := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requests++
 				w.Header().Set("Content-Type", "application/json")
-				if strings.HasSuffix(r.URL.Path, "/rest/api/1.0/projects/updatecli/repos/updatecli/tags") {
-					fmt.Fprint(w, `{"values":[{"displayId":"v1.0.0","latestCommit":"abc123"}],"isLastPage":true}`)
-
+				if !strings.HasSuffix(r.URL.Path, "/rest/api/1.0/projects/updatecli/repos/updatecli/tags") {
+					w.WriteHeader(http.StatusNotFound)
 					return
 				}
-				w.WriteHeader(http.StatusNotFound)
+				filter := r.URL.Query().Get("filterText")
+				if filter == "" {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				values := []map[string]string{}
+				for _, name := range repositoryTags {
+					if strings.Contains(name, filter) {
+						values = append(values, map[string]string{"displayId": name, "latestCommit": "abc123"})
+					}
+				}
+				if err := json.NewEncoder(w).Encode(map[string]interface{}{"values": values, "isLastPage": true}); err != nil {
+					t.Error(err)
+				}
 			}))
 			defer server.Close()
 
