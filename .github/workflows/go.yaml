@@ -144,8 +144,8 @@ jobs:
           cat "$RUNNER_TEMP/traces/otelcol.log"
           exit 1
         env:
-          OTELCOL_VERSION: 0.162.0
-          OTELCOL_SHA256: fcc063749f730f8c21fe29f2d340ff174f5f1c5885bd3156fb6c985a3036fcc3
+          OTELCOL_VERSION: 0.167.0
+          OTELCOL_SHA256: d18d46290e760f6bdd3bed1a5d867e3431609532f429976d70082f37418872b8
           COLLECTOR_CONFIG: |
             receivers:
               otlp:
