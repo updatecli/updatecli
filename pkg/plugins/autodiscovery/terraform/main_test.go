@@ -1,11 +1,16 @@
 package terraform
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	terraformRegistry "github.com/updatecli/updatecli/pkg/plugins/resources/terraform/registry"
+	"go.yaml.in/yaml/v4"
 )
 
 func TestDiscoverManifests(t *testing.T) {
@@ -179,6 +184,96 @@ targets:
 			for i := range tt.expectedPipelines {
 				assert.Equal(t, tt.expectedPipelines[i], pipelines[i])
 			}
+		})
+	}
+}
+
+func TestDiscoverManifestsRegistryHostname(t *testing.T) {
+	tests := []struct {
+		name                   string
+		providerAddress        string
+		only                   MatchingRules
+		ignore                 MatchingRules
+		expectedHostname       string
+		expectedManifestsCount int
+	}{
+		{
+			name:                   "default registry continues to use the source default",
+			providerAddress:        "registry.terraform.io/hashicorp/helm",
+			expectedManifestsCount: 1,
+		},
+		{
+			name:                   "non-default registry is included in the source spec",
+			providerAddress:        "registry.opentofu.org/hashicorp/helm",
+			expectedHostname:       "registry.opentofu.org",
+			expectedManifestsCount: 1,
+		},
+		{
+			name:            "non-default registry matches an only rule",
+			providerAddress: "registry.opentofu.org/hashicorp/helm",
+			only: MatchingRules{
+				{Providers: map[string]string{"registry.opentofu.org/hashicorp/helm": ""}},
+			},
+			expectedHostname:       "registry.opentofu.org",
+			expectedManifestsCount: 1,
+		},
+		{
+			name:            "non-default registry matches an ignore rule",
+			providerAddress: "registry.opentofu.org/hashicorp/helm",
+			ignore: MatchingRules{
+				{Providers: map[string]string{"registry.opentofu.org/hashicorp/helm": ""}},
+			},
+		},
+		{
+			name:            "non-default registry does not match an unrelated only rule",
+			providerAddress: "registry.opentofu.org/hashicorp/helm",
+			only: MatchingRules{
+				{Providers: map[string]string{"registry.terraform.io/hashicorp/helm": ""}},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rootDir := t.TempDir()
+			lockContent := fmt.Sprintf("provider %q {\n  version = \"3.1.1\"\n}\n", tt.providerAddress)
+			require.NoError(t, os.WriteFile(
+				filepath.Join(rootDir, TerraformLockFile),
+				[]byte(lockContent),
+				0o600,
+			))
+
+			crawler, err := New(Spec{
+				Platforms: []string{"linux_amd64"},
+				Only:      tt.only,
+				Ignore:    tt.ignore,
+			}, rootDir, "", "")
+			require.NoError(t, err)
+
+			manifests, err := crawler.DiscoverManifests()
+			require.NoError(t, err)
+			require.Len(t, manifests, tt.expectedManifestsCount)
+			if tt.expectedManifestsCount == 0 {
+				return
+			}
+
+			var manifest struct {
+				Sources map[string]struct {
+					Kind string                 `yaml:"kind"`
+					Spec terraformRegistry.Spec `yaml:"spec"`
+				} `yaml:"sources"`
+			}
+			require.NoError(t, yaml.Unmarshal(manifests[0], &manifest))
+			require.Contains(t, manifest.Sources, "latestVersion")
+
+			source := manifest.Sources["latestVersion"]
+			assert.Equal(t, "terraform/registry", source.Kind)
+			assert.Equal(t, terraformRegistry.TypeProvider, source.Spec.Type)
+			assert.Equal(t, tt.expectedHostname, source.Spec.Hostname)
+			assert.Equal(t, "hashicorp", source.Spec.Namespace)
+			assert.Equal(t, "helm", source.Spec.Name)
+			assert.Equal(t, "semver", source.Spec.VersionFilter.Kind)
+			assert.Equal(t, ">=3.1.1", source.Spec.VersionFilter.Pattern)
 		})
 	}
 }
