@@ -1,10 +1,12 @@
 package engine
 
 import (
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"github.com/updatecli/updatecli/pkg/core/config"
+	"github.com/updatecli/updatecli/pkg/core/engine/manifest"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/resource"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/scm"
 	"github.com/updatecli/updatecli/pkg/core/pipeline/source"
@@ -142,4 +144,35 @@ func TestAutodiscoveryManifestFingerprintTracksSanitizedIdentity(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NotEqual(t, fingerprintA, fingerprintB)
+}
+
+func TestIgnoreLabelsOnGeneratedPipelines(t *testing.T) {
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.WriteFile("Dockerfile", []byte("FROM alpine:3.20.3\n"), 0600))
+	require.NoError(t, os.WriteFile("updatecli.yaml", []byte(`
+name: Container updates
+pipelineid: containers
+labels:
+  team: core
+autodiscovery:
+  crawlers:
+    dockerfile:
+`), 0600))
+
+	for _, tt := range []struct {
+		ignore   map[string]string
+		children int
+	}{
+		{map[string]string{"team": "other"}, 1},
+		{map[string]string{"team": "core"}, 0},
+		{map[string]string{"updatecli.io/autodiscovery": "dockerfile"}, 0},
+	} {
+		e := Engine{}
+		e.Options.Manifests = []manifest.Manifest{{}}
+		e.Options.Labels.Ignore = tt.ignore
+		require.NoError(t, e.LoadConfigurations())
+		require.Len(t, e.Pipelines, 1)
+		require.NoError(t, e.LoadAutoDiscovery(t.Context(), false))
+		require.Len(t, e.Pipelines[1:], tt.children, "ignore %v", tt.ignore)
+	}
 }

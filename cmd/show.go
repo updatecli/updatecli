@@ -59,5 +59,6 @@ func init() {
 	showCmd.Flags().BoolVar(&disableTLS, "disable-tls", false, "Disable TLS verification like '--disable-tls=true'")
 	showCmd.Flags().StringArrayVar(&pipelineIds, "pipeline-ids", []string{}, "Filter pipelines to apply by their IDs, accepted a comma separated list")
 	showCmd.Flags().StringArrayVar(&labels, "labels", []string{}, "Filter pipelines to apply by their labels, accepted as a comma separated list (key:value)")
+	addIgnoreLabelsFlag(showCmd, &ignoreLabels)
 	addRelativePathsFlag(showCmd, &relativePaths)
 }

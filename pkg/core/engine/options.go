@@ -23,8 +23,8 @@ type Options struct {
 	GraphFlavor string
 	// PipelineIDs holds a list of pipeline IDs to filter on
 	PipelineIDs []string
-	// Labels holds a map of labels to filter on
-	Labels map[string]string
+	// Labels filters both configured and generated pipelines.
+	Labels config.LabelFilter
 	// ExportToYAML defines whether to export the pipeline reports to YAML files
 	ExportToYAML bool
 	// DisableUdashReport defines whether to skip publishing pipeline reports to Udash

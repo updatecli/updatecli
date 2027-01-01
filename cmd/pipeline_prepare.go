@@ -51,6 +51,7 @@ func init() {
 	pipelinePrepareCmd.Flags().BoolVar(&disableTLS, "disable-tls", false, "Disable TLS verification like '--disable-tls=true'")
 	pipelinePrepareCmd.Flags().StringArrayVar(&pipelineIds, "pipeline-ids", []string{}, "Filter pipelines to apply by their pipeline IDs, accepted a comma separated list")
 	pipelinePrepareCmd.Flags().StringArrayVar(&labels, "labels", []string{}, "Filter pipelines to apply by their labels, accepted as a comma separated list (key:value)")
+	addIgnoreLabelsFlag(pipelinePrepareCmd, &ignoreLabels)
 	addRelativePathsFlag(pipelinePrepareCmd, &relativePaths)
 
 	pipelineCmd.AddCommand(pipelinePrepareCmd)

@@ -208,7 +208,7 @@ func TestNew_ManifestOptionsPrecedence(t *testing.T) {
 
 	for _, tt := range testdata {
 		t.Run(tt.name, func(t *testing.T) {
-			configs, err := New(Option{ManifestFile: tt.manifest}, tt.globalDefault, nil, nil)
+			configs, err := New(Option{ManifestFile: tt.manifest}, tt.globalDefault, nil, LabelFilter{})
 			require.NoError(t, err)
 			require.Len(t, configs, 1)
 

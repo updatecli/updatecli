@@ -845,7 +845,7 @@ func TestNew(t *testing.T) {
 		id             string
 		option         Option
 		pipelineIDs    []string
-		labels         map[string]string
+		labels         LabelFilter
 		expectedResult []Config
 		expectedError  error
 	}{
@@ -944,9 +944,7 @@ func TestNew(t *testing.T) {
 			option: Option{
 				ManifestFile: "testdata/labels/alpine.yaml",
 			},
-			labels: map[string]string{
-				"id": "alpine",
-			},
+			labels: LabelFilter{Include: map[string]string{"id": "alpine"}},
 			expectedResult: []Config{
 				{
 					Spec: Spec{
@@ -960,9 +958,7 @@ func TestNew(t *testing.T) {
 			option: Option{
 				ManifestFile: "testdata/labels/alpine.yaml",
 			},
-			labels: map[string]string{
-				"id": "",
-			},
+			labels: LabelFilter{Include: map[string]string{"id": ""}},
 			expectedResult: []Config{
 				{
 					Spec: Spec{
@@ -976,10 +972,33 @@ func TestNew(t *testing.T) {
 			option: Option{
 				ManifestFile: "testdata/labels/alpine.yaml",
 			},
-			labels: map[string]string{
-				"id": "debian",
-			},
+			labels:         LabelFilter{Include: map[string]string{"id": "debian"}},
 			expectedResult: []Config{},
+		},
+		{
+			id:     "Ignore by key",
+			option: Option{ManifestFile: "testdata/labels/alpine.yaml"},
+			labels: LabelFilter{Ignore: map[string]string{"id": ""}},
+		},
+		{
+			id:     "Ignore wins over inclusion",
+			option: Option{ManifestFile: "testdata/labels/alpine.yaml"},
+			labels: LabelFilter{
+				Include: map[string]string{"id": ""},
+				Ignore:  map[string]string{"id": "alpine"},
+			},
+		},
+		{
+			id:             "Partial ignore match keeps the pipeline",
+			option:         Option{ManifestFile: "testdata/labels/alpine.yaml"},
+			labels:         LabelFilter{Ignore: map[string]string{"id": "alpine", "team": "core"}},
+			expectedResult: []Config{{Spec: Spec{Name: "Update Alpine Docker Image"}}},
+		},
+		{
+			id:             "Ignore keeps unlabeled pipelines",
+			option:         Option{ManifestFile: "testdata/updatecli.d/jenkins.yaml"},
+			labels:         LabelFilter{Ignore: map[string]string{"id": ""}},
+			expectedResult: []Config{{Spec: Spec{Name: "Get latest Jenkins version"}}},
 		},
 		{
 			id: "Test with matching pipelineid",
@@ -1057,7 +1076,7 @@ sources:
 		OnSchemaProblem: func(p SchemaProblem) {
 			report.Problems = append(report.Problems, p)
 		},
-	}, ManifestOptions{}, nil, nil)
+	}, ManifestOptions{}, nil, LabelFilter{})
 	require.NoError(t, err)
 	require.Len(t, configs, 2)
 	assertProblems(t, []string{
@@ -1084,7 +1103,7 @@ labels:
 `), 0600)
 	require.NoError(t, err)
 
-	got, err := New(Option{ManifestFile: manifestPath}, ManifestOptions{}, nil, nil)
+	got, err := New(Option{ManifestFile: manifestPath}, ManifestOptions{}, nil, LabelFilter{})
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 
@@ -1107,7 +1126,7 @@ labels:
 `), 0600)
 	require.NoError(t, err)
 
-	got, err := New(Option{ManifestFile: manifestPath}, ManifestOptions{}, nil, nil)
+	got, err := New(Option{ManifestFile: manifestPath}, ManifestOptions{}, nil, LabelFilter{})
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 
@@ -1126,6 +1145,8 @@ func TestNewKeepsAutodiscoveryOnLabelMismatch(t *testing.T) {
 	err := os.WriteFile(manifestPath, []byte(`
 name: Autodiscovery manifest
 pipelineid: autodiscovery-manifest
+labels:
+  team: core
 sources:
   default:
     kind: shell
@@ -1143,15 +1164,20 @@ autodiscovery:
 `), 0600)
 	require.NoError(t, err)
 
-	got, err := New(Option{ManifestFile: manifestPath}, ManifestOptions{}, nil, map[string]string{"updatecli.io/autodiscovery": "golang"})
-	require.NoError(t, err)
-	require.Len(t, got, 1)
+	for _, filter := range []LabelFilter{
+		{Include: map[string]string{"updatecli.io/autodiscovery": "golang"}},
+		{Ignore: map[string]string{"team": "core"}},
+	} {
+		got, err := New(Option{ManifestFile: manifestPath}, ManifestOptions{}, nil, filter)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
 
-	assert.NotNil(t, got[0].Spec.AutoDiscovery.Crawlers)
-	assert.Empty(t, got[0].Spec.Sources)
-	assert.Empty(t, got[0].Spec.Targets)
+		assert.NotNil(t, got[0].Spec.AutoDiscovery.Crawlers)
+		assert.Empty(t, got[0].Spec.Sources)
+		assert.Empty(t, got[0].Spec.Targets)
+	}
 
-	got, err = New(Option{ManifestFile: manifestPath}, ManifestOptions{}, nil, nil)
+	got, err := New(Option{ManifestFile: manifestPath}, ManifestOptions{}, nil, LabelFilter{})
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Len(t, got[0].Spec.Sources, 1)
