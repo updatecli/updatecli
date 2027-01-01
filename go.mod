@@ -81,7 +81,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.48.0
 	go.yaml.in/yaml/v3 v3.0.6
 	go.yaml.in/yaml/v4 v4.0.0
-	golang.org/x/exp v0.0.0-20261120130654-b6de8d37927a
+	golang.org/x/exp v0.0.0-20261221221335-b60be12c2001
 	golang.org/x/mod v0.43.0
 	golang.org/x/net v0.64.0
 	golang.org/x/oauth2 v0.38.0
