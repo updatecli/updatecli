@@ -51,7 +51,7 @@ require (
 	github.com/minamijoyo/hcledit v0.2.19
 	github.com/minamijoyo/tfupdate v0.10.3
 	github.com/mitchellh/hashstructure v1.1.0
-	github.com/moby/buildkit v0.35.1
+	github.com/moby/buildkit v0.35.2
 	github.com/muesli/termenv v0.16.0
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/package-url/packageurl-go v0.1.7
