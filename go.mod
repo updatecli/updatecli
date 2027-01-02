@@ -5,7 +5,7 @@ go 1.27.5
 retract v0.999.0 // Published accidentally.
 
 require (
-	cuelang.org/go v0.18.0
+	cuelang.org/go v0.18.1
 	dario.cat/mergo v1.0.2
 	gitea.dev/sdk v1.6.0
 	github.com/BurntSushi/toml v1.6.0
