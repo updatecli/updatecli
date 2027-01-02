@@ -121,21 +121,21 @@ func (c *CSV) Target(_ context.Context, source string, scm scm.ScmHandler, pathR
 		// writer then serializes those rows. v1 and v2 use the shared v1 node.
 		switch c.engine {
 		case ENGINEDASEL_V3:
-			if err = c.contents[i].PutV3(c.spec.Key, c.spec.Value); err != nil {
+			if err = c.contents[i].PutV3(c.spec.Key, newValue); err != nil {
 				return err
 			}
 
 		default:
 			switch len(c.spec.Query) > 0 {
 			case true:
-				err = c.contents[i].PutMultiple(c.spec.Query, c.spec.Value)
+				err = c.contents[i].PutMultiple(c.spec.Query, newValue)
 
 				if err != nil {
 					return err
 				}
 
 			case false:
-				err = c.contents[i].Put(c.spec.Key, c.spec.Value)
+				err = c.contents[i].Put(c.spec.Key, newValue)
 
 				if err != nil {
 					return err

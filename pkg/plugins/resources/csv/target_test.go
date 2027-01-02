@@ -3,6 +3,7 @@ package csv
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 
@@ -143,4 +144,68 @@ func TestTargetDaselV3Write(t *testing.T) {
 	// Untouched rows and headers survive.
 	assert.Contains(t, got, "firstname,surname,lastname", "expected header preserved, got:\n%s", got)
 	assert.Contains(t, got, "Alexis,Alex,Remi", "expected second row preserved, got:\n%s", got)
+}
+
+// TestTargetWriteValue verifies, with a real (dryRun=false) write to disk, that every
+// engine writes the source output when the spec has no value, and the spec value otherwise.
+func TestTargetWriteValue(t *testing.T) {
+	initialCSV := "firstname,surname,lastname\nJohn,,Smith\nAlexis,Alex,Remi\n"
+
+	testData := []struct {
+		name string
+		spec Spec
+		// expectedCSV holds the file content, where %[1]s is the written value.
+		expectedCSV string
+	}{
+		{
+			name:        "dasel/v1 key",
+			spec:        Spec{Key: ".[0].firstname", Engine: strPtr(ENGINEDASEL_V1)},
+			expectedCSV: "firstname,surname,lastname\n%[1]s,,Smith\nAlexis,Alex,Remi\n",
+		},
+		{
+			name:        "dasel/v1 query",
+			spec:        Spec{Query: ".[*].firstname", Engine: strPtr(ENGINEDASEL_V1)},
+			expectedCSV: "firstname,surname,lastname\n%[1]s,,Smith\n%[1]s,Alex,Remi\n",
+		},
+		{
+			name:        "dasel/v2 key",
+			spec:        Spec{Key: ".[0].firstname", Engine: strPtr(ENGINEDASEL_V2)},
+			expectedCSV: "firstname,surname,lastname\n%[1]s,,Smith\nAlexis,Alex,Remi\n",
+		},
+		{
+			name:        "dasel/v3 key",
+			spec:        Spec{Key: "$this[0].firstname", Engine: strPtr(ENGINEDASEL_V3)},
+			expectedCSV: "firstname,surname,lastname\n%[1]s,,Smith\nAlexis,Alex,Remi\n",
+		},
+	}
+
+	for _, tt := range testData {
+		for _, value := range []string{"", "Tim"} {
+			t.Run(fmt.Sprintf("%s value=%q", tt.name, value), func(t *testing.T) {
+				filePath := t.TempDir() + "/data.csv"
+				require.NoError(t, os.WriteFile(filePath, []byte(initialCSV), 0600))
+
+				spec := tt.spec
+				spec.File = filePath
+				spec.Value = value
+
+				c, err := New(spec)
+				require.NoError(t, err)
+
+				gotResult := result.Target{}
+				err = c.Target(context.Background(), "Tom", nil, pathresolver.Resolver{}, false, &gotResult)
+				require.NoError(t, err)
+				assert.True(t, gotResult.Changed)
+
+				expectedValue := "Tom"
+				if value != "" {
+					expectedValue = value
+				}
+
+				content, err := os.ReadFile(filePath)
+				require.NoError(t, err)
+				assert.Equal(t, fmt.Sprintf(tt.expectedCSV, expectedValue), string(content))
+			})
+		}
+	}
 }
