@@ -12,7 +12,6 @@ import (
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/updatecli/updatecli/pkg/core/httpclient"
 	"github.com/updatecli/updatecli/pkg/core/log"
-	"github.com/updatecli/updatecli/pkg/core/result"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/redact"
 	"github.com/updatecli/updatecli/pkg/plugins/utils/version"
 )
@@ -88,11 +87,6 @@ func New(spec interface{}) (*Bazelregistry, error) {
 // Validate tests that the Bazelregistry struct is correctly configured
 func (b *Bazelregistry) Validate() error {
 	return b.spec.Validate()
-}
-
-// Changelog returns the changelog for this resource, or nil if not supported
-func (b *Bazelregistry) Changelog(from, to string) *result.Changelogs {
-	return nil
 }
 
 // ReportConfig returns a new configuration object with only the necessary fields

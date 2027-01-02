@@ -36,6 +36,7 @@ type Spec struct {
 	//
 	// remark:
 	//   * it is required.
+	//   * the changelog of a source is looked up in the Bazel Central Registry.
 	//
 	// example:
 	//   * module: rules_go

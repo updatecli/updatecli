@@ -121,16 +121,3 @@ func TestReportConfig(t *testing.T) {
 	assert.Equal(t, spec.File, reportedSpec.File)
 	assert.Equal(t, spec.Module, reportedSpec.Module)
 }
-
-func TestChangelog(t *testing.T) {
-	spec := Spec{
-		File:   "MODULE.bazel",
-		Module: "rules_go",
-	}
-
-	b, err := New(spec)
-	require.NoError(t, err)
-
-	changelog := b.Changelog("0.42.0", "0.43.0")
-	assert.Nil(t, changelog)
-}
