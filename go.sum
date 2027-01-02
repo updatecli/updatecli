@@ -27,8 +27,8 @@ cloud.google.com/go/trace v1.16.0 h1:GmQovzFc5F0CNfl0VLgL64aoTtu7xsM0YajW2GlG9+E
 cloud.google.com/go/trace v1.16.0/go.mod h1:r+bdAn16dKLSV1G2D5v3e58IlQlizfxWrUfjx7kM7X0=
 cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d h1:VQJY+iqMtWilYwcSgEPqBrwqtb01z3n+w7ALc/xmQvk=
 cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d/go.mod h1:ETJsQ880PrjcDPD/fN5ovoVEMYd6IzcWAuAESTZXLnU=
-cuelang.org/go v0.18.0 h1:iVbhmJbtt8cSwOabtdE4wW+BeupAxaPGaNblzRikQxI=
-cuelang.org/go v0.18.0/go.mod h1:9SkZwNtgzQ8wqecf7CK5ik7+IJ4kYWqrZj4qp6CUgqM=
+cuelang.org/go v0.18.1 h1:Podsr/afFN+cPJCZO3zRgoCaoG/c5yGy2DzKve8H1uA=
+cuelang.org/go v0.18.1/go.mod h1:81LJSWawnRlHvOhFrp/3NWtBfiSh7IXrx27qWPO1uoA=
 dario.cat/mergo v1.0.2 h1:85+piFYR1tMbRrLcDwR18y4UKJ3aH1Tbzi24VRW1TK8=
 dario.cat/mergo v1.0.2/go.mod h1:E/hbnu0NxMFBjpMIE34DRGLWqDy0g5FuKDhCb31ngxA=
 filippo.io/age v1.3.1 h1:hbzdQOJkuaMEpRCLSN1/C5DX74RPcNCk6oqhKMXmZi0=
