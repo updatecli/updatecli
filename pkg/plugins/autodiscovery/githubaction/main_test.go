@@ -34,7 +34,7 @@ func TestDiscoverManifests(t *testing.T) {
 		name              string
 		rootDir           string
 		expectedPipelines []string
-		credentials       map[string]gitProviderToken
+		credentials       map[string]GitProviderToken
 		digest            bool
 		age               age.AutodiscoverySpec
 		registryMappings  map[string]string
@@ -92,7 +92,7 @@ targets:
 		{
 			name:    "Scenario - GitHub Action with a single workflow file",
 			rootDir: "testdata/updatecli",
-			credentials: map[string]gitProviderToken{
+			credentials: map[string]GitProviderToken{
 				"github.com": {
 					Kind:  "github",
 					Token: "xxx",
@@ -235,7 +235,7 @@ targets:
 		{
 			name:    "Scenario - GitHub Action with a single workflow file and digest",
 			rootDir: "testdata/digest",
-			credentials: map[string]gitProviderToken{
+			credentials: map[string]GitProviderToken{
 				"github.com": {
 					Kind:  "github",
 					Token: "xxx",
@@ -784,7 +784,7 @@ targets:
 		{
 			name:    "Scenario - Gitea Action with a single workflow file and digest",
 			rootDir: "testdata/gitea",
-			credentials: map[string]gitProviderToken{
+			credentials: map[string]GitProviderToken{
 				"gitea.com": {
 					Kind:  "gitea",
 					Token: "xxx",
@@ -1150,7 +1150,7 @@ targets:
 		{
 			name:    "Scenario - Gitea Action with a single workflow file",
 			rootDir: "testdata/gitea",
-			credentials: map[string]gitProviderToken{
+			credentials: map[string]GitProviderToken{
 				"gitea.com": {
 					Kind:  "gitea",
 					Token: "xxx",
@@ -1418,7 +1418,7 @@ targets:
 		{
 			name:    "Scenario - Forgejo Action on a self hosted instance with digest",
 			rootDir: "testdata/forgejo",
-			credentials: map[string]gitProviderToken{
+			credentials: map[string]GitProviderToken{
 				"git.example.org": {
 					Kind:  "forgejo",
 					Token: "xxx",
@@ -1607,7 +1607,7 @@ targets:
 		{
 			name:    "Scenario - GitHub Action with duplicate_steps",
 			rootDir: "testdata/duplicate_steps",
-			credentials: map[string]gitProviderToken{
+			credentials: map[string]GitProviderToken{
 				"github.com": {
 					Kind:  "github",
 					Token: "xxx",
@@ -2146,7 +2146,7 @@ targets:
 		{
 			name:    "Scenario - GitHub Composite Actions",
 			rootDir: "testdata/composite_actions",
-			credentials: map[string]gitProviderToken{
+			credentials: map[string]GitProviderToken{
 				"github.com": {
 					Kind:  "github",
 					Token: "xxx",
@@ -2421,7 +2421,7 @@ targets:
 		{
 			name:    "Scenario - GitHub Action with a dependency cooldown",
 			rootDir: "testdata/age",
-			credentials: map[string]gitProviderToken{
+			credentials: map[string]GitProviderToken{
 				"github.com": {
 					Kind:  "github",
 					Token: "xxx",

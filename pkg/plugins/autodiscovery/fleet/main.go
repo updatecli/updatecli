@@ -26,7 +26,7 @@ type Spec struct {
 	//       token: "my-secret-token"
 	//   ```
 	//
-	Auths map[string]auth `yaml:",omitempty"`
+	Auths map[string]Auth `yaml:",omitempty"`
 	// "rootdir" defines the directory where the crawler starts searching for Fleet bundle files.
 	//
 	// default:
@@ -76,8 +76,8 @@ type Spec struct {
 	VersionFilter version.Filter `yaml:",omitempty"`
 }
 
-// auth defines the credentials used to access a Helm repository.
-type auth struct {
+// Auth defines the credentials used to access a Helm repository.
+type Auth struct {
 	// "token" defines the token used to authenticate with the Helm repository.
 	Token string `yaml:",omitempty"`
 }

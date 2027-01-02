@@ -158,9 +158,12 @@ type Spec struct {
 
 // TypeFilter selects releases by their status on Gitea, independently of the tag name.
 type TypeFilter struct {
-	Release    bool `yaml:",omitempty"`
+	// "release" defines whether stable releases are considered.
+	Release bool `yaml:",omitempty"`
+	// "prerelease" defines whether pre-releases are considered.
 	Prerelease bool `yaml:",omitempty"`
-	Draft      bool `yaml:",omitempty"`
+	// "draft" defines whether draft releases are considered.
+	Draft bool `yaml:",omitempty"`
 }
 
 func (f *TypeFilter) matches(release *scm.Release) bool {

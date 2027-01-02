@@ -171,12 +171,9 @@ func (s *Source) Run(ctx context.Context, sourceCache *cache.SourceCache) (err e
 
 // JSONSchema implements the json schema interface to generate the "source" jsonschema.
 func (Config) JSONSchema() *jschema.Schema {
-
-	type configAlias Config
-
 	anyOfSpec := resource.GetResourceMapping()
 
-	return jsonschema.AppendOneOfToJsonSchema(configAlias{}, anyOfSpec)
+	return jsonschema.AppendOneOfToJsonSchema(Config{}, anyOfSpec)
 }
 
 // Validate checks if a source configuration is valid

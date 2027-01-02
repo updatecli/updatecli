@@ -175,8 +175,5 @@ func GetScmMapping() map[string]interface{} {
 
 // JSONSchema implements the json schema interface to generate the "scm" jsonschema
 func (Config) JSONSchema() *jschema.Schema {
-
-	type configAlias Config
-
-	return jsonschema.AppendOneOfToJsonSchema(configAlias{}, GetScmMapping())
+	return jsonschema.AppendOneOfToJsonSchema(Config{}, GetScmMapping())
 }

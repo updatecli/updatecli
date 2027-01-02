@@ -64,10 +64,10 @@ type Config struct {
 	// !Deprecated in favor of `scmid`
 	DeprecatedScmID string `yaml:"scmID,omitempty" jsonschema:"-"`
 	/*
-		pipelineurl defines if a link to the Updatecli pipeline CI job should be added to the report.
+		disablepipelineurl disables the link to the Updatecli pipeline CI job in the report.
 
 		remarks:
-		* Only available for GitHub Action, GitLab, Jenkins
+		* Only available for GitHub Actions, GitLab, Jenkins, Gitea Actions and Forgejo Actions
 	*/
 	DisablePipelineURL bool `yaml:",omitempty"`
 }
@@ -330,7 +330,5 @@ func GetActionMapping() map[string]interface{} {
 
 // JSONSchema implements the json schema interface to generate the "action" jsonschema
 func (Config) JSONSchema() *jschema.Schema {
-	type configAlias Config
-
-	return jsonschema.AppendOneOfToJsonSchema(configAlias{}, GetActionMapping())
+	return jsonschema.AppendOneOfToJsonSchema(Config{}, GetActionMapping())
 }

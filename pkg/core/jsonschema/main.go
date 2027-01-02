@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -260,6 +261,13 @@ func BuildKindSchemas(baseConfig interface{}, kinds map[string]interface{}) map[
 	// an empty map still produces a usable schema.
 	commentMap := getCommentMap()
 
+	// A JSONSchema method passes its own type. Its fields are reflected through an inlined
+	// field, so the method isn't called again and the code comments are found.
+	configType := reflect.TypeOf(baseConfig)
+	inlined := reflect.StructOf([]reflect.StructField{
+		{Name: "Config", Type: configType, Tag: `json:",inline"`},
+	})
+
 	schemas := make(map[string]*jschema.Schema, len(kinds))
 
 	for id := range kinds {
@@ -271,14 +279,21 @@ func BuildKindSchemas(baseConfig interface{}, kinds map[string]interface{}) map[
 		r.CommentMap = commentMap
 		r.KeyNamer = strings.ToLower
 
-		resourceConfig := r.Reflect(baseConfig)
+		resourceConfig := r.ReflectFromType(inlined)
+		resourceConfig.Description = commentMap[configType.PkgPath()+"."+configType.Name()]
 
 		if kinds[id] != nil {
 			resourceConfig.Properties.Set("spec", r.Reflect(kinds[id]))
 		}
 
-		resourceConfig.Properties.Set("kind", &jschema.Schema{
-			Enum: []interface{}{id}})
+		kindSchema := &jschema.Schema{
+			Enum: []interface{}{id}}
+
+		if kind, ok := resourceConfig.Properties.Get("kind"); ok {
+			kindSchema.Description = kind.Description
+		}
+
+		resourceConfig.Properties.Set("kind", kindSchema)
 
 		schemas[id] = resourceConfig
 	}

@@ -124,7 +124,7 @@ targets:
 			name:    "ArgoCD manifests discovery with a single source and auths",
 			rootDir: "testdata/sealed-secrets",
 			spec: Spec{
-				Auths: map[string]auth{
+				Auths: map[string]Auth{
 					"bitnami-labs.github.io": {
 						Token: "token",
 					},
