@@ -67,7 +67,7 @@ require (
 	github.com/tetratelabs/wazero v1.12.0
 	github.com/tomwright/dasel v1.27.3
 	github.com/tomwright/dasel/v2 v2.8.1
-	github.com/tomwright/dasel/v3 v3.11.2
+	github.com/tomwright/dasel/v3 v3.12.1
 	github.com/vmware-labs/yaml-jsonpath v0.3.2
 	github.com/yuin/goldmark v1.8.7
 	github.com/zclconf/go-cty v1.20.0
