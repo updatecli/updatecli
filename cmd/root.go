@@ -28,6 +28,7 @@ import (
 var (
 	pipelineIds         []string
 	labels              []string
+	ignoreLabels        []string
 	manifestFiles       []string
 	valuesFiles         []string
 	valuesInline        []string
@@ -166,9 +167,8 @@ func run(command string) error {
 		e.Options.PipelineIDs = append(e.Options.PipelineIDs, strings.Split(id, ",")...)
 	}
 
-	if parsed := parseLabels(labels); parsed != nil {
-		e.Options.Labels = parsed
-	}
+	e.Options.Labels.Include = parseLabels(labels)
+	e.Options.Labels.Ignore = parseLabels(ignoreLabels)
 
 	e.Options.ExportToYAML = exportReportToYAML
 	e.Options.DisableUdashReport = disableUdashReport

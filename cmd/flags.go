@@ -52,6 +52,16 @@ func addDisableUdashReportFlag(cmd *cobra.Command, dest *bool) {
 	)
 }
 
+// addIgnoreLabelsFlag registers the shared --ignore-labels flag.
+func addIgnoreLabelsFlag(cmd *cobra.Command, dest *[]string) {
+	cmd.Flags().StringArrayVar(
+		dest,
+		"ignore-labels",
+		[]string{},
+		"Skip pipelines matching all listed labels (comma-separated key:value pairs or keys)",
+	)
+}
+
 // udashAPIURL selects which of the credentials stored by `updatecli udash login`
 // to publish with, by API URL. It is empty when the default one should be used.
 var udashAPIURL string

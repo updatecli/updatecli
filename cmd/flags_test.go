@@ -219,3 +219,21 @@ func TestDisableChangelogFlagOverridesEnv(t *testing.T) {
 		t.Error("expected flag to override env var")
 	}
 }
+
+func TestIgnoreLabels(t *testing.T) {
+	for _, cmd := range []*cobra.Command{
+		applyCmd, diffCmd, prepareCmd, showCmd,
+		pipelineApplyCmd, pipelineDiffCmd, pipelinePrepareCmd,
+		composeApplyCmd, composeDiffCmd, composeShowCmd, manifestShowCmd,
+	} {
+		flag := cmd.Flags().Lookup("ignore-labels")
+		if flag == nil || flag.Value.Type() != "stringArray" {
+			t.Errorf("%s: expected --ignore-labels stringArray", cmd.CommandPath())
+		}
+	}
+	for _, cmd := range []*cobra.Command{manifestUpgradeCmd, manifestValidateCmd} {
+		if cmd.Flags().Lookup("ignore-labels") != nil {
+			t.Errorf("%s: unexpected --ignore-labels", cmd.CommandPath())
+		}
+	}
+}

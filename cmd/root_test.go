@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/updatecli/updatecli/pkg/core/engine"
 	"github.com/updatecli/updatecli/pkg/core/engine/manifest"
 )
 
@@ -166,5 +167,22 @@ func TestRunPrepareReturnsError(t *testing.T) {
 				t.Fatal("expected run to return the prepare error, got nil")
 			}
 		})
+	}
+}
+
+func TestRunLabelFilters(t *testing.T) {
+	saved, include, ignore := e, labels, ignoreLabels
+	t.Cleanup(func() { e, labels, ignoreLabels = saved, include, ignore })
+
+	const dir = "../pkg/core/config/testdata/"
+	e = engine.Engine{}
+	e.Options.Manifests = []manifest.Manifest{{Manifests: []string{dir + "labels", dir + "updatecli.d/jenkins.yaml"}}}
+	labels, ignoreLabels = []string{"id"}, []string{"id:debian"}
+
+	if err := run("pipeline/prepare"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.Pipelines) != 1 || e.Pipelines[0].Config.Spec.PipelineID != "alpine" {
+		t.Fatal("expected only the Alpine pipeline")
 	}
 }
